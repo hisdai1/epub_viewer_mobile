@@ -196,6 +196,30 @@ button { font: inherit; color: inherit; }
 /* a toolbar button with a word, that stays pressed (the source under each paragraph) */
 .bar-word { display: inline-flex; align-items: center; gap: 5px; }
 .bar-word[aria-pressed="true"] { background: var(--primary-soft); color: var(--primary-strong); }
+/* The toolbar in the palette's colour, as md_viewer's: its icons, and its quiet buttons with a word ("מראה").
+   Pressed, or with its menu open: a soft background, so a pressed icon still stands out among the others.
+   (A phone's bar stays as it was: inapp.css.) */
+html:not(.inapp) .toolbar :is(.bar-icon, .btn.ghost) { color: var(--primary); }
+html:not(.inapp) .toolbar :is(.bar-icon, .btn.ghost):is(:hover:not(:disabled), [aria-expanded="true"]),
+html:not(.inapp) .toolbar .bar-icon[aria-pressed="true"] { background: var(--primary-soft); color: var(--primary-strong); }
+/* the reader's own actions, where the file menu stood (barApp); a line between them and a book's own buttons */
+.bar-app { display: flex; align-items: center; gap: 4px; flex: none; }
+.bar-sep { flex: none; width: 1px; height: 20px; margin-inline: 4px; background: var(--border-strong); }
+body:not(.has-book) .bar-sep { display: none; }
+/* Out of a phone the file menu is "⋯", and only in a bar with no room for the actions' buttons (reader.js:
+   fitBar) - in its place, with the same items but a book's own (those are in the bar). On a phone - "⋯" or
+   "קובץ" as it was, and no buttons (inapp.css). */
+html:not(.inapp) .toolbar:not(.fold) #btnFile, .toolbar.fold #barApp, html.inapp #barApp, html.inapp #barSep,
+html.inapp #btnEditBook, html.inapp #btnHandoff { display: none; }
+html:not(.inapp) #btnFile { width: 34px; height: 32px; padding: 0; justify-content: center; font-size: 0; gap: 0; }
+html:not(.inapp) #btnFile .ico { display: none; }
+html:not(.inapp) #btnFile::before { content: "⋯"; font-size: 22px; line-height: 1; }
+/* measuring whether they fit: every button at its own width, none squeezed (reader.js: fitBar) */
+.toolbar.measure .bar-end > * { flex-shrink: 0; }
+/* the editing button: a book of text - its text corrected; a book of fixed pages - its pages put in order */
+#btnEditBook .ico-pages, body.fixed-book #btnEditBook .ico-text { display: none; }
+body.fixed-book #btnEditBook .ico-pages { display: block; }
+.recent-list:empty { display: none; }
 /* our tooltip: the browser's shows late, not after a click, and on a Mac not in a window behind */
 #tip { position: fixed; inset: auto; margin: 0; max-width: 320px; padding: 5px 9px; border: 1px solid var(--border-strong); border-radius: 6px;
   background: var(--surface); color: var(--text); box-shadow: var(--shadow); font-size: 12.5px; line-height: 1.45; white-space: pre-line;
@@ -910,6 +934,10 @@ body.has-book:not(.foot-pinned) #foot.up { opacity: 1; pointer-events: auto; }
 body.has-book:not(.foot-pinned) #stage:has(#foot.up) :is(#jumpBar, #ttsBar, #sofarNote) { bottom: 52px; }
 #jumpBar, #ttsBar, #sofarNote { transition: bottom .18s; }
 #chapter { flex: 0 1 auto; max-width: 34%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; unicode-bidi: isolate; }
+/* reading in private ("מראה" ← "קריאה פרטית"): nothing names the book - "קורא ספרים" in its place (reader.js:
+   shownTitle), and no author, no library and folders, no chapter at the foot */
+body.discreet :is(#bookAuthor, #bookLib) { display: none !important; }
+body.discreet #chapter { visibility: hidden; }
 #progress { flex: 1; accent-color: var(--primary); }
 #timeLeft { flex: none; white-space: nowrap; }
 #notePop {
@@ -1258,7 +1286,8 @@ body.clean .nav:hover { opacity: .6; }
 body.editing #ttsBar { display: none; }
 body:not(.has-book) #btnTts { display: none; }
 /* what belongs to a book alone - its contents, a bookmark, reading the text alone - is not there without one */
-body:not(.has-book) #btnSide, body:not(.has-book) #btnBookmark, body:not(.has-book) #btnClean { display: none; }
+body:not(.has-book) #btnSide, body:not(.has-book) #btnBookmark, body:not(.has-book) #btnClean,
+body:not(.has-book) #btnEditBook, body:not(.has-book) #btnHandoff { display: none; }
 #editBar {
   position: absolute;
   inset-inline: 0;
@@ -1389,11 +1418,36 @@ body:not(.has-book) #btnSide, body:not(.has-book) #btnBookmark, body:not(.has-bo
         <svg class="ico" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.6"/><path d="M20 4v5h-5"/></svg>
       </button>
     </div>
-    <button class="btn ghost" id="btnFile" type="button" popovertarget="fileMenu" aria-expanded="false">קובץ
+    <!-- The reader's own actions, a button each, where the file menu stood: its name in the tooltip. A bar with
+         no room for them folds them into "⋯" - the file menu, which a phone shows as it always did (reader.js:
+         fitBar; inapp.css) -->
+    <div class="bar-app" id="barApp" role="group" aria-label="פעולות">
+      <button class="bar-icon" id="btnOpen" type="button" title="פתח ספר (⌘O)" aria-label="פתח ספר">
+        <svg class="ico" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg></button>
+      <button class="bar-icon" id="btnLibs" type="button" popovertarget="libsPop" aria-expanded="false" title="ספריות" aria-label="ספריות">
+        <svg class="ico" viewBox="0 0 24 24"><path d="M4 4v16M9 4v16M14 5l4 15M20 20H3"/></svg></button>
+      <button class="bar-icon" id="btnHistory" type="button" popovertarget="historyMenu" aria-expanded="false" title="היסטוריה: הספרים שנפתחו לאחרונה" aria-label="היסטוריה">
+        <svg class="ico" viewBox="0 0 24 24"><path d="M3.5 12a8.5 8.5 0 1 0 2.5-6"/><path d="M3.5 4v4.5H8"/><path d="M12 7.5V12l3 2"/></svg></button>
+      <button class="bar-icon" id="btnMarks" type="button" title="כל הסימונים: הסימונים וההערות שלך בכל הספרים" aria-label="כל הסימונים">
+        <svg class="ico" viewBox="0 0 24 24"><path d="M6 7h4v4c0 3-1.5 5-4 6M14 7h4v4c0 3-1.5 5-4 6"/></svg></button>
+      <button class="bar-icon" id="btnStats" type="button" title="סטטיסטיקת קריאה" aria-label="סטטיסטיקת קריאה">
+        <svg class="ico" viewBox="0 0 24 24"><path d="M5 20V11M10 20V5M15 20v-7M20 20V9M3 20h18"/></svg></button>
+      <button class="bar-icon" id="btnScan" type="button" title="סרוק מהטלפון: פתיחת הספר במקום שבו הוא פתוח בטלפון, מהקוד שבמסך שלו" aria-label="סרוק מהטלפון">
+        <svg class="ico" viewBox="0 0 24 24"><path d="M4 8V5.5A1.5 1.5 0 0 1 5.5 4H8M16 4h2.5A1.5 1.5 0 0 1 20 5.5V8M20 16v2.5a1.5 1.5 0 0 1-1.5 1.5H16M8 20H5.5A1.5 1.5 0 0 1 4 18.5V16M4 12h16"/></svg></button>
+    </div>
+    <button class="btn ghost" id="btnFile" type="button" popovertarget="fileMenu" aria-expanded="false" title="עוד: פתח ספר, ספריות, היסטוריה, הסימונים, סטטיסטיקה וסריקה">קובץ
       <svg class="ico" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg></button>
+    <span class="bar-sep" id="barSep" aria-hidden="true"></span>
     <button class="btn ghost bar-word" id="btnParallel" type="button" aria-pressed="false" hidden>
       <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 21l4.2-10.5L11 21M4.2 17.2h5"/><path d="M13.5 3.5l7.5 9.5M19.6 3.8c.6 2.2-.1 3.9-1.9 4.9M15 13.2c-.6-2.2.1-3.9 1.9-4.9"/></svg>
       <span class="mode-label">מקור</span></button>
+    <!-- a book's own: the text to correct (or the pages to put in order), and the place to the other device -->
+    <button class="bar-icon" id="btnEditBook" type="button" aria-pressed="false" title="עריכת ספר" aria-label="עריכת ספר">
+      <svg class="ico ico-text" viewBox="0 0 24 24"><path d="M4 5h11M4 9h11M4 13h6"/><path d="M17.5 10.5l2.5 2.5-6.5 6.5H11V17z"/></svg>
+      <svg class="ico ico-pages" viewBox="0 0 24 24"><rect x="3.5" y="4" width="7" height="9" rx="1"/><rect x="13.5" y="4" width="7" height="9" rx="1"/><path d="M5 17h14M15.5 14.5 18 17l-2.5 2.5"/></svg>
+    </button>
+    <button class="bar-icon" id="btnHandoff" type="button" title="המשך בטלפון: קוד מצולם של המקום בספר, לקורא שבטלפון" aria-label="המשך בטלפון" hidden>
+      <svg class="ico" viewBox="0 0 24 24"><rect x="7" y="2.5" width="10" height="19" rx="2"/><path d="M11 18.5h2"/></svg></button>
     <button class="bar-icon" id="btnBookmark" type="button" title="סימנייה לעמוד (B)" aria-label="סימנייה לעמוד" aria-pressed="false">
       <svg class="ico" viewBox="0 0 24 24"><path d="M7 4h10v16l-5-3.5L7 20z"/></svg>
     </button>
@@ -1600,8 +1654,36 @@ body:not(.has-book) #btnSide, body:not(.has-book) #btnBookmark, body:not(.has-bo
   <hr>
   <div class="menu-label" id="menuRecentLabel" hidden>ספרים אחרונים</div>
   <div id="menuRecent"></div>
+  <hr id="menuNoteSep">
+  <p class="menu-note" id="menuNote">לתיקון משפט בספר: מסמנים אותו, ולוחצים על "ערוך" שמופיע לידו.</p>
+</div>
+
+<!-- "היסטוריה": the books opened last, as the file menu lists them (reader.js: renderMenuRecent), and clearing
+     them - with the reading time - away -->
+<div class="menu" id="historyMenu" popover>
+  <div class="menu-label">ספרים אחרונים</div>
+  <div class="recent-list" id="historyRecent"></div>
+  <p class="menu-note" id="historyEmpty" hidden>עוד לא נפתחו כאן ספרים.</p>
   <hr>
-  <p class="menu-note">לתיקון משפט בספר: מסמנים אותו, ולוחצים על "ערוך" שמופיע לידו.</p>
+  <button class="menu-item" id="historyClear" type="button">
+    <svg class="ico" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4.5h6V7M6.5 7l1 13h9l1-13"/></svg>
+    <span>נקה היסטוריה…</span></button>
+</div>
+
+<!-- "ספריות": the libraries in one menu, not a menu inside the file menu (reader.js: renderLibs) -->
+<div class="menu" id="libsPop" popover>
+  <button class="menu-item" id="libsPopAll" type="button">
+    <svg class="ico" viewBox="0 0 24 24"><rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/></svg>
+    <span>כל הספריות</span></button>
+  <button class="menu-item" id="libsPopBooks" type="button" hidden>
+    <svg class="ico" viewBox="0 0 24 24"><rect x="3.5" y="8" width="13" height="12" rx="1.5"/><path d="M7.5 5h11A1.5 1.5 0 0 1 20 6.5V16"/></svg>
+    <span>כל הספרים</span></button>
+  <hr id="libsPopSep" hidden>
+  <div class="libs-list" id="libsPopList"></div>
+  <hr>
+  <button class="menu-item" id="libsPopAdd" type="button">
+    <svg class="ico" viewBox="0 0 24 24"><path d="M4 4v16M9 4v16M14 5l4 15M20 20H3"/></svg>
+    <span>הוסף תיקיית ספרייה…</span></button>
 </div>
 
 <div id="lookPanel" popover>
@@ -1690,6 +1772,14 @@ body:not(.has-book) #btnSide, body:not(.has-book) #btnBookmark, body:not(.has-bo
       <button type="button" data-fit="original">גודל מקורי</button>
     </div>
     <p class="view-note">לחיצה כפולה על עמוד פותחת אותו לבד, לזום.</p>
+  </div>
+  <div>
+    <div class="view-label">קריאה פרטית</div>
+    <div class="choice" id="discreetChoice">
+      <button type="button" data-discreet="">לא</button>
+      <button type="button" data-discreet="1">כן</button>
+    </div>
+    <p class="view-note">כדי שמי שלידך לא יראה מה אתה קורא: כותרות הפרקים לא מוצגות בטקסט, ובמקום שם הספר כתוב „קורא ספרים” — בלי הסופר והפרק. תוכן העניינים לא נפתח מעצמו.</p>
   </div>
 </div>
 

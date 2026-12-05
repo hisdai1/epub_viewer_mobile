@@ -70,7 +70,7 @@ window.epvHandoff = (() => {
     $('handoffTitle').textContent = api.phone ? 'המשך במחשב' : 'המשך בטלפון';
     $('handoffWhere').textContent = [p.title, p.chapter].filter(Boolean).join(' · ');
     $('handoffHow').textContent = api.phone
-      ? 'במחשב, בקורא: „קובץ” ← „סרוק מהטלפון”, והחזק את הטלפון מול המצלמה של המחשב.'
+      ? 'במחשב, בקורא: „סרוק מהטלפון” בסרגל (מסגרת עם קו באמצע), והחזק את הטלפון מול המצלמה של המחשב.'
       : 'בטלפון, ביישום של הקורא: ⋯ ← „סרוק מהמחשב”, וכוון את המצלמה לקוד.';
     $('handoffDialog').showModal();
     try {
@@ -146,7 +146,7 @@ window.epvHandoff = (() => {
           try { text = new TextDecoder('utf-8', { fatal: true }).decode(new Uint8Array(code.binaryData)); } catch (e) { text = code.data || ''; }
           const p = decode(text);
           if (p) { await found(p); return; }
-          say('זה לא קוד של הקורא. הקוד נמצא בקורא: ' + (api.phone ? 'במחשב, „קובץ” ← „המשך בטלפון…”.' : 'בטלפון, ⋯ ← „המשך במחשב…”.'));
+          say('זה לא קוד של הקורא. הקוד נמצא בקורא: ' + (api.phone ? 'במחשב, בספר הפתוח: „המשך בטלפון” בסרגל (סמל של טלפון).' : 'בטלפון, ⋯ ← „המשך במחשב…”.'));
         }
       }
       if (scanning?.stream === stream) scanning.timer = setTimeout(look, 150);

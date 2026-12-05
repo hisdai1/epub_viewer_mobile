@@ -31,6 +31,9 @@
     hyphens: store.get('epv.hyph') === '1',
     // a book of fixed pages (comics, scans): each page whole in the window (''), as wide as it, or its own size
     fit: ['width', 'original'].includes(store.get('epv.fit')) ? store.get('epv.fit') : '',
+    // reading in private: no heading in the text, no name of the book on the screen (discreet, below). Kept on
+    // this device only - not in the folders' file (READING): the phone on a bus, not the computer at home
+    discreet: store.get('epv.discreet') === '1',
   });
   // the size of a page of fixed pages, as the renderer takes it (foliate_fixed_layout.js: zoom)
   const zoomOf = (fit) => (fit === 'width' ? 'fit-width' : fit === 'original' ? '1' : 'fit-page');
@@ -125,6 +128,9 @@
       // editing the book: a paragraph changed and not saved yet (the attribute is on the page shown only)
       `[data-epv-fix]:not([contenteditable]) { background-color: color-mix(in oklch, ${v('--warning')} 16%, transparent) !important; box-shadow: 0 0 0 4px color-mix(in oklch, ${v('--warning')} 16%, transparent); border-radius: 2px; }`,
     ];
+    // reading in private: the headings take no room and show nothing - but they keep a box where they stand, so a
+    // jump to one (the contents, a link) still finds its place, and a chapter that starts a page still does
+    if (state.discreet) out.push(`html body :is(${HEADS}) { visibility: hidden !important; height: 0 !important; min-height: 0 !important; margin-block: 0 !important; padding-block: 0 !important; border-block-width: 0 !important; overflow: hidden !important; }`);
     const text = 'p, li, blockquote, dd';
     if (state.lineHeight) out.push(`${text} { line-height: ${state.lineHeight} !important; }`);
     if (state.align) out.push(`${text} { text-align: ${state.align} !important; }`);
@@ -165,7 +171,7 @@
     for (const b of $('fontChoice').children) b.setAttribute('aria-pressed', String(b.dataset.font === state.font));
     for (const [box, key, value] of [['lhChoice', 'lh', state.lineHeight], ['alignChoice', 'align', state.align],
       ['marginChoice', 'margin', state.margin], ['widthChoice', 'width', state.width], ['hyphChoice', 'hyph', state.hyphens ? '1' : ''],
-      ['fitChoice', 'fit', state.fit]]) {
+      ['fitChoice', 'fit', state.fit], ['discreetChoice', 'discreet', state.discreet ? '1' : '']]) {
       for (const b of $(box).children) b.setAttribute('aria-pressed', String(b.dataset[key] === value));
     }
     // in scrolling there are no pages, so no number of them is marked - and a choice of one turns the book
@@ -231,6 +237,62 @@
   typo('marginChoice', 'margin', (v) => { state.margin = v; store.set('epv.margin', v === '6%' ? null : v); state.view?.renderer?.setAttribute('gap', v); });
   typo('widthChoice', 'width', (v) => { state.width = v; store.set('epv.width', v === '720px' ? null : v); state.view?.renderer?.setAttribute('max-inline-size', v); });
   typo('fitChoice', 'fit', (v) => { state.fit = v; store.set('epv.fit', v || null); state.view?.renderer?.setAttribute('zoom', zoomOf(v)); });
+  typo('discreetChoice', 'discreet', (v) => { state.discreet = v === '1'; store.set('epv.discreet', v || null); discreetChanged(); });
+
+  // ---------- reading in private ----------
+  // So that the people around do not see what is read: the headings of the text are hidden (bookCss), and the
+  // screen names no book - "קורא ספרים" in the bar, the window's name and the tab's, no author, no library and
+  // folders, no chapter at the foot. The contents, with the cover and the chapters' names, do not open by
+  // themselves (they open on a click, as always). Every tab of the strip follows at once (the storage event).
+  // The headings: h1-h6, and those a book does not mark as headings (markHeads).
+  const HEADS = 'h1, h2, h3, h4, h5, h6, [role~="heading"], [role~="doc-subtitle"], [data-epv-head]';
+  const NEUTRAL_TITLE = 'קורא ספרים';
+  const shownTitle = () => (state.discreet ? NEUTRAL_TITLE : state.title);
+  function discreetChanged() {
+    document.body.classList.toggle('discreet', state.discreet);
+    if (state.discreet) for (const c of state.view?.renderer?.getContents?.() || []) markHeads(c.doc);
+    applyBookStyles();
+    if (!state.book) return;
+    document.title = $('bookTitle').textContent = shownTitle();
+    if (state.discreet) setSide(false);
+    tellShell();
+  }
+  document.body.classList.toggle('discreet', state.discreet);
+  addEventListener('storage', (e) => {
+    if (e.key !== 'epv.discreet') return;
+    state.discreet = e.newValue === '1';
+    renderLook();
+    discreetChanged();
+  });
+  // A chapter's name that the book does not mark as a heading - a paragraph in letters much bigger than the
+  // text's, as the chapters' names of a book made in InDesign ("p.kot-perek") - is marked as one (data-epv-head),
+  // on the page shown only: an edit is saved from the source. A short block (150 letters at most) with no block
+  // inside, whose letters - or the letters of all its text, in an element inside it - are a quarter bigger or
+  // more than the size most of the chapter's letters are in.
+  const BLOCKS = 'p, div, li, ul, ol, table, blockquote, pre, h1, h2, h3, h4, h5, h6, img, svg, figure';
+  function markHeads(doc) {
+    const body = doc?.body;
+    if (!body || state.view?.isFixedLayout) return;
+    const win = doc.defaultView;
+    const sizeOf = (el) => parseFloat(win.getComputedStyle(el).fontSize) || 0;
+    const leaves = [...body.querySelectorAll('p, div')].filter((el) => !el.closest(HEADS) && !el.querySelector(BLOCKS));
+    const weight = new Map();
+    for (const el of leaves) {
+      const n = el.textContent.trim().length;
+      if (n) weight.set(sizeOf(el), (weight.get(sizeOf(el)) || 0) + n);
+    }
+    let base = 0;
+    let most = 0;
+    for (const [size, n] of weight) if (n > most) { most = n; base = size; }
+    if (!base) return;
+    for (const el of leaves) {
+      const text = el.textContent.trim();
+      if (!text || text.length > 150) continue;
+      let size = sizeOf(el);
+      for (const inner of el.querySelectorAll('*')) if (inner.textContent.trim() === text) size = Math.max(size, sizeOf(inner));
+      if (size >= base * 1.25) el.setAttribute('data-epv-head', '');
+    }
+  }
 
   // pages or scrolling - a book of fixed pages too (foliate_fixed_layout.js: its pages one under the other)
   function setFlow(flow) {
@@ -260,18 +322,61 @@
   // Popovers open under the button that opened them, on its end side - and inside the window: a button in
   // the middle of a phone's toolbar would have its menu cut by the screen's edge. (Not open yet, the popover
   // has no box: its width is the one its style gives.)
-  for (const [btn, pop] of [['btnFile', 'fileMenu'], ['btnLook', 'lookPanel']]) {
+  for (const [btn, pop] of [['btnFile', 'fileMenu'], ['btnLook', 'lookPanel'], ['btnLibs', 'libsPop'], ['btnHistory', 'historyMenu']]) {
     $(pop).addEventListener('beforetoggle', (e) => {
       const open = e.newState === 'open';
       $(btn).setAttribute('aria-expanded', String(open));
       if (!open) return;
       if (pop === 'lookPanel') { renderLook(); loadSerifFonts(); }
+      if (pop === 'historyMenu') renderMenuRecent();
+      if (pop === 'libsPop') renderLibs();
       const r = $(btn).getBoundingClientRect();
       const w = Math.min(parseFloat(getComputedStyle($(pop)).width) || 0, innerWidth - 16);
       $(pop).style.top = r.bottom + 6 + 'px';
       $(pop).style.left = Math.max(8, Math.min(r.left, innerWidth - w - 8)) + 'px';
     });
   }
+  // what an item of these menus does closes them first
+  function closeMenus() {
+    for (const id of ['fileMenu', 'historyMenu', 'libsPop']) $(id).hidePopover?.();
+  }
+
+  // The reader's own actions are buttons where the file menu stood - and in a bar with no room for them, "⋯" in
+  // their place: the file menu, with the same items. A book open (or the start screen): they would run over
+  // "עמודים / גלילה" - measured with every button at its own width, as squeezed they would seem to fit. A library
+  // (or "כל הספריות"): they would push its tools into a second row - folded, when that keeps them in one; when
+  // even that does not, two rows with all the buttons, as its bar always did on a narrow window. A phone has a
+  // bar of its own (inapp.css).
+  const toolbar = document.querySelector('.toolbar');
+  const barEnd = toolbar.querySelector('.bar-end');
+  const shownIn = (box) => [...box.children].filter((k) => k.getClientRects().length).map((k) => k.getBoundingClientRect());
+  function oneRow() {
+    const mids = [toolbar.querySelector('.bar-start').getBoundingClientRect(), ...shownIn(barEnd)].map((b) => b.top + b.height / 2);
+    return Math.max(...mids) - Math.min(...mids) <= 6;
+  }
+  function fitBar() {
+    if (document.documentElement.classList.contains('inapp')) return;
+    const was = toolbar.classList.contains('fold');
+    toolbar.classList.remove('fold');
+    let fold = false;
+    if (document.body.matches('.on-shelf, .on-all')) {
+      if (!oneRow()) {
+        toolbar.classList.add('fold');
+        fold = oneRow();
+      }
+    } else {
+      toolbar.classList.add('measure');
+      const boxes = shownIn(barEnd);
+      if (boxes.length) fold = Math.max(...boxes.map((b) => b.right)) - Math.min(...boxes.map((b) => b.left)) > barEnd.clientWidth + 1;
+      toolbar.classList.remove('measure');
+    }
+    toolbar.classList.toggle('fold', fold);
+    if (was && !fold) $('fileMenu').hidePopover?.();   // its button is gone
+  }
+  // a button that comes or goes (a book, a library, the source of a translated book) changes a size it watches
+  const barWatch = new ResizeObserver(fitBar);
+  barWatch.observe(toolbar);
+  for (const k of barEnd.children) barWatch.observe(k);
 
   // ---------- the tab strip (app.html) ----------
   // The strip's keys (app.js: stripKeyOf, the same list): ⌃Tab, ⌃⇧Tab, ⌘⌥←/→, ⌘1-9, ⌘T, ⌘⇧T, ⌘W.
@@ -312,7 +417,7 @@
     renderSearchBtn();   // what it searches follows the place shown
     const lib = epvLibrary.current;
     toShell('update', {
-      name: state.book ? state.title : lib ? libTitle(lib) : epvLibrary.allShown ? 'כל הספריות' : state.pending?.title || '',
+      name: state.book ? shownTitle() : lib ? libTitle(lib) : epvLibrary.allShown ? 'כל הספריות' : state.pending?.title || '',
       dirty: editDirty(),
       book: !!state.book,   // the strip takes the colours of the book's page
       address: /^\?(recent|library|libraries)=[^&#]+$/.test(location.search) ? location.search : '',
@@ -482,12 +587,18 @@
   // and sync.js carries it).
   const offContinue = (bookId) => Number(store.get('epv.contOff:' + bookId)) > (Number(store.get('epv.read:' + bookId)) || 0);
   const OFF_LISTS = 'הסר מ„ספרים אחרונים” — המקום בספר נשמר, והספר יחזור כשתפתח אותו';
-  // The file menu's list: the books opened last, other than this one - and other than those taken off the lists.
-  // Each with a × that takes it off the lists (beside the link, not in it).
+  // "היסטוריה" - and the file menu, which a phone has (and a narrow window, as "⋯"): the books opened last, other
+  // than this one - and other than those taken off the lists. Each with a × that takes it off the lists (beside
+  // the link, not in it).
   async function renderMenuRecent() {
     const list = (await recentList()).filter((e) => e.id !== state.recentId && !offContinue(e.bookId)).slice(0, 8);
     $('menuRecentLabel').hidden = !list.length;
-    $('menuRecent').replaceChildren(...list.map((e) => {
+    $('historyEmpty').hidden = !!list.length;
+    $('menuRecent').replaceChildren(...recentRows(list));
+    $('historyRecent').replaceChildren(...recentRows(list));
+  }
+  function recentRows(list) {
+    return list.map((e) => {
       const row = document.createElement('div');
       row.className = 'recent-row';
       const a = document.createElement('a');
@@ -511,9 +622,9 @@
       x.textContent = '×';
       row.append(a, x);
       return row;
-    }));
+    });
   }
-  // An entry of the list taken off it - by its × in the file menu: by its book's mark, which
+  // An entry of the list taken off it - by its × in "היסטוריה" or the file menu: by its book's mark, which
   // other tabs and the other computer follow; an entry with no identifier, off the list itself.
   async function takeOffEntry(id) {
     const entry = (await recentList()).find((x) => x.id === id);
@@ -538,21 +649,23 @@
     if (inShell) toShell('open', { query, here: true });
     else openRecentHere(id);
   }
-  $('menuRecent').addEventListener('click', async (e) => {
-    const x = e.target.closest('.menu-x');
-    if (x) {   // the menu stays open, and the keyboard goes on to the row that comes up in its place
-      const at = [...$('menuRecent').children].indexOf(x.parentElement);
-      await takeOffEntry(x.dataset.id);
-      await renderMenuRecent();
-      const rows = $('menuRecent').children;
-      (rows[Math.min(at, rows.length - 1)]?.querySelector('.menu-x') || $('menuOpen')).focus();
-      return;
-    }
-    const a = e.target.closest('.recent-link');
-    if (!a) return;
-    $('fileMenu').hidePopover?.();
-    chooseRecent(a.dataset.id, e);
-  });
+  for (const [list, after] of [['menuRecent', 'menuOpen'], ['historyRecent', 'historyClear']]) {
+    $(list).addEventListener('click', async (e) => {
+      const x = e.target.closest('.menu-x');
+      if (x) {   // the menu stays open, and the keyboard goes on to the row that comes up in its place
+        const at = [...$(list).children].indexOf(x.parentElement);
+        await takeOffEntry(x.dataset.id);
+        await renderMenuRecent();
+        const rows = $(list).children;
+        (rows[Math.min(at, rows.length - 1)]?.querySelector('.menu-x') || $(after)).focus();
+        return;
+      }
+      const a = e.target.closest('.recent-link');
+      if (!a) return;
+      closeMenus();
+      chooseRecent(a.dataset.id, e);
+    });
+  }
 
   async function granted(handle) {
     try { return (await handle.queryPermission({ mode: 'read' })) === 'granted'; } catch (e) { return false; }
@@ -715,7 +828,7 @@
 
   async function pickFile() {
     if (busy()) return;
-    $('fileMenu').hidePopover?.();
+    closeMenus();
     if (ONE_WINDOW) { epvInApp.choose(); return; }   // books from the device, onto its shelf
     if (!window.showOpenFilePicker && !STRIP_PICKS) { $('fileInput').click(); return; }
     let handle;
@@ -733,6 +846,7 @@
     if (file) await openWith(() => epvBook.fromZip(file));
   });
   $('menuOpen').addEventListener('click', pickFile);
+  $('btnOpen').addEventListener('click', pickFile);
   $('emptyOpen').addEventListener('click', pickFile);
 
   // A file or a folder dropped on the page. The handles are asked for while the drop is happening: the
@@ -864,8 +978,7 @@
     const title = formatName(book.metadata?.title) || source.name.replace(/\.epub$/i, '');
     const author = formatName(book.metadata?.author);
     state.title = title;
-    document.title = title;
-    $('bookTitle').textContent = title;
+    document.title = $('bookTitle').textContent = shownTitle();
     $('bookAuthor').textContent = author;
     $('sideTitle').textContent = title;
     $('sideAuthor').textContent = author;
@@ -892,7 +1005,8 @@
     $('empty').hidden = true;
     $('btnSide').disabled = false;
     document.body.classList.add('has-book');
-    if (store.get('epv.side') !== 'closed' && innerWidth > 820) setSide(true);
+    renderBookBtns();
+    if (store.get('epv.side') !== 'closed' && innerWidth > 820 && !state.discreet) setSide(true);
 
     // The tab's address names its book, so a reload - or the next start of the strip - opens it again.
     state.recentId = null;
@@ -1335,7 +1449,8 @@
   // the paragraphs of a chapter that are shown and have words
   function speakable(doc) {
     return [...doc.body.querySelectorAll('p, h1, h2, h3, h4, h5, h6, li, blockquote, dd, dt, td, th, figcaption, pre, div')]
-      .filter((el) => epvEdit.paragraphOf(el) === el && el.getClientRects().length && el.textContent.trim());
+      .filter((el) => epvEdit.paragraphOf(el) === el && el.getClientRects().length && el.textContent.trim()
+        && !(state.discreet && el.closest(HEADS)));   // a heading hidden in private is not read aloud either
   }
   // its text, without note numbers, and where each piece of it is, for lighting the word being read
   function speechOf(el) {
@@ -1501,6 +1616,7 @@
     const { doc, index } = e.detail;
     state.docs.set(doc, index);
     noBlankStart(doc);
+    if (state.discreet) markHeads(doc);
     doc.addEventListener('contextmenu', onBookMenu);
     annotateParallel(doc).catch(() => {});
     // a click in the book closes the small windows over it (they close by themselves only on clicks outside
@@ -1726,7 +1842,7 @@
   // All the computers' together: this one's at once, the others' as known here - then read again from the
   // libraries' files, and shown again when they had more.
   function showStats() {
-    $('fileMenu').hidePopover?.();
+    closeMenus();
     renderStats();
     epvSync.pullStats().then((changed) => { if (changed && $('statsDialog').open) renderStats(); }).catch(() => {});
   }
@@ -1941,6 +2057,7 @@
   $('statsChart').addEventListener('pointerleave', () => { $('statsTip').hidden = true; });
   $('statsChart').addEventListener('focusout', () => { $('statsTip').hidden = true; });
   $('menuStats').addEventListener('click', showStats);
+  $('btnStats').addEventListener('click', showStats);
   $('statsGoal').addEventListener('change', () => {
     store.set('epv.goal', $('statsGoal').value || null);
     renderStats();
@@ -1957,7 +2074,7 @@
   const storeKeys = (prefix) => { try { return Object.keys(localStorage).filter((k) => k.startsWith(prefix)); } catch (e) { return []; } };
   const onLists = async () => (window.showOpenFilePicker || STRIP_PICKS || ONE_WINDOW ? (await recentList()).filter((e) => !offContinue(e.bookId)) : []);
   async function showClear() {
-    $('fileMenu').hidePopover?.();
+    closeMenus();
     const books = (await onLists()).length;
     const seconds = Object.values(epvSync.allStats().days).reduce((a, d) => a + d.t, 0);
     const timed = seconds > 0 || storeKeys('epv.time:').some((k) => Number(store.get(k)) > 0);
@@ -1968,7 +2085,7 @@
       $(note).textContent = text;
     };
     offer('clearRecent', 'clearRecentNote', books > 0, books
-      ? (books === 1 ? 'ספר אחד' : books + ' ספרים') + ', במסך הפתיחה ובתפריט "קובץ". ספר שתפתח שוב יחזור לרשימה.'
+      ? (books === 1 ? 'ספר אחד' : books + ' ספרים') + ' ברשימת "ספרים אחרונים". ספר שתפתח שוב יחזור לרשימה.'
       : 'הרשימה ריקה');
     offer('clearStats', 'clearStatsNote', timed, timed
       ? 'זמן הקריאה של כל יום ושל כל ספר' + (seconds >= 60 ? ' — ' + epvCard.readingTime(seconds) + ' בסך הכל' : '') + (elsewhere ? ', בכל המחשבים' : ', במחשב הזה')
@@ -1996,6 +2113,7 @@
     statsDirty = false;
   }
   $('menuClear').addEventListener('click', showClear);
+  $('historyClear').addEventListener('click', showClear);
   $('clearDialog').addEventListener('close', async () => {
     if ($('clearDialog').returnValue !== 'clear') return;
     const done = [];
@@ -2174,7 +2292,7 @@
   }
   const marksBar = topBar($('marksDialog'), $('marksTopbar'), $('marksTitle'));
   function showAllMarks() {
-    $('fileMenu').hidePopover?.();
+    closeMenus();
     $('marksSearch').value = '';
     renderDaily();
     renderAllMarks();
@@ -2191,6 +2309,7 @@
     await openAt(found.handle, found.info, cfi);
   }
   $('menuMarks').addEventListener('click', showAllMarks);
+  $('btnMarks').addEventListener('click', showAllMarks);
   $('marksClose').addEventListener('click', () => $('marksDialog').close());
   $('marksDialog').addEventListener('click', (e) => {
     if (e.target === $('marksDialog')) { $('marksDialog').close(); return; }
@@ -3656,6 +3775,20 @@
     renderParallel();
   }
   // the button says what it does: show the source, or hide it
+  // A book's own buttons in the bar: editing - its text, or its pages in a book of fixed pages - pressed while
+  // the text is edited, and saying so; the place to the other device - a book with an identifier.
+  function renderBookBtns() {
+    const b = $('btnEditBook');
+    const pages = !!state.view?.isFixedLayout;
+    const editing = !!state.editing;
+    const name = pages ? 'עריכת עמודים' : editing ? 'סיום עריכת הספר' : 'עריכת ספר';
+    b.setAttribute('aria-pressed', String(editing));
+    b.setAttribute('aria-label', name);
+    b.title = pages ? 'עריכת עמודים: מחיקת עמודים ושינוי הסדר שלהם'
+      : editing ? 'סיום עריכת הספר (כמו "סגור")'
+        : 'עריכת ספר: תיקון הטקסט — כמה פסקאות שרוצים, ושמירה אחת בסוף.\nלתיקון משפט אחד: מסמנים אותו, ולוחצים על "ערוך" שמופיע לידו.';
+    $('btnHandoff').hidden = !state.bookId;
+  }
   function renderParallel() {
     $('btnParallel').hidden = !sourceAtHand();
     const on = !!(state.parallel && state.generated);
@@ -3752,6 +3885,7 @@
     renderEditBar();
     $('editBar').hidden = false;
     document.body.classList.add('editing');
+    renderBookBtns();
     tellShell();
     return state.editing;
   }
@@ -3979,6 +4113,7 @@
     $('editBar').hidden = true;
     $('editSave').textContent = 'שמור בספר';
     document.body.classList.remove('editing');
+    renderBookBtns();
     tellShell();
   }
 
@@ -4398,8 +4533,8 @@
         if (editDirty()) throw new Error('קודם לשמור את התיקונים בטקסט של הספר, או לסגור את העריכה');
         const meta = await epvLibrary.writeMeta(state.source, edits);
         state.title = meta.title;
-        document.title = meta.title;
-        $('bookTitle').textContent = $('sideTitle').textContent = meta.title;
+        document.title = $('bookTitle').textContent = shownTitle();
+        $('sideTitle').textContent = meta.title;
         $('bookAuthor').textContent = $('sideAuthor').textContent = (meta.authors || []).join(', ');
         if (state.source.handle) rememberRecent({ name: state.source.name, title: meta.title, author: (meta.authors || []).join(', '), kind: state.source.kind, handle: state.source.handle, bookId: state.bookId });
         tellShell();
@@ -4455,18 +4590,18 @@
     svg.append(path);
     return svg;
   }
-  // the libraries, on the start screen and in the file menu
+  // the libraries, on the start screen, in "ספריות" and in the file menu
   async function renderLibs() {
     const libs = await libsWithCounts();
     libCount = libs.length;
     renderSearchBtn();
     $('libs').hidden = !libs.length;
-    $('menuAllBooks').hidden = libs.length < 2;
-    $('menuLibsSep').hidden = !libs.length;
+    $('menuAllBooks').hidden = $('libsPopBooks').hidden = libs.length < 2;
+    $('menuLibsSep').hidden = $('libsPopSep').hidden = !libs.length;
     $('libsList').replaceChildren(...await epvLibrary.tiles());
     epvLibrary.showAllow().catch(() => {});   // one button for every library whose folder waits for permission
     freshCovers(libs).catch(() => {});
-    $('menuLibs').replaceChildren(...libs.map((l) => {
+    const items = () => libs.map((l) => {
       const b = document.createElement('button');
       b.type = 'button';
       b.className = 'menu-item';
@@ -4477,7 +4612,9 @@
       n.textContent = booksText(l.count);
       b.append(libIcon(), name, n);
       return b;
-    }));
+    });
+    $('menuLibs').replaceChildren(...items());
+    $('libsPopList').replaceChildren(...items());
   }
   // A library in a tab of its own: in the strip, the tab that shows it, else a new one; outside it, a browser tab.
   function openLibraryTab(id) {
@@ -4487,7 +4624,7 @@
   }
   // mark: a book's place in it, to find and mark there (up from the book)
   async function openLibrary(id, mark) {
-    $('fileMenu').hidePopover?.();
+    closeMenus();
     if (busy()) return;
     const query = '?library=' + encodeURIComponent(id);
     const markData = typeof mark === 'string' ? { mark } : {};
@@ -4518,7 +4655,7 @@
   // "כל הספריות": here, when this tab has no book - else in a tab of its own (one that shows it already, in
   // the strip)
   function openAllLibraries() {
-    $('fileMenu').hidePopover?.();
+    closeMenus();
     const query = '?libraries=all';
     if (state.book) {
       if (inShell) toShell('open', { query });
@@ -4544,8 +4681,10 @@
     if (libs.length) openLibrary(libs.length > 1 ? epvLibrary.ALL : libs[0].id);
   });
   $('menuAllLibs').addEventListener('click', openAllLibraries);
+  $('libsPopAll').addEventListener('click', openAllLibraries);
   // "כל הספרים": the books of all the libraries, as one library
   $('menuAllBooks').addEventListener('click', () => openLibrary(epvLibrary.ALL));
+  $('libsPopBooks').addEventListener('click', () => openLibrary(epvLibrary.ALL));
   async function closeLibrary() {
     if (ONE_WINDOW) { await showLibraryHere(epvInApp.LIB_ID); return; }   // the shelf is the start screen there
     epvLibrary.hide();
@@ -4568,10 +4707,12 @@
       if (libsAgain) { libsAgain = false; dispatchEvent(new CustomEvent('epv-libraries')); }
     });
   });
-  $('menuLibs').addEventListener('click', (e) => {
-    const b = e.target.closest('.menu-item');
-    if (b) openLibrary(b.dataset.id);
-  });
+  for (const id of ['menuLibs', 'libsPopList']) {
+    $(id).addEventListener('click', (e) => {
+      const b = e.target.closest('.menu-item');
+      if (b) openLibrary(b.dataset.id);
+    });
+  }
   // "ספריות" in the file menu: the libraries in a menu of their own beside it - on its left, as a menu of a
   // right-to-left page opens, or on its right where the window has no room there. The mouse resting on the item
   // opens it, and moving on to another item of the file menu closes it, a moment later (time to cross over to
@@ -4615,7 +4756,7 @@
     libsTimer = setTimeout(() => libsMenu.hidePopover(), 300);
   });
   async function addLibrary() {
-    $('fileMenu').hidePopover?.();
+    closeMenus();
     if (busy()) return;
     const r = await epvLibrary.add();
     if (!r) return;
@@ -4629,13 +4770,14 @@
   async function libraryAdded(id) {
     if (state.book) {
       const lib = (await epvLibrary.list()).find((l) => l.id === id);
-      toast('נוספה הספרייה „' + (lib?.name || '') + '” — היא במסך הפתיחה, ב"כל הספריות" ובתפריט "קובץ" ← "ספריות"');
+      toast('נוספה הספרייה „' + (lib?.name || '') + '” — היא במסך הפתיחה, ב"כל הספריות" ובכפתור "ספריות"');
       return;
     }
     if (epvLibrary.allShown) await epvLibrary.enter(id);
     else await showLibraryHere(id);
   }
   $('menuLibraryPick').addEventListener('click', addLibrary);
+  $('libsPopAdd').addEventListener('click', addLibrary);
   $('emptyLibAdd').addEventListener('click', addLibrary);
   // Libraries added several at a time: their squares on the start screen, and a word on what was added and
   // what was not. One folder dropped alone, on the start screen, opens as the button would open it.
@@ -4647,7 +4789,7 @@
     const parts = [];
     if (added.length === 1) parts.push('נוספה הספרייה ' + names[0]);
     else if (added.length) parts.push('נוספו ' + added.length + ' ספריות');
-    if (added.length && !home) parts.push('הן במסך הפתיחה, ב"כל הספריות" ובתפריט "קובץ" ← "ספריות"');
+    if (added.length && !home) parts.push('הן במסך הפתיחה, ב"כל הספריות" ובכפתור "ספריות"');
     for (const x of skipped) parts.push('„' + x.name + '” כבר ' + (x.same ? 'ספרייה' : 'בתוך „' + x.owner + '”'));
     if (parts.length) toast(parts.join(' · '), added.length ? undefined : 'error');
   }
@@ -4658,13 +4800,17 @@
     libsSide(parseFloat($('fileMenu').style.left) || 0);
     renderMenuRecent();
     renderLibs();
-    // the pages of a book of fixed pages - where text cannot be marked and edited; the text of a book of text
-    const book = !!state.book && !!state.view;
+    // the pages of a book of fixed pages - where text cannot be marked and edited; the text of a book of text.
+    // Out of a phone these are buttons of the bar, beside the book's other buttons (renderBookBtns) - and so is
+    // the word on correcting a sentence (the editing button's tooltip).
+    const phone = document.documentElement.classList.contains('inapp');
+    const book = phone && !!state.book && !!state.view;
     const pages = book && !!state.view.isFixedLayout;
     $('menuPages').hidden = !pages;
     $('menuEditBook').hidden = !book || pages;
     $('menuHandoff').hidden = !book || !state.bookId;
     $('menuPagesSep').hidden = !book;
+    $('menuNote').hidden = $('menuNoteSep').hidden = !phone;
     // while editing, the same item ends it - as "סגור" does
     $('menuEditBookLabel').textContent = state.editing ? 'סיום עריכת הספר' : 'עריכת ספר';
   });
@@ -4697,22 +4843,42 @@
     reason,
   });
   $('menuHandoff').addEventListener('click', () => {
-    $('fileMenu').hidePopover();
+    closeMenus();
     epvHandoff.show();
   });
   $('menuScan').addEventListener('click', () => {
-    $('fileMenu').hidePopover();
+    closeMenus();
     epvHandoff.scan();
   });
   $('menuEditBook').addEventListener('click', () => {
-    $('fileMenu').hidePopover();
+    closeMenus();
     if (state.editing) closeEdit();
     else beginEdit();
   });
   $('menuPages').addEventListener('click', () => {
-    $('fileMenu').hidePopover();
+    closeMenus();
     if (!state.book || !state.view?.isFixedLayout || busy()) return;
     epvPages.open();
+  });
+  // the bar's own: the place from the other device; a book's editing - its pages in a book of fixed pages, else
+  // its text (pressed while it is edited: a press ends it); the place to the other device
+  $('btnScan').addEventListener('click', () => {
+    closeMenus();
+    epvHandoff.scan();
+  });
+  $('btnEditBook').addEventListener('click', () => {
+    closeMenus();
+    if (!state.book || !state.view) return;
+    if (state.view.isFixedLayout) {
+      if (!busy()) epvPages.open();
+      return;
+    }
+    if (state.editing) closeEdit();
+    else beginEdit();
+  });
+  $('btnHandoff').addEventListener('click', () => {
+    closeMenus();
+    epvHandoff.show();
   });
   // The pages were written into the book: it opens again, at the page that was shown (or the one that took its
   // place), and each mark and bookmark goes with its page - those of a page taken out go with it.
