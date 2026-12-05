@@ -133,3 +133,11 @@ html.inapp #shelf:has(#inappWelcome:not([hidden])) #shelfEmpty { display: none; 
 #inappInstall p { margin: 0; flex: 1; }
 #inappInstall .inapp-how { color: var(--text-muted); }
 #inappInstall .inapp-x { flex: none; margin: -4px -4px 0 0; }
+
+/* the question before a book is taken off the device, with "לא לשאול שוב" (inapp.js: ask) */
+#inappDelete { width: min(400px, 92vw); padding: 20px 20px 16px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface); color: var(--text); box-shadow: var(--shadow); }
+#inappDelete::backdrop { background: oklch(.2 .02 var(--h) / .45); }
+#inappDelete h2 { margin: 0 0 8px; font-size: 18px; line-height: 1.4; color: var(--heading); }
+#inappDelete p { margin: 0 0 14px; font-size: 14px; line-height: 1.5; color: var(--text-muted); }
+#inappDelete .pick-actions .btn { flex: 1; justify-content: center; }
+#inappDelete .btn.inapp-del { background: var(--danger); border-color: var(--danger); color: #fff; }

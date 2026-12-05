@@ -461,6 +461,70 @@ window.epvInApp = (() => {
     }, true);
   }
 
+  // The menu of a book stays open when the finger that opened it is lifted. Safari counts that lifting as a
+  // tap outside the menu (the finger's touch belongs to the book under it), and a menu of the browser's own
+  // kind (popover "auto") closes on it: here it is one that closes only when told - by a tap outside it,
+  // which then does nothing else (as with the menus of the iPhone), by Escape, or by its own items.
+  function bookMenu() {
+    const menu = $('shelfMark');
+    menu.popover = 'manual';
+    let swallow = false;
+    document.addEventListener('pointerdown', (e) => {
+      swallow = false;
+      if (!menu.matches(':popover-open') || menu.contains(e.target)) return;
+      menu.hidePopover();
+      swallow = true;
+    }, true);
+    document.addEventListener('click', (e) => {
+      if (!swallow) return;
+      swallow = false;
+      e.preventDefault();
+      e.stopPropagation();
+    }, true);
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && menu.matches(':popover-open')) menu.hidePopover();
+    });
+  }
+
+  // Whether to ask before a book is taken off the device: asked unless "לא לשאול שוב" was chosen in the
+  // question; the item of the menu ⋯ turns the question back on (or off).
+  const ASK = 'epv.inapp.askDelete';
+  const asking = () => localStorage.getItem(ASK) !== '0';
+  let askItem = null;
+  function setAsking(on) {
+    if (on) localStorage.removeItem(ASK);
+    else localStorage.setItem(ASK, '0');
+    askItem?.setAttribute('aria-pressed', String(on));
+  }
+
+  const TRASH = '<svg class="ico" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4.5h6V7M6.5 7l1 13h9l1-13M10 11v5M14 11v5"/></svg>';
+
+  // The question itself: a window of the page (the browser's own has no "don't ask again").
+  let askBox = null;
+  function ask(title) {
+    if (!asking()) return Promise.resolve(true);
+    if (!askBox) {
+      askBox = el('dialog', { id: 'inappDelete' });
+      askBox.setAttribute('aria-labelledby', 'inappDeleteTitle');
+      askBox.innerHTML = '<form method="dialog"><h2 id="inappDeleteTitle"></h2>'
+        + '<p>המקום בספר, הסימונים וההערות נשמרים, ויחזרו אם תוסיף אותו שוב.</p>'
+        + '<label class="clear-row"><input type="checkbox" id="inappDeleteQuiet">'
+        + '<span><b>לא לשאול שוב</b><small>אפשר להחזיר את השאלה בתפריט ⋯</small></span></label>'
+        + '<div class="pick-actions"><button class="btn primary inapp-del" value="delete">מחק</button>'
+        + '<button class="btn ghost" value="">ביטול</button></div></form>';
+      document.body.append(askBox);
+    }
+    $('inappDeleteTitle').textContent = 'למחוק את „' + title + '” מהמכשיר?';
+    $('inappDeleteQuiet').checked = false;
+    askBox.returnValue = '';
+    askBox.showModal();
+    return new Promise((done) => askBox.addEventListener('close', () => {
+      const yes = askBox.returnValue === 'delete';
+      if (yes && $('inappDeleteQuiet').checked) setAsking(false);
+      done(yes);
+    }, { once: true }));
+  }
+
   // A book of the shelf taken off the device - from its menu. What the reader kept of it (the place, the
   // marks, the status) stays, and is there again if the book is added again.
   function deleteItem() {
@@ -471,13 +535,23 @@ window.epvInApp = (() => {
     menu.addEventListener('beforetoggle', (e) => {
       if (e.newState === 'open') sep.hidden = del.hidden = epvLibrary.current?.id !== LIB_ID;
     });
+    // in the menu ⋯: whether to ask (a ✓ when it does)
+    askItem = el('button', { type: 'button', className: 'menu-item', id: 'menuAskDelete',
+      title: 'לפני שספר נמחק מהמכשיר, לשאול אם למחוק' });
+    askItem.innerHTML = TRASH + '<span>לשאול לפני מחיקת ספר</span>';
+    askItem.setAttribute('aria-pressed', String(asking()));
+    $('menuClear')?.after(askItem);
+    askItem.addEventListener('click', () => {
+      setAsking(!asking());
+      api.toast(asking() ? 'לפני מחיקת ספר תופיע שאלה' : 'ספרים יימחקו בלי לשאול');
+    });
     del.addEventListener('click', async () => {
       menu.hidePopover();
       const path = menu.dataset.key;
       const b = epvLibrary.books.find((x) => x.path === path);
       if (!b) return;
       const title = b.title || path.replace(/\.epub$/i, '');
-      if (!confirm('למחוק את „' + title + '” מהמכשיר?\nהמקום בספר, הסימונים וההערות נשמרים, ויחזרו אם תוסיף אותו שוב.')) return;
+      if (!await ask(title)) return;
       try {
         await remove(path);
       } catch (e) {
@@ -662,6 +736,7 @@ window.epvInApp = (() => {
     welcome();
     installNote();
     deleteItem();
+    bookMenu();
     longPress($('shelfItems'), '.shelf-book');
   }
 
