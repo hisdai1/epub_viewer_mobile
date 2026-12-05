@@ -1,0 +1,491 @@
+// The reader on a phone or a tablet (build_mobile.py): the books are kept inside the browser.
+//
+// There a page may not open the device's folders, nor write into a file it was given - it gets a copy of
+// the file, chosen in the system's own window (iCloud Drive, "On my iPhone", Google Drive...). So the books
+// the reader adds are kept in the browser's own storage (IndexedDB, which keeps a book as a file on the
+// device's disk), and they are handed to the rest of the reader as a folder: the library "הספרים שלי", whose
+// folder and files are objects that answer as the browser's handles do (getFile, createWritable, entries,
+// getFileHandle, removeEntry, resolve...). The reader opens, edits, saves and lists them as it does the books
+// of any library - nothing of it knows the difference but the few places that ask `window.epvInApp`.
+//
+// A handle kept in IndexedDB (a library's folder, a book of the recent list) comes back from it as a plain
+// copy of its fields - { kind, name, inapp: its path } - and reader.js's idbGet turns it back into a handle
+// (revive). Each record of the shelf: its path -> { kind: 'file', blob, modified } or { kind: 'directory' }.
+//
+// Also here: the page's frame on a phone - the class `inapp` on <html> (inapp.css), the books chosen in the
+// system's window ("הוסף ספרים"), a long press on a book for its menu (Safari on the iPhone has no right
+// click), and the worker that keeps the page for use without the network (inapp_sw.js), on the site alone.
+'use strict';
+window.epvInApp = (() => {
+  const DB = 'epub_viewer_shelf';
+  const STORE = 'files';
+  const LIB_ID = 'inapp';
+  const LIB_NAME = 'הספרים שלי';
+  const EPUB = 'application/epub+zip';
+  document.documentElement.classList.add('inapp');
+
+  // ---------- the storage ----------
+  let dbOpen = null;
+  function db() {
+    dbOpen ||= new Promise((resolve, reject) => {
+      const req = indexedDB.open(DB, 1);
+      req.onupgradeneeded = () => req.result.createObjectStore(STORE);
+      req.onsuccess = () => {
+        req.result.onversionchange = () => { req.result.close(); dbOpen = null; };
+        resolve(req.result);
+      };
+      req.onerror = () => { dbOpen = null; reject(req.error); };
+    });
+    return dbOpen;
+  }
+  // One transaction: `fn` issues its requests on the store at once, and the answer is what it returns, once
+  // the transaction is done (a write is kept only then).
+  async function run(mode, fn) {
+    const d = await db();
+    return new Promise((resolve, reject) => {
+      const t = d.transaction(STORE, mode);
+      let out;
+      try { out = fn(t.objectStore(STORE)); } catch (e) { t.abort(); reject(e); return; }
+      t.oncomplete = () => resolve(typeof out === 'function' ? out() : out);
+      t.onerror = t.onabort = () => reject(t.error || new DOMException('השמירה במכשיר נכשלה', 'AbortError'));
+    });
+  }
+  const get = (path) => run('readonly', (os) => { const r = os.get(path); return () => r.result; });
+  const put = (path, rec) => run('readwrite', (os) => { os.put(rec, path); });
+  // the records under a folder (all of them, at every depth): [[path, record]]
+  const under = (path) => run('readonly', (os) => {
+    const range = path ? IDBKeyRange.bound(path + '/', path + '/￿') : null;
+    const keys = os.getAllKeys(range);
+    const values = os.getAll(range);
+    return () => keys.result.map((k, i) => [k, values.result[i]]);
+  });
+  const notFound = (what) => new DOMException(what + ' לא נמצא במכשיר', 'NotFoundError');
+  const join = (dir, name) => (dir ? dir + '/' + name : name);
+  function checkName(name) {
+    if (typeof name !== 'string' || !name || name === '.' || name === '..' || /[/\\]/.test(name)) throw new TypeError('שם לא תקין: ' + name);
+  }
+
+  // ---------- the handles ----------
+  // Only their fields are kept when IndexedDB keeps one: kind, name and the path (`inapp`).
+  class Handle {
+    constructor(path, kind) {
+      this.kind = kind;
+      this.name = path ? path.split('/').pop() : LIB_NAME;
+      this.inapp = path;
+    }
+    async isSameEntry(other) { return !!other && other.kind === this.kind && other.inapp === this.inapp; }
+    // the books are the page's own: reading and writing need no permission
+    async queryPermission() { return 'granted'; }
+    async requestPermission() { return 'granted'; }
+  }
+
+  class FileHandle extends Handle {
+    constructor(path) { super(path, 'file'); }
+    async getFile() {
+      const rec = await get(this.inapp);
+      if (rec?.kind !== 'file') throw notFound('הקובץ „' + this.name + '”');
+      const type = rec.blob.type || (/\.epub$/i.test(this.name) ? EPUB : '');
+      return new File([rec.blob], this.name, { type, lastModified: rec.modified });
+    }
+    // Writes the whole file at close, as the browser's own does: what is written before is not kept.
+    async createWritable({ keepExistingData = false } = {}) {
+      const rec = await get(this.inapp);
+      if (rec?.kind !== 'file') throw notFound('הקובץ „' + this.name + '”');
+      const parts = keepExistingData ? [rec.blob] : [];
+      const path = this.inapp;
+      let open = true;
+      return {
+        async write(data) {
+          if (!open) throw new TypeError('הכתיבה כבר נסגרה');
+          if (data && typeof data === 'object' && !(data instanceof Blob) && !ArrayBuffer.isView(data) && !(data instanceof ArrayBuffer)) {
+            if (data.type !== 'write' || data.position != null) throw new DOMException('כתיבה במקום מסוים בקובץ אינה נתמכת', 'NotSupportedError');
+            data = data.data;
+          }
+          parts.push(data instanceof Blob ? data : new Blob([data]));
+        },
+        async close() {
+          if (!open) return;
+          open = false;
+          const before = await get(path);
+          if (before?.kind !== 'file') throw notFound('הקובץ');
+          const blob = new Blob(parts, { type: before.blob.type || (/\.epub$/i.test(path) ? EPUB : '') });
+          await put(path, { kind: 'file', blob, modified: Math.max(Date.now(), (before.modified || 0) + 1) });
+        },
+        async abort() { open = false; parts.length = 0; },
+      };
+    }
+  }
+
+  class DirHandle extends Handle {
+    constructor(path) { super(path, 'directory'); }
+    async *entries() {
+      const base = this.inapp ? this.inapp + '/' : '';
+      for (const [path, rec] of await under(this.inapp)) {
+        const rest = path.slice(base.length);
+        if (rest && !rest.includes('/')) yield [rest, make(path, rec.kind)];
+      }
+    }
+    async *values() { for await (const [, h] of this.entries()) yield h; }
+    async *keys() { for await (const [name] of this.entries()) yield name; }
+    [Symbol.asyncIterator]() { return this.entries(); }
+    async getFileHandle(name, { create = false } = {}) {
+      checkName(name);
+      const path = join(this.inapp, name);
+      const rec = await get(path);
+      if (rec?.kind === 'directory') throw new DOMException('„' + name + '” היא תיקייה', 'TypeMismatchError');
+      if (!rec) {
+        if (!create) throw notFound('הקובץ „' + name + '”');
+        await put(path, { kind: 'file', blob: new Blob([]), modified: Date.now() });
+      }
+      return new FileHandle(path);
+    }
+    async getDirectoryHandle(name, { create = false } = {}) {
+      checkName(name);
+      const path = join(this.inapp, name);
+      const rec = await get(path);
+      if (rec?.kind === 'file') throw new DOMException('„' + name + '” הוא קובץ', 'TypeMismatchError');
+      if (!rec) {
+        if (!create) throw notFound('התיקייה „' + name + '”');
+        await put(path, { kind: 'directory' });
+      }
+      return new DirHandle(path);
+    }
+    async removeEntry(name, { recursive = false } = {}) {
+      checkName(name);
+      const path = join(this.inapp, name);
+      const rec = await get(path);
+      if (!rec) throw notFound('„' + name + '”');
+      if (rec.kind === 'directory' && !recursive && (await under(path)).length) {
+        throw new DOMException('התיקייה „' + name + '” אינה ריקה', 'InvalidModificationError');
+      }
+      await run('readwrite', (os) => {
+        os.delete(path);
+        if (rec.kind === 'directory') os.delete(IDBKeyRange.bound(path + '/', path + '/￿'));
+      });
+    }
+    // the names from this folder down to a handle under it; null when it is not under it
+    async resolve(target) {
+      if (typeof target?.inapp !== 'string') return null;
+      if (target.inapp === this.inapp) return [];
+      const base = this.inapp ? this.inapp + '/' : '';
+      return target.inapp.startsWith(base) ? target.inapp.slice(base.length).split('/') : null;
+    }
+  }
+  const make = (path, kind) => (kind === 'directory' ? new DirHandle(path) : new FileHandle(path));
+  const root = new DirHandle('');
+
+  // A value read from IndexedDB, with every kept handle of the shelf turned back into a handle (in place).
+  function revive(v) {
+    if (!v || typeof v !== 'object' || v instanceof Handle || v instanceof Blob) return v;
+    if (Array.isArray(v)) {
+      for (let i = 0; i < v.length; i++) v[i] = revive(v[i]);
+      return v;
+    }
+    if (Object.getPrototypeOf(v) !== Object.prototype) return v;
+    if (typeof v.inapp === 'string' && (v.kind === 'file' || v.kind === 'directory')) return make(v.inapp, v.kind);
+    for (const k of Object.keys(v)) {
+      const x = v[k];
+      if (x && typeof x === 'object') v[k] = revive(x);
+    }
+    return v;
+  }
+  const isMine = (handle) => handle instanceof Handle;
+
+  // ---------- the library ----------
+  // "הספרים שלי" is in the list of libraries from the first start, and stays there: the list as kept
+  // (library.js: list), with it - written so when it was not there. (Every reading of the list goes through
+  // here, so two readings at the first start cannot write a list without it.)
+  async function withShelf(libs, idbPut) {
+    const list = Array.isArray(libs) ? libs : [];
+    if (list.some((l) => l.id === LIB_ID)) return list;
+    const out = [{ id: LIB_ID, name: LIB_NAME, root, added: Date.now() }, ...list];
+    await idbPut('libraries', out);
+    return out;
+  }
+
+  // Books chosen in the system's window, kept on the shelf. A book that is there already - the same name and
+  // the same size - is not kept twice; another book of the same name gets a number. Returns
+  // { added: [paths], same: [paths], failed: [{ name, error }] }.
+  async function add(files) {
+    const out = { added: [], same: [], failed: [] };
+    const taken = new Map((await under('')).filter(([p]) => !p.includes('/')).map(([p, rec]) => [p.toLowerCase(), rec]));
+    for (const file of files) {
+      const name = (file.name || 'ספר.epub').replace(/[/\\]/g, '_');
+      try {
+        if (!/\.epub$/i.test(name)) throw new Error('זה לא ספר EPUB');
+        const have = taken.get(name.toLowerCase());
+        if (have?.kind === 'file' && have.blob?.size === file.size) { out.same.push(name); continue; }
+        let path = name;
+        for (let n = 2; taken.has(path.toLowerCase()); n++) path = name.replace(/(\.epub)$/i, ' (' + n + ')$1');
+        const rec = { kind: 'file', blob: file, modified: file.lastModified || Date.now() };
+        try {
+          await put(path, rec);
+        } catch (e) {
+          // Safari has refused to keep a file straight from the system's window: its bytes, as a new blob
+          if (file.size > 512 * 1024 * 1024) throw e;
+          rec.blob = new Blob([await file.arrayBuffer()], { type: EPUB });
+          await put(path, rec);
+        }
+        taken.set(path.toLowerCase(), rec);
+        out.added.push(path);
+      } catch (e) {
+        out.failed.push({ name, error: e });
+      }
+    }
+    return out;
+  }
+  async function remove(path) {
+    const parts = path.split('/');
+    let dir = root;
+    for (const part of parts.slice(0, -1)) dir = await dir.getDirectoryHandle(part);
+    await dir.removeEntry(parts.at(-1), { recursive: true });
+  }
+
+  // How much the device lets the page keep, and asking that it be kept (a page added to the home screen is
+  // granted that; in a tab of Safari what is not visited for a while may be cleared).
+  async function persist() {
+    try { return (await navigator.storage?.persist?.()) || false; } catch (e) { return false; }
+  }
+  async function room() {
+    try {
+      const e = await navigator.storage?.estimate?.();
+      return e ? { used: e.usage || 0, quota: e.quota || 0 } : null;
+    } catch (e) { return null; }
+  }
+
+  // ---------- the page on the site: kept for use without the network ----------
+  // The worker is asked at every start for a new build (registering it again by the same name does not ask):
+  // a new one keeps the new files, and the app shows them from the next time the page loads - the next start,
+  // or the way back from a book to the shelf. With no network the asking fails, and nothing changes.
+  if ('serviceWorker' in navigator && location.protocol === 'https:') {
+    addEventListener('load', () => {
+      navigator.serviceWorker.register('inapp_sw.js', { updateViaCache: 'none' })
+        .then((reg) => reg.update())
+        .catch(() => {});
+    });
+  }
+  // Opened as an app (from the home screen), or in a tab of the browser
+  const standalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+  const ua = navigator.userAgent;
+  const IOS = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
+  const ANDROID = /Android/.test(ua);
+
+  // ---------- on the page ----------
+  let api = null;   // what reader.js gives: see attach
+  const $ = (id) => document.getElementById(id);
+  const el = (tag, props = {}, ...kids) => {
+    const e = Object.assign(document.createElement(tag), props);
+    e.append(...kids);
+    return e;
+  };
+
+  // The system's window for files: books chosen there come onto the shelf. Opened inside the click itself
+  // (Safari opens it only then).
+  const input = el('input', { type: 'file', multiple: true, accept: '.epub,application/epub+zip', hidden: true });
+  input.addEventListener('change', () => {
+    const files = [...input.files];
+    input.value = '';
+    receive(files);
+  });
+  function choose() {
+    $('fileMenu')?.hidePopover?.();
+    if (api?.busy()) return;
+    input.click();
+  }
+
+  // Books given to the reader - chosen in the system's window, or handed by the system to the installed app
+  // (files or handles): kept on the shelf. One book is opened, as it was chosen to be read; several are shown
+  // on the shelf.
+  async function receive(items) {
+    const files = [];
+    for (const x of items) {
+      try { files.push(x instanceof Blob ? x : await x.getFile()); } catch (e) { /* gone meanwhile */ }
+    }
+    if (!files.length) return;
+    api.toast(files.length === 1 ? 'מוסיף את הספר…' : 'מוסיף ' + files.length + ' ספרים…');
+    const r = await add(files);
+    persist();
+    const said = [];
+    if (r.added.length) said.push(r.added.length === 1 ? 'הספר נוסף' : 'נוספו ' + r.added.length + ' ספרים');
+    if (r.same.length) said.push(r.same.length === 1 ? (files.length === 1 ? 'הספר כבר כאן' : 'ספר אחד כבר היה כאן') : r.same.length + ' ספרים כבר היו כאן');
+    if (r.failed.length) said.push('לא נוסף: ' + r.failed.map((f) => '„' + f.name + '” (' + api.reason(f.error) + ')').join(', '));
+    api.toast(said.join(' · '), r.failed.length && !r.added.length && !r.same.length ? 'error' : undefined);
+    const one = files.length === 1 ? (r.added[0] || r.same[0]) : null;
+    if (one) {
+      if (!api.busy()) await api.openHandle(new FileHandle(one));
+      return;
+    }
+    if (!r.added.length || api.hasBook()) return;
+    if (epvLibrary.current?.id === LIB_ID) await epvLibrary.scan();
+    else await api.showShelf();
+  }
+
+  // A long press on a book opens its menu, as a right click does on a computer: Safari on the iPhone sends
+  // no right click. (Chrome on Android sends one itself: one menu, not two.) The press that opened the menu
+  // is not a click on the book as well.
+  function longPress(box, selector) {
+    let timer = 0;
+    let from = null;
+    let fired = false;
+    box.addEventListener('touchstart', (e) => {
+      clearTimeout(timer);
+      fired = false;
+      const target = e.touches.length === 1 && e.target.closest(selector);
+      if (!target) return;
+      from = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+      timer = setTimeout(() => {
+        fired = true;
+        target.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: from.x, clientY: from.y }));
+      }, 520);
+    }, { passive: true });
+    box.addEventListener('touchmove', (e) => {
+      const t = e.touches[0];
+      if (from && Math.hypot(t.clientX - from.x, t.clientY - from.y) > 10) clearTimeout(timer);
+    }, { passive: true });
+    box.addEventListener('touchend', (e) => {
+      clearTimeout(timer);
+      if (fired && e.cancelable) e.preventDefault();
+    });
+    box.addEventListener('touchcancel', () => clearTimeout(timer));
+    box.addEventListener('contextmenu', (e) => {
+      if (!e.isTrusted) return;
+      if (fired) { e.preventDefault(); e.stopPropagation(); return; }   // the browser's own, after ours
+      clearTimeout(timer);
+    }, true);
+  }
+
+  // A book of the shelf taken off the device - from its menu. What the reader kept of it (the place, the
+  // marks, the status) stays, and is there again if the book is added again.
+  function deleteItem() {
+    const menu = $('shelfMark');
+    const sep = el('hr');
+    const del = el('button', { type: 'button', className: 'menu-item danger' }, el('span', { textContent: 'מחק מהמכשיר…' }));
+    menu.append(sep, del);
+    menu.addEventListener('beforetoggle', (e) => {
+      if (e.newState === 'open') sep.hidden = del.hidden = epvLibrary.current?.id !== LIB_ID;
+    });
+    del.addEventListener('click', async () => {
+      menu.hidePopover();
+      const path = menu.dataset.key;
+      const b = epvLibrary.books.find((x) => x.path === path);
+      if (!b) return;
+      const title = b.title || path.replace(/\.epub$/i, '');
+      if (!confirm('למחוק את „' + title + '” מהמכשיר?\nהמקום בספר, הסימונים וההערות נשמרים, ויחזרו אם תוסיף אותו שוב.')) return;
+      try {
+        await remove(path);
+      } catch (e) {
+        api.toast('לא ניתן למחוק את הספר: ' + api.reason(e), 'error');
+        return;
+      }
+      await api.dropRecent(path);
+      await epvLibrary.scan();
+      api.toast('„' + title + '” נמחק מהמכשיר');
+    });
+  }
+
+  // How to add the page to the home screen, in this browser: books added in a tab of the browser are not
+  // there in the app on the home screen (each keeps its own storage), and the browser may clear a tab's.
+  function howToInstall() {
+    if (IOS && /CriOS/.test(ua)) return 'בכרום: כפתור השיתוף שמימין לשורת הכתובת, ואז „הוספה למסך הבית” (Add to Home Screen).';
+    if (IOS && /FxiOS|EdgiOS/.test(ua)) return 'בתפריט של הדפדפן: „שיתוף”, ואז „הוספה למסך הבית” (Add to Home Screen).';
+    if (IOS) return 'בספארי: כפתור השיתוף (ריבוע עם חץ למעלה), ואז „הוספה למסך הבית” (Add to Home Screen).';
+    if (ANDROID) return 'בכרום: התפריט ⋮, ואז „התקנת האפליקציה” או „הוספה למסך הבית”.';
+    return '';
+  }
+  let installPrompt = null;   // Chrome's own offer to install (Android), kept for the button
+  addEventListener('beforeinstallprompt', (e) => {
+    e.preventDefault();
+    installPrompt = e;
+    showInstall();
+  });
+  addEventListener('appinstalled', () => { installPrompt = null; showInstall(); });
+  let installBox = null;
+  function showInstall() {
+    if (!installBox) return;
+    const how = howToInstall();
+    installBox.hidden = standalone() || (!how && !installPrompt) || localStorage.getItem('epv.inapp.installSeen') === '1';
+    installBox.querySelector('.inapp-how').textContent = installPrompt ? '' : how;
+    installBox.querySelector('.inapp-install').hidden = !installPrompt;
+  }
+  function installNote() {
+    const go = el('button', { type: 'button', className: 'btn primary inapp-install', textContent: 'התקן', hidden: true });
+    const x = el('button', { type: 'button', className: 'bar-icon inapp-x', textContent: '×', title: 'הסתר' });
+    x.setAttribute('aria-label', 'הסתר');
+    installBox = el('div', { id: 'inappInstall', hidden: true },
+      el('p', {}, el('b', { textContent: 'כדאי להוסיף את הקורא למסך הבית. ' }),
+        'משם הוא נפתח כיישום, גם בלי אינטרנט, והספרים נשמרים בו. ספרים שמוסיפים בלשונית של הדפדפן לא עוברים ליישום. ',
+        el('span', { className: 'inapp-how' })),
+      go, x);
+    go.addEventListener('click', async () => {
+      if (!installPrompt) return;
+      installPrompt.prompt();
+      await installPrompt.userChoice.catch(() => null);
+      installPrompt = null;
+      showInstall();
+    });
+    x.addEventListener('click', () => { localStorage.setItem('epv.inapp.installSeen', '1'); showInstall(); });
+    $('shelf').prepend(installBox);
+    showInstall();
+  }
+
+  // The shelf with no books: what it is for, and the button that fills it.
+  function welcome() {
+    const add = el('button', { type: 'button', className: 'btn primary', textContent: 'הוסף ספרים' });
+    add.addEventListener('click', choose);
+    const box = el('div', { id: 'inappWelcome', hidden: true },
+      el('h2', { textContent: 'הספרים שלך יישמרו כאן' }),
+      el('p', { textContent: 'בוחרים קובצי EPUB מהקבצים שבמכשיר — מ־iCloud Drive, מ„במכשיר”, מ־Google Drive. הם נשמרים בתוך הקורא, ונפתחים גם בלי אינטרנט.' }),
+      add);
+    $('shelf').append(box);
+    // after each drawing of the shelf (it sets the words for an empty one each time)
+    const sync = () => {
+      const hide = epvLibrary.current?.id !== LIB_ID || epvLibrary.books.length > 0 || !!$('shelfSearch').value.trim();
+      if (box.hidden !== hide) box.hidden = hide;
+    };
+    new MutationObserver(sync).observe($('shelfEmpty'), { attributes: true, childList: true, characterData: true, subtree: true });
+    new MutationObserver(sync).observe($('shelf'), { attributes: true, attributeFilter: ['hidden'] });
+    $('shelfSearch').addEventListener('input', sync);
+  }
+
+  // The words of the page that speak of files and folders of a computer, said as they are on a phone.
+  function words() {
+    $('emptyOpen').textContent = 'הוסף ספרים';
+    const open = $('menuOpen');
+    open.querySelector('span').textContent = 'הוסף ספרים…';
+    open.querySelector('kbd')?.remove();
+    // a button for adding, among the shelf's tools
+    const plus = el('button', { type: 'button', className: 'bar-icon', id: 'inappAdd', title: 'הוסף ספרים מהמכשיר' });
+    plus.setAttribute('aria-label', 'הוסף ספרים');
+    plus.innerHTML = '<svg class="ico" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>';
+    plus.addEventListener('click', choose);
+    $('shelfTools').prepend(plus);
+    // how the books are shown, as an icon on a narrow screen (its words do not fit there)
+    $('shelfViewBtn').insertAdjacentHTML('afterbegin', '<svg class="ico inapp-sort" viewBox="0 0 24 24"><path d="M4 7h10M4 12h7M4 17h4M17 5v14M14 16l3 3 3-3"/></svg>');
+  }
+
+  // The screen of a book, for a finger: pages or scrolling is chosen in "מראה" (the toolbar has no room for
+  // it), and the book's name opens its details. (The bars show when a book opens and go with the first page
+  // turned; a tap in the middle of the page brings them back - reader.js, inapp.css.)
+  function bookScreen() {
+    const flow = el('div', { className: 'inapp-flow' }, el('div', { className: 'view-label', textContent: 'פריסה' }));
+    flow.append($('flowSeg'));
+    $('lookPanel').querySelector(':scope > div')?.before(flow);
+    $('bookTitle').addEventListener('click', () => { if (document.body.classList.contains('has-book')) $('bookInfo').click(); });
+    const bar = document.querySelector('.toolbar');
+    new ResizeObserver(() => document.documentElement.style.setProperty('--bar-h', bar.offsetHeight + 'px')).observe(bar);
+  }
+
+  // reader.js: { toast, reason, busy, hasBook, openHandle, showShelf, dropRecent }
+  function attach(reader) {
+    api = reader;
+    document.body.append(input);
+    words();
+    bookScreen();
+    welcome();
+    installNote();
+    deleteItem();
+    longPress($('shelfItems'), '.shelf-book');
+  }
+
+  return { LIB_ID, LIB_NAME, root, revive, isMine, withShelf, add, remove, persist, room, standalone, attach, choose, receive };
+})();

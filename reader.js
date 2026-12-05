@@ -1,0 +1,4365 @@
+// The reader: opening a book, the contents, page turning, the look, the place in each book, and editing its
+// text - from "עריכת ספר" in the file menu, or a small "ערוך" next to text selected.
+'use strict';
+(() => {
+  const $ = (id) => document.getElementById(id);
+  // The look and the reading settings: kept in the browser, and also in the file in every library's folder
+  // (READING, below - sync.js), so a browser that forgot them, or another computer, reads as it was left.
+  const READING = ['mdv.theme', 'mdv.palette', 'epv.size', 'epv.font', 'epv.columns', 'epv.flow', 'epv.lh', 'epv.align',
+    'epv.margin', 'epv.width', 'epv.hyph', 'epv.footPin', 'epv.fit'];
+  let onReading = null;   // a reading setting chosen (set below)
+  const store = {
+    get(key, fallback = null) {
+      try { const v = localStorage.getItem(key); return v === null ? fallback : v; } catch (e) { return fallback; }
+    },
+    set(key, value) {
+      try { if (value === null || value === '') localStorage.removeItem(key); else localStorage.setItem(key, value); } catch (e) { /* private mode */ }
+      if (onReading && READING.includes(key)) onReading();
+    },
+  };
+  // the reading settings, from what is kept
+  const settings = () => ({
+    flow: store.get('epv.flow') === 'scrolled' ? 'scrolled' : 'paginated',
+    size: Math.min(200, Math.max(70, Number(store.get('epv.size')) || 100)),
+    font: store.get('epv.font') === 'assistant' ? 'assistant' : 'book',
+    columns: store.get('epv.columns') === '1' ? 1 : 2,
+    // typography: '' is the book's own
+    lineHeight: ['1.6', '1.85', '2.1'].includes(store.get('epv.lh')) ? store.get('epv.lh') : '',
+    align: ['justify', 'start'].includes(store.get('epv.align')) ? store.get('epv.align') : '',
+    margin: ['3%', '6%', '11%'].includes(store.get('epv.margin')) ? store.get('epv.margin') : '6%',
+    width: ['560px', '720px', '900px'].includes(store.get('epv.width')) ? store.get('epv.width') : '720px',
+    hyphens: store.get('epv.hyph') === '1',
+    // a book of fixed pages (comics, scans): each page whole in the window (''), as wide as it, or its own size
+    fit: ['width', 'original'].includes(store.get('epv.fit')) ? store.get('epv.fit') : '',
+  });
+  // the size of a page of fixed pages, as the renderer takes it (foliate_fixed_layout.js: zoom)
+  const zoomOf = (fit) => (fit === 'width' ? 'fit-width' : fit === 'original' ? '1' : 'fit-page');
+
+  const state = {
+    source: null,     // the book on the disk (book.js)
+    book: null,       // foliate-js's book
+    view: null,       // <foliate-view>
+    bookId: null,     // the book's name in the reader's memory: its identifier, else its file name
+    title: '',
+    recentId: null,   // its entry in the list of recent books
+    pending: null,    // the entry this tab is waiting to open, until the reader allows reading it again
+    generated: false, // a book claude_translate builds: an edit here is lost when it is built again
+    docs: new WeakMap(), // chapter document -> its index in the book
+    editing: null,
+    ...settings(),
+  };
+  window.epvState = state; // for the checks
+
+  // ---------- the font, as in md_viewer ----------
+  if (window.MDV_FONT_CSS) {
+    const faces = document.createElement('style');
+    faces.id = 'fontFaces';
+    faces.textContent = window.MDV_FONT_CSS;
+    document.head.append(faces);
+  }
+
+  // ---------- messages ----------
+  let toastTimer = 0;
+  function toast(text, kind = '') {
+    const el = $('toast');
+    el.textContent = text;
+    el.className = kind;
+    el.hidden = false;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { el.hidden = true; }, kind === 'error' ? 6000 : 3200);
+  }
+  const reason = (e) => (e && e.message) || String(e);
+
+  // ---------- the look ----------
+  const isDark = () => {
+    const t = document.documentElement.dataset.theme;
+    return t === 'dark' || (!t && matchMedia('(prefers-color-scheme: dark)').matches);
+  };
+
+  // The styles foliate-js puts in every chapter: the page's colours (custom properties do not reach into the
+  // frame, so their values are written out), the text size, the font, and how an edited paragraph looks.
+  function bookCss() {
+    const cs = getComputedStyle(document.documentElement);
+    const v = (n) => cs.getPropertyValue(n).trim();
+    const dark = isDark();
+    const out = [
+      // footnotes open in a small window over the page (showNote), so the notes themselves are not shown in the text
+      '@namespace epub "http://www.idpf.org/2007/ops";',
+      'aside[epub|type~="footnote"], aside[epub|type~="endnote"], aside[epub|type~="rearnote"], aside[role~="doc-footnote"], aside[role~="doc-endnote"] { display: none !important; }',
+      // the page and its text in the palette's colours (as Readest's themes): a colour the book gives its own
+      // text stays in the light theme, a background it gives its body does not hide the page
+      `html { background: ${v('--paper')} !important; color: ${v('--ink')}; color-scheme: ${dark ? 'dark' : 'light'}; font-size: ${state.size}% !important; }`,
+      'body { background-color: transparent !important; }',
+      `::selection { background: ${v('--primary-light')}; }`,
+      // read aloud: the paragraph being read, and the word in it
+      `[data-epv-speaking] { background-color: ${v('--primary-soft')} !important; border-radius: 3px; box-shadow: 0 0 0 4px ${v('--primary-soft')}; }`,
+      `::highlight(epv-word) { background-color: ${v('--primary-light')}; }`,
+      // reading side by side: the source of each paragraph under it (an attribute and its ::after - no new
+      // element in the chapter, so its places, marks and fixes stay as they are)
+      `[data-epv-src]::after { content: attr(data-epv-src); display: block; margin: .35em 0 .4em; padding-inline-start: .7em; border-inline-start: 2px solid ${v('--primary-light')}; direction: ltr; unicode-bidi: plaintext; text-align: left; font: italic .84em/1.5 Georgia, "Times New Roman", serif; color: ${v('--ink-muted')}; text-indent: 0; }`,
+      // no chapter opens on a blank page (noBlankStart)
+      '[data-epv-lead] { break-before: auto !important; page-break-before: auto !important; }',
+      '[data-epv-lead="empty"] { break-after: auto !important; page-break-after: auto !important; }',
+      `[contenteditable] { outline: 2px solid ${v('--primary')} !important; outline-offset: 4px; border-radius: 2px; background-color: ${v('--primary-soft')} !important; caret-color: ${v('--primary')}; }`,
+      // editing the book: a paragraph changed and not saved yet (the attribute is on the page shown only)
+      `[data-epv-fix]:not([contenteditable]) { background-color: color-mix(in oklch, ${v('--warning')} 16%, transparent) !important; box-shadow: 0 0 0 4px color-mix(in oklch, ${v('--warning')} 16%, transparent); border-radius: 2px; }`,
+    ];
+    const text = 'p, li, blockquote, dd';
+    if (state.lineHeight) out.push(`${text} { line-height: ${state.lineHeight} !important; }`);
+    if (state.align) out.push(`${text} { text-align: ${state.align} !important; }`);
+    if (state.hyphens) out.push('html { -webkit-hyphens: auto !important; hyphens: auto !important; }');
+    if (dark) {
+      out.push(`body, body *:not(svg):not(svg *) { color: ${v('--ink')} !important; background-color: transparent !important; border-color: ${v('--paper-line')} !important; }`,
+        `a:any-link, a:any-link * { color: ${v('--primary')} !important; }`);
+    }
+    if (state.font === 'assistant' && window.MDV_FONT_CSS) {
+      out.push(window.MDV_FONT_CSS,
+        `html, body, body *:not(code):not(pre):not(pre *):not(kbd):not(samp):not(svg):not(svg *) { font-family: 'Assistant', sans-serif !important; }`);
+    }
+    // a block of code (pre): a frame of its own, the dark theme's included (this rule comes after the dark one and
+    // is as specific, so it wins; a paragraph read aloud or edited still shows as one), left to right in a Hebrew
+    // book, its lines and indentation as they are, a long line wrapped inside the column, the frame drawn again on
+    // every page it runs to. Its font, size and spacing are the book's when the book gives them (:where adds nothing).
+    out.push(`html body pre { direction: ltr !important; unicode-bidi: isolate !important; text-align: left !important; text-indent: 0 !important; white-space: pre-wrap !important; overflow-wrap: anywhere; -webkit-hyphens: manual !important; hyphens: manual !important; background-color: color-mix(in oklch, ${v('--ink')} 6%, ${v('--paper')}) !important; border: 1px solid ${v('--paper-line')} !important; border-radius: 6px; padding: .6em .85em; -webkit-box-decoration-break: clone; box-decoration-break: clone; }`,
+      `:where(pre) { font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace; font-size: .88em; line-height: 1.5; margin: .8em 0; tab-size: 4; }`);
+    return out.join('\n');
+  }
+  function applyBookStyles() {
+    state.view?.renderer?.setStyles?.(bookCss());
+  }
+
+  function renderLook() {
+    const theme = store.get('mdv.theme', '');
+    for (const b of $('themeChoice').children) b.setAttribute('aria-pressed', String(b.dataset.theme === theme));
+    const palette = window.mdvLook.palette();
+    for (const b of $('swatches').children) b.setAttribute('aria-pressed', String(b.dataset.paletteSwatch === palette));
+    $('sizeOut').textContent = state.size + '%';
+    $('sizeDown').disabled = state.size <= 70;
+    $('sizeUp').disabled = state.size >= 200;
+    for (const b of $('fontChoice').children) b.setAttribute('aria-pressed', String(b.dataset.font === state.font));
+    for (const [box, key, value] of [['lhChoice', 'lh', state.lineHeight], ['alignChoice', 'align', state.align],
+      ['marginChoice', 'margin', state.margin], ['widthChoice', 'width', state.width], ['hyphChoice', 'hyph', state.hyphens ? '1' : ''],
+      ['fitChoice', 'fit', state.fit]]) {
+      for (const b of $(box).children) b.setAttribute('aria-pressed', String(b.dataset[key] === value));
+    }
+    // in scrolling there are no pages, so no number of them is marked - and a choice of one turns the book
+    // to pages (columnsChoice, below)
+    const scrolled = state.flow === 'scrolled';
+    for (const b of $('columnsChoice').children) {
+      b.setAttribute('aria-pressed', String(!scrolled && Number(b.dataset.columns) === state.columns));
+    }
+    for (const b of $('flowSeg').children) b.setAttribute('aria-pressed', String(b.dataset.flow === state.flow));
+  }
+
+  for (const p of window.mdvLook.PALETTES) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'swatch';
+    b.dataset.paletteSwatch = p.id;
+    b.innerHTML = '<i></i>';
+    b.append(p.name);
+    b.addEventListener('click', () => { store.set('mdv.palette', p.id); lookChanged(); });
+    $('swatches').append(b);
+  }
+  function lookChanged() {
+    window.mdvLook.apply();
+    renderLook();
+    applyBookStyles();
+  }
+  $('themeChoice').addEventListener('click', (e) => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    store.set('mdv.theme', b.dataset.theme);
+    lookChanged();
+  });
+  matchMedia('(prefers-color-scheme: dark)').addEventListener('change', lookChanged);
+  addEventListener('storage', (e) => { if (e.key?.startsWith('mdv.')) lookChanged(); });
+  function setSize(size) {
+    state.size = Math.min(200, Math.max(70, size));
+    store.set('epv.size', state.size === 100 ? null : String(state.size));
+    renderLook();
+    applyBookStyles();
+  }
+  $('sizeDown').addEventListener('click', () => setSize(state.size - 10));
+  $('sizeUp').addEventListener('click', () => setSize(state.size + 10));
+  $('fontChoice').addEventListener('click', (e) => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    state.font = b.dataset.font;
+    store.set('epv.font', state.font === 'book' ? null : state.font);
+    renderLook();
+    applyBookStyles();
+  });
+  // typography: line height, alignment and hyphens are styles of the chapters; margins and the width of a
+  // column are the paginator's
+  const typo = (box, key, apply) => $(box).addEventListener('click', (e) => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    const value = b.dataset[key];
+    apply(value);
+    renderLook();
+  });
+  typo('lhChoice', 'lh', (v) => { state.lineHeight = v; store.set('epv.lh', v || null); applyBookStyles(); });
+  typo('alignChoice', 'align', (v) => { state.align = v; store.set('epv.align', v || null); applyBookStyles(); });
+  typo('hyphChoice', 'hyph', (v) => { state.hyphens = v === '1'; store.set('epv.hyph', v || null); applyBookStyles(); });
+  typo('marginChoice', 'margin', (v) => { state.margin = v; store.set('epv.margin', v === '6%' ? null : v); state.view?.renderer?.setAttribute('gap', v); });
+  typo('widthChoice', 'width', (v) => { state.width = v; store.set('epv.width', v === '720px' ? null : v); state.view?.renderer?.setAttribute('max-inline-size', v); });
+  typo('fitChoice', 'fit', (v) => { state.fit = v; store.set('epv.fit', v || null); state.view?.renderer?.setAttribute('zoom', zoomOf(v)); });
+
+  // pages or scrolling - a book of fixed pages too (foliate_fixed_layout.js: its pages one under the other)
+  function setFlow(flow) {
+    state.flow = flow;
+    store.set('epv.flow', flow === 'paginated' ? null : flow);
+    state.view?.renderer?.setAttribute('flow', flow);
+  }
+  // one page or two - also from scrolling, in the same click: to pages, with that many
+  $('columnsChoice').addEventListener('click', (e) => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    const toPages = state.flow === 'scrolled';
+    if (toPages) editPause();
+    state.columns = Number(b.dataset.columns);
+    store.set('epv.columns', state.columns === 2 ? null : String(state.columns));
+    state.view?.renderer?.setAttribute('max-column-count', String(state.columns));
+    if (toPages) setFlow('paginated');
+    renderLook();
+  });
+  $('flowSeg').addEventListener('click', (e) => {
+    const b = e.target.closest('button');
+    if (!b || editPause()) return;
+    setFlow(b.dataset.flow);
+    renderLook();
+  });
+
+  // Popovers open under the button that opened them, on its end side.
+  for (const [btn, pop] of [['btnFile', 'fileMenu'], ['btnLook', 'lookPanel']]) {
+    $(pop).addEventListener('beforetoggle', (e) => {
+      const open = e.newState === 'open';
+      $(btn).setAttribute('aria-expanded', String(open));
+      if (!open) return;
+      if (pop === 'lookPanel') renderLook();
+      const r = $(btn).getBoundingClientRect();
+      $(pop).style.top = r.bottom + 6 + 'px';
+      $(pop).style.left = Math.max(8, r.left) + 'px';
+    });
+  }
+
+  // ---------- the tab strip (app.html) ----------
+  // The strip's keys (app.js: stripKeyOf, the same list): ⌃Tab, ⌃⇧Tab, ⌘⌥←/→, ⌘1-9, ⌘T, ⌘⇧T, ⌘W.
+  function keyOfStrip(e) {
+    const mod = e.metaKey || e.ctrlKey;
+    if (e.ctrlKey && e.code === 'Tab') return e.shiftKey ? 'prev' : 'next';
+    if (mod && e.altKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) return e.key === 'ArrowLeft' ? 'left' : 'right';
+    if (e.altKey) return null;
+    if (mod && !e.shiftKey && /^Digit[1-9]$/.test(e.code)) return 'tab' + e.code.slice(5);
+    if (mod && e.code === 'KeyT') return e.shiftKey ? 'reopen' : 'new';
+    if (mod && !e.shiftKey && e.code === 'KeyW') return 'close';
+    return null;
+  }
+  // In the tab strip - the installed app's window, or app.html opened from disk - each tab is this page in a
+  // frame, and they talk in messages (as md_viewer's tabs do).
+  const FRAMED = window.parent !== window;
+  // On a phone or a tablet (inapp.js) the page is one window with no tabs: what opens a tab here goes there
+  // in this very page.
+  const ONE_WINDOW = !!window.epvInApp;
+  function openTab(query) {
+    if (ONE_WINDOW) location.assign(location.pathname + query);
+    else window.open(location.pathname + query, '_blank');
+  }
+  const SHELL_TARGET = location.protocol === 'file:' ? '*' : location.origin;   // a page from disk has no address to name
+  let inShell = false;   // the strip has answered this page
+  function toShell(what, data) {
+    if (!FRAMED) return;
+    try { window.parent.postMessage(Object.assign({ epvTabs: what }, data), SHELL_TARGET); } catch (e) { /* closing */ }
+  }
+  // The strip labels the tab with the book's title (or the library's name), marks a paragraph being edited,
+  // and keeps the tab's address - ?recent=<the book's id in the list of recent books> or ?library=<id> - for
+  // the next start.
+  // a library's name on its tab: "ספרייה · <name>" - and "כל הספרים" as it is
+  function libTitle(lib) {
+    return lib.virtual ? lib.name : 'ספרייה · ' + lib.name;
+  }
+  function tellShell() {
+    renderSearchBtn();   // what it searches follows the place shown
+    const lib = epvLibrary.current;
+    toShell('update', {
+      name: state.book ? state.title : lib ? libTitle(lib) : epvLibrary.allShown ? 'כל הספריות' : state.pending?.title || '',
+      dirty: editDirty(),
+      book: !!state.book,   // the strip takes the colours of the book's page
+      address: /^\?(recent|library|libraries)=[^&#]+$/.test(location.search) ? location.search : '',
+    });
+  }
+
+  // Opened from disk, the strip and each of its tabs are, to Chrome, places of their own, and a tab may not
+  // show a file picker. The strip shows it then - the click in the tab counts for the strip too - and the
+  // chosen file or folder comes through IndexedDB, which pages opened from disk share; a handle in a
+  // message arrives as nothing. In the installed app the tab is the strip's own and shows it itself.
+  const STRIP_PICKS = FRAMED && (() => { try { return !window.parent.document; } catch (e) { return true; } })();
+  const picking = new Map();   // key in IndexedDB -> resolve, until the strip says it is done
+  async function pick(kind, options) {
+    if (!inShell || !STRIP_PICKS) return window[kind](options);
+    const key = 'pick.' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+    if (!(await idbPut(key, { options }))) throw new DOMException('לא ניתן להעביר את הבקשה לפס הלשוניות', 'UnknownError');
+    try {
+      const answer = await new Promise((resolve) => {
+        picking.set(key, resolve);
+        toShell('pick', { kind, key });
+      });
+      if (answer.error) throw new DOMException(answer.error.message, answer.error.name);
+      const kept = await idbGet(key);
+      if (!kept || !kept.result) throw new DOMException('הבחירה לא הגיעה מפס הלשוניות', 'UnknownError');
+      return kept.result;
+    } finally {
+      picking.delete(key);
+      idbPut(key, null);
+    }
+  }
+
+  // ---------- IndexedDB: the handles of recent books ----------
+  function idb() {
+    return new Promise((resolve) => {
+      if (!window.indexedDB) { resolve(null); return; }
+      let req;
+      try { req = indexedDB.open('epub_viewer', 1); } catch (e) { resolve(null); return; }
+      req.onupgradeneeded = () => req.result.createObjectStore('handles');
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => resolve(null);
+    });
+  }
+  async function idbPut(key, value) {
+    const db = await idb();
+    if (!db) return false;
+    return new Promise((resolve) => {
+      try {
+        const tx = db.transaction('handles', 'readwrite');
+        const os = tx.objectStore('handles');
+        if (value) os.put(value, key); else os.delete(key);
+        tx.oncomplete = () => { db.close(); resolve(true); };
+        tx.onerror = tx.onabort = () => { db.close(); resolve(false); };
+      } catch (e) {
+        db.close();
+        resolve(false);
+      }
+    });
+  }
+  async function idbGet(key) {
+    const db = await idb();
+    if (!db) return null;
+    return new Promise((resolve) => {
+      try {
+        const req = db.transaction('handles', 'readonly').objectStore('handles').get(key);
+        // a handle of the books kept in the browser comes back as its fields: the handle again (inapp.js)
+        req.onsuccess = () => { db.close(); resolve((ONE_WINDOW ? epvInApp.revive(req.result) : req.result) || null); };
+        req.onerror = () => { db.close(); resolve(null); };
+      } catch (e) {
+        db.close();
+        resolve(null);
+      }
+    });
+  }
+
+  // ---------- recent books ----------
+  // The last RECENT_MAX books opened in any tab, newest first: { id, name, title, author, kind, handle,
+  // bookId, cover, time }. Only a book that came with a handle (a picker, a drop in Chrome, Finder) can be
+  // opened again, so only such a book is listed. How far into it the reader got is kept by bookId.
+  const RECENT_MAX = 30;
+  async function recentList() {
+    const list = await idbGet('recent');
+    return Array.isArray(list) ? list : [];
+  }
+  // Reading the list and writing it back is one step, under a lock every tab shares: two books opened
+  // together in two tabs would otherwise each write a list without the other.
+  function underRecentLock(fn) {
+    if (!navigator.locks) return fn();
+    let started = false;
+    return navigator.locks.request('epv.recent', () => { started = true; return fn(); })
+      .catch((e) => { if (started) throw e; return fn(); });
+  }
+  async function sameEntry(a, b) {
+    try { return !!a && !!b && (await a.isSameEntry(b)); } catch (e) { return false; }
+  }
+  let recentQueue = Promise.resolve(null);
+  function rememberRecent(info) {
+    recentQueue = recentQueue.then(() => underRecentLock(async () => {
+      const list = await recentList();
+      let same = null;
+      for (const e of list) {
+        if (await sameEntry(info.handle, e.handle)) { same = e; break; }
+      }
+      // An entry keeps its id, so a tab whose address names it still finds it.
+      const id = same ? same.id : Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+      const entry = Object.assign({}, info, { id, time: Date.now(), cover: info.cover || same?.cover || null });
+      const kept = list.filter((e) => e !== same).slice(0, RECENT_MAX - 1);
+      return (await idbPut('recent', [entry].concat(kept))) ? id : null;
+    })).catch(() => null);
+    return recentQueue;
+  }
+  // A book taken off the list of the books read last - "ספרים אחרונים" in the file menu - by the × beside it,
+  // or from its library (a right click). Where it is, how far and its status stay, and
+  // so does its entry: a tab whose address names it still opens it. Opened again (read after the mark), it is
+  // back on all of them. The mark (epv.contOff) goes with the book to the other computer (sync.js), where it
+  // takes it off the lists too. lib: its library, when known (from a library's shelf).
+  async function takeOffLists(bookId, lib) {
+    if (!bookId) return;
+    store.set('epv.contOff:' + bookId, String(Date.now()));
+    const entry = (await recentList()).find((e) => e.bookId === bookId);
+    lib = lib || await epvSync.libraryOf(entry?.handle).catch(() => null);
+    epvSync.push(lib, bookId);
+  }
+  // a small picture of the cover, kept in the list
+  async function thumbnail(blob, w = 120) {
+    try {
+      const bmp = await createImageBitmap(blob);
+      const h = Math.round((bmp.height * w) / bmp.width);
+      const c = document.createElement('canvas');
+      c.width = w;
+      c.height = Math.min(h, Math.round(w * 1.7));
+      c.getContext('2d').drawImage(bmp, 0, 0, w, h);
+      return c.toDataURL('image/jpeg', 0.82);
+    } catch (e) {
+      return null;
+    }
+  }
+  const readFraction = (bookId) => Number(store.get('epv.frac:' + bookId)) || 0;
+
+  // The books read last are in the file menu alone (renderMenuRecent), not on the start screen: the start screen
+  // is for the libraries, and a library sorts by the date of reading.
+  // A book's cover changed in its file: the list keeps the new one (the book waiting for a click shows it), not
+  // the one kept when it was last opened. covers: bookId -> the cover its library has now. Told by a library that reads a changed book again
+  // (coverChanged), and checked whenever the libraries are drawn (freshCovers) - for a book its library had
+  // read again before this page knew to tell.
+  async function newCovers(covers) {
+    const changed = await underRecentLock(async () => {
+      const list = await recentList();
+      const mine = list.filter((e) => covers.has(e.bookId) && e.cover !== covers.get(e.bookId));
+      for (const e of mine) e.cover = covers.get(e.bookId);
+      return mine.length ? idbPut('recent', list) : false;
+    }).catch(() => false);
+    return changed;
+  }
+  const coverChanged = (bookId, cover) => (bookId ? newCovers(new Map([[bookId, cover]])) : undefined);
+  async function freshCovers(libs) {
+    const wanted = new Set((await recentList()).map((e) => e.bookId).filter(Boolean));
+    if (!wanted.size) return;
+    const covers = new Map();
+    for (const lib of libs) {
+      for (const b of (await epvLibrary.cacheOf(lib.id))?.books || []) {
+        if (wanted.has(b.bookId) && b.cover && !b.error) covers.set(b.bookId, b.cover);
+      }
+    }
+    if (covers.size) await newCovers(covers);
+  }
+  // Taken off the lists of the books read last - until the book is read again (library.js keeps the same mark,
+  // and sync.js carries it).
+  const offContinue = (bookId) => Number(store.get('epv.contOff:' + bookId)) > (Number(store.get('epv.read:' + bookId)) || 0);
+  const OFF_LISTS = 'הסר מ„ספרים אחרונים” — המקום בספר נשמר, והספר יחזור כשתפתח אותו';
+  // The file menu's list: the books opened last, other than this one - and other than those taken off the lists.
+  // Each with a × that takes it off the lists (beside the link, not in it).
+  async function renderMenuRecent() {
+    const list = (await recentList()).filter((e) => e.id !== state.recentId && !offContinue(e.bookId)).slice(0, 8);
+    $('menuRecentLabel').hidden = !list.length;
+    $('menuRecent').replaceChildren(...list.map((e) => {
+      const row = document.createElement('div');
+      row.className = 'recent-row';
+      const a = document.createElement('a');
+      a.className = 'menu-item recent-link';
+      a.href = '?recent=' + encodeURIComponent(e.id);
+      if (!ONE_WINDOW) a.target = '_blank';
+      a.rel = 'noopener';
+      a.dataset.id = e.id;
+      a.title = e.title + (e.author ? ' — ' + e.author : '');
+      const name = document.createElement('span');
+      name.textContent = e.title;
+      const pct = document.createElement('kbd');
+      pct.textContent = Math.round(readFraction(e.bookId) * 100) + '%';
+      a.append(name, pct);
+      const x = document.createElement('button');
+      x.type = 'button';
+      x.className = 'menu-x';
+      x.dataset.id = e.id;
+      x.title = OFF_LISTS;
+      x.setAttribute('aria-label', 'הסר מהרשימות: ' + e.title);
+      x.textContent = '×';
+      row.append(a, x);
+      return row;
+    }));
+  }
+  // An entry of the list taken off it - by its × in the file menu: by its book's mark, which
+  // other tabs and the other computer follow; an entry with no identifier, off the list itself.
+  async function takeOffEntry(id) {
+    const entry = (await recentList()).find((x) => x.id === id);
+    if (entry?.bookId) await takeOffLists(entry.bookId);
+    else {
+      await underRecentLock(async () => idbPut('recent', (await recentList()).filter((x) => x.id !== id)));
+    }
+  }
+
+  // A recent book chosen: in this tab when it has no book - in the strip, the strip decides, and switches to
+  // the tab that has it already; with a book here, in a tab of its own (a browser tab, outside the strip).
+  function chooseRecent(id, e) {
+    const query = '?recent=' + encodeURIComponent(id);
+    if (state.book) {
+      if (inShell) {
+        e?.preventDefault();
+        toShell('open', { query });
+      }
+      return; // the link opens a browser tab by itself
+    }
+    e?.preventDefault();
+    if (inShell) toShell('open', { query, here: true });
+    else openRecentHere(id);
+  }
+  $('menuRecent').addEventListener('click', async (e) => {
+    const x = e.target.closest('.menu-x');
+    if (x) {   // the menu stays open, and the keyboard goes on to the row that comes up in its place
+      const at = [...$('menuRecent').children].indexOf(x.parentElement);
+      await takeOffEntry(x.dataset.id);
+      await renderMenuRecent();
+      const rows = $('menuRecent').children;
+      (rows[Math.min(at, rows.length - 1)]?.querySelector('.menu-x') || $('menuOpen')).focus();
+      return;
+    }
+    const a = e.target.closest('.recent-link');
+    if (!a) return;
+    $('fileMenu').hidePopover?.();
+    chooseRecent(a.dataset.id, e);
+  });
+
+  async function granted(handle) {
+    try { return (await handle.queryPermission({ mode: 'read' })) === 'granted'; } catch (e) { return false; }
+  }
+  async function allowRead(handle, mode = 'read') {
+    try {
+      if ((await handle.queryPermission({ mode })) === 'granted') return true;
+      return (await handle.requestPermission({ mode })) === 'granted';
+    } catch (e) {
+      return false;
+    }
+  }
+  const sourceOf = async (handle) => (handle.kind === 'directory'
+    ? epvBook.fromFolder(handle) : epvBook.fromZip(await handle.getFile(), handle));
+
+  // The book's file changed on the disk while it is open (book.js: onChanged) - built again, or its pages
+  // edited in another tab: what is not read yet cannot be read from it any more, and the pages to come would
+  // be blank. It opens again from the file, at the same place - without the permission to read it now, at the
+  // next click on the page.
+  let reopening = false;
+  async function fileChanged(source) {
+    if (reopening || state.source !== source || !source.handle || state.editing) return;
+    reopening = true;
+    try {
+      if (await granted(source.handle)) {
+        toast('קובץ הספר השתנה בדיסק — הספר נפתח מחדש, באותו מקום');
+        await openWith(() => sourceOf(source.handle));
+        return;
+      }
+      toast('קובץ הספר השתנה בדיסק. לחיצה בעמוד תפתח אותו מחדש, באותו מקום', 'error');
+      document.addEventListener('pointerdown', async () => {
+        if (state.source !== source || !(await allowRead(source.handle))) return;
+        await openWith(() => sourceOf(source.handle));
+      }, { once: true, capture: true });
+    } finally {
+      reopening = false;
+    }
+  }
+
+  async function openRecentHere(id) {
+    const entry = (await recentList()).find((x) => x.id === id);
+    if (!entry) {
+      toast('הספר כבר לא ברשימת הספרים האחרונים', 'error');
+      return;
+    }
+    if (!(await allowRead(entry.handle))) { offerReopen(entry); return; }
+    await openWith(() => sourceOf(entry.handle));
+  }
+
+  // Reading a remembered book again needs a click, unless the permission was given for every visit or
+  // another tab holds it now.
+  function offerReopen(entry) {
+    state.pending = entry;
+    $('reopenText').textContent = entry.title || entry.name || '';
+    $('reopenAuthor').textContent = entry.author || '';
+    $('reopenCover').hidden = !entry.cover;
+    if (entry.cover) $('reopenCover').src = entry.cover;
+    $('reopen').hidden = false;
+    document.body.classList.add('waiting-book');
+    tellShell();
+  }
+  function hideReopen() {
+    $('reopen').hidden = true;
+    document.body.classList.remove('waiting-book');
+  }
+  $('reopenGo').addEventListener('click', async () => {
+    const entry = state.pending;
+    if (!entry) return;
+    if (!(await allowRead(entry.handle))) { toast('לא ניתנה הרשאה לקרוא את הספר', 'error'); return; }
+    await openWith(() => sourceOf(entry.handle));
+  });
+
+  // ---------- the reader's own copy of a book in a tab ----------
+  // After Chrome starts again, a book's file may not be read until a click allows it again (unless reading it
+  // was allowed for every visit), so a tab coming back with its book would show a question instead of the
+  // book. The reader keeps its own copy of each book shown in a tab - as Readest keeps its books in its own
+  // folder - and a tab that comes back opens its book from the copy at once, where the reader was. The file
+  // itself is read again as soon as reading it is allowed (checkCopy); it is written only with a click that
+  // allows it, and a write is refused when the file changed since the copy was made (book.js).
+  function underCopyLock(fn) {
+    if (!navigator.locks) return fn();
+    let started = false;
+    return navigator.locks.request('epv.copies', () => { started = true; return fn(); })
+      .catch((e) => { if (started) throw e; return fn(); });
+  }
+  // the books of the tabs the strip keeps for its next start
+  function tabBookIds() {
+    try {
+      const kept = JSON.parse(localStorage.getItem('epv.tabs') || 'null');
+      return (Array.isArray(kept?.tabs) ? kept.tabs : []).map((a) => new URLSearchParams(a).get('recent')).filter(Boolean);
+    } catch (e) {
+      return [];
+    }
+  }
+  let copyQueue = Promise.resolve();
+  // A book this large is not copied: all its bytes would sit in the memory, and then in the browser's storage
+  // (books of pictures reach two gigabytes). Its tab asks for one click after Chrome starts again instead.
+  const COPY_MAX = 300 * 1024 * 1024;
+  function keepCopy(id, file) {
+    if (!id || !(file instanceof Blob)) return copyQueue;
+    if (file.size > COPY_MAX) {   // and a copy kept when it was smaller goes
+      copyQueue = copyQueue.then(() => underCopyLock(() => idbPut('copy:' + id, null))).catch(() => {});
+      return copyQueue;
+    }
+    copyQueue = copyQueue.then(() => underCopyLock(async () => {
+      const have = (await idbGet('copy:' + id))?.file;
+      if (!(have instanceof Blob && have.lastModified === file.lastModified && have.size === file.size)) {
+        // its bytes, not the file on the disk the File object stands for: that may change or go
+        const bytes = await file.arrayBuffer();
+        await idbPut('copy:' + id, { file: new File([bytes], file.name, { type: 'application/epub+zip', lastModified: file.lastModified }) });
+      }
+      // only the books of the tabs - and this one, whose tab the strip may not keep yet
+      const keep = new Set([id, ...tabBookIds()]);
+      const ids = (await idbGet('copyIds')) || [];
+      for (const x of ids) if (!keep.has(x)) await idbPut('copy:' + x, null);
+      await idbPut('copyIds', [...new Set([...ids.filter((x) => keep.has(x)), id])]);
+    })).catch(() => {});
+    return copyQueue;
+  }
+  async function copyOf(id) {
+    const file = (await idbGet('copy:' + id))?.file;
+    return file instanceof Blob ? file : null;
+  }
+  // A book shown from the copy: once its file may be read, the file is checked - changed on the disk since the
+  // copy (a new build of it), the book is opened again from the file, at the same place.
+  async function checkCopy() {
+    const source = state.source;
+    if (!source?.fromCopy || !source.handle || state.editing || !(await granted(source.handle))) return;
+    source.fromCopy = false;
+    let now;
+    try { now = await source.handle.getFile(); } catch (e) { return; }
+    if (now.lastModified === source.lastModified && now.size === source.file.size) return;
+    await openWith(() => sourceOf(source.handle));
+  }
+  addEventListener('focus', () => { checkCopy().catch(() => {}); });
+  document.addEventListener('pointerdown', () => { checkCopy().catch(() => {}); }, true);
+
+  // ---------- opening ----------
+  function formatName(x) {
+    if (!x) return '';
+    if (typeof x === 'string') return x;
+    if (Array.isArray(x)) return x.map(formatName).filter(Boolean).join(', ');
+    if (x.name) return formatName(x.name);
+    const keys = Object.keys(x);
+    return keys.length ? x[keys[0]] : '';
+  }
+
+  async function pickFile() {
+    if (busy()) return;
+    $('fileMenu').hidePopover?.();
+    if (ONE_WINDOW) { epvInApp.choose(); return; }   // books from the device, onto its shelf
+    if (!window.showOpenFilePicker && !STRIP_PICKS) { $('fileInput').click(); return; }
+    let handle;
+    try {
+      [handle] = await pick('showOpenFilePicker', { id: 'epv-book', types: [{ description: 'ספר EPUB', accept: { 'application/epub+zip': ['.epub'] } }] });
+    } catch (e) {
+      if (e.name !== 'AbortError') toast(reason(e), 'error');
+      return;
+    }
+    await openWith(() => sourceOf(handle));
+  }
+  $('fileInput').addEventListener('change', async () => {
+    const file = $('fileInput').files[0];
+    $('fileInput').value = '';
+    if (file) await openWith(() => epvBook.fromZip(file));
+  });
+  $('menuOpen').addEventListener('click', pickFile);
+  $('emptyOpen').addEventListener('click', pickFile);
+
+  // A file or a folder dropped on the page. The handles are asked for while the drop is happening: the
+  // dropped items are gone once the event is over.
+  addEventListener('dragover', (e) => {
+    if (![...(e.dataTransfer?.types || [])].includes('Files')) return;
+    e.preventDefault();
+    $('stage').classList.add('drop');
+  });
+  addEventListener('dragleave', (e) => { if (!e.relatedTarget) $('stage').classList.remove('drop'); });
+  // Folders that are not books, dropped, are libraries - several together, each its own; else the first
+  // item dropped opens as a book.
+  addEventListener('drop', (e) => {
+    $('stage').classList.remove('drop');
+    const items = [...(e.dataTransfer?.items || [])].filter((i) => i.kind === 'file');
+    if (!items.length) return;
+    e.preventDefault();
+    const handles = items.map((i) => i.getAsFileSystemHandle?.());
+    const entry = items[0].webkitGetAsEntry?.();
+    const file = items[0].getAsFile();
+    (async () => {
+      const all = (await Promise.all(handles.map((h) => Promise.resolve(h).catch(() => null)))).filter(Boolean);
+      const dirs = [];
+      for (const h of all) if (h.kind === 'directory' && !(await isBookFolder(h))) dirs.push(h);
+      if (dirs.length) {
+        await librariesAdded(await epvLibrary.addMany(dirs), items.length === 1);
+        return;
+      }
+      if (busy()) return;
+      openWith(async () => {
+        const h = all[0];
+        if (h) return sourceOf(h);
+        if (entry?.isDirectory) return epvBook.fromEntry(entry);
+        return epvBook.fromZip(file);
+      });
+    })();
+  });
+  // a folder that is a book: named as one, or holding what a book holds
+  async function isBookFolder(dir) {
+    if (/\.epub$/i.test(dir.name)) return true;
+    try {
+      await (await dir.getDirectoryHandle('META-INF')).getFileHandle('container.xml');
+      return true;
+    } catch (e) { return false; }
+  }
+
+  async function openWith(makeSource) {
+    $('loading').hidden = false;
+    try {
+      await open(await makeSource());
+    } catch (e) {
+      console.error(e);
+      toast('לא ניתן לפתוח את הספר: ' + reason(e), 'error');
+    } finally {
+      $('loading').hidden = true;
+    }
+  }
+
+  async function open(source) {
+    // foliate-js reads the book through this: a chapter edited and not saved yet is read as edited, so it
+    // shows so when it comes into view again, and the search finds what was typed (beginEdit)
+    const book = await new foliate.EPUB({
+      loadText: (name) => (state.editing?.source === source && state.editing.pending.has(name) ? state.editing.pending.get(name) : source.loadText(name)),
+      loadBlob: (name, type) => source.loadBlob(name, type),
+      getSize: (name) => source.getSize(name),
+    }).init();
+    if (tts.on) ttsStop();
+    if (!book.sections?.length) throw new Error('אין בספר פרקים');
+    endEdit();
+
+    if (state.view) {
+      state.view.close?.();
+      state.view.remove();
+    }
+    // the book shown before: the blob addresses of its pages and pictures let go - a heavy book of pictures,
+    // opened again, would keep them all twice
+    if (state.book && state.book !== book) state.book.destroy?.();
+    hideBubble();
+    source.onChanged = () => fileChanged(source);
+    state.source = source;
+    state.book = book;
+    state.pending = null;
+    state.docs = new WeakMap();
+    state.generated = await isGenerated(source);
+    state.ctBook = state.generated ? await bookSourceOf(book, source) : null;
+    // its identifier, else its file's name - and both, when its identifier is one several books share
+    await epvLibrary.sharedReady();
+    state.bookId = epvLibrary.idOf(book.metadata?.identifier, source.name);
+    store.set('epv.read:' + state.bookId, String(Date.now()));   // "תאריך קריאה" in the library
+    store.set('epv.title:' + state.bookId, formatName(book.metadata?.title) || source.name);
+    ctLookup().then(() => {
+      if (state.book === book) renderParallel();   // "מקור" only with the source at hand
+    }).then(ctRefresh).then(() => {
+      for (const c of state.view?.renderer?.getContents?.() || []) annotateParallel(c.doc);
+    }).catch(() => {});
+    hideReopen();
+
+    const view = document.createElement('foliate-view');
+    state.view = view;
+    $('viewHost').prepend(view);
+    view.addEventListener('load', onLoad);
+    view.addEventListener('relocate', onRelocate);
+    view.addEventListener('link', onLink);
+    watchMarks(view);
+    await view.open(book);
+    // A book that does not say which way its pages turn (many Hebrew books do not) turns them the way its
+    // language is written: in Hebrew the left arrow is the next page.
+    if (!book.dir) {
+      const lang = [].concat(book.metadata?.language || [])[0] || '';
+      book.dir = view.language?.direction || (/^(he|iw|yi|ar|fa|ur)\b/i.test(lang) ? 'rtl' : 'ltr');
+    }
+    view.renderer.setAttribute('flow', state.flow);
+    view.renderer.setAttribute('max-column-count', String(state.columns));
+    view.renderer.setAttribute('gap', state.margin);
+    view.renderer.setAttribute('max-inline-size', state.width);
+    view.renderer.setAttribute('zoom', zoomOf(state.fit));
+    // a book of fixed pages: the look panel shows what applies to it - its pages' size, not the text's settings
+    document.body.classList.toggle('fixed-book', !!view.isFixedLayout);
+    applyBookStyles();
+
+    const title = formatName(book.metadata?.title) || source.name.replace(/\.epub$/i, '');
+    const author = formatName(book.metadata?.author);
+    state.title = title;
+    document.title = title;
+    $('bookTitle').textContent = title;
+    $('bookAuthor').textContent = author;
+    $('sideTitle').textContent = title;
+    $('sideAuthor').textContent = author;
+    $('cover').hidden = true;
+    const coverBlob = Promise.resolve(book.getCover?.()).catch(() => null);
+    coverBlob.then((blob) => {
+      if (!blob || state.book !== book) return;
+      $('cover').src = URL.createObjectURL(blob);
+      $('cover').hidden = false;
+    });
+    renderToc(book.toc || []);
+    renderMarks();
+    jumpHidden = false;
+    $('jumpBar').hidden = true;
+    for (const id of ['markPop', 'sourcePop', 'askPop', 'notePop']) if ($(id).matches(':popover-open')) $(id).hidePopover();
+    clearSearch();
+    $('searchInput').value = '';
+    $('bookInfo').hidden = false;
+    renderParallel();
+    const rtl = book.dir === 'rtl';
+    $('progress').dir = rtl ? 'rtl' : 'ltr';
+    $('navLeft').title = rtl ? 'העמוד הבא' : 'העמוד הקודם';
+    $('navRight').title = rtl ? 'העמוד הקודם' : 'העמוד הבא';
+    $('empty').hidden = true;
+    $('btnSide').disabled = false;
+    document.body.classList.add('has-book');
+    if (store.get('epv.side') !== 'closed' && innerWidth > 820) setSide(true);
+
+    // The tab's address names its book, so a reload - or the next start of the strip - opens it again.
+    state.recentId = null;
+    epvLibrary.hide({ book: true });
+    setAddress(null);
+    if (source.handle) {
+      const blob = await coverBlob;
+      rememberRecent({
+        name: source.name, title, author, kind: source.kind, handle: source.handle, bookId: state.bookId,
+        cover: blob ? await thumbnail(blob) : null,
+      }).then((id) => {
+        if (state.source !== source || !id) return;
+        state.recentId = id;
+        setAddress('?recent=' + encodeURIComponent(id));
+        // the reader's own copy, for the tab's next start - and again after each write into the book
+        // (on a phone the book is kept in the browser already: no copy of it)
+        if (source.kind === 'zip' && !ONE_WINDOW) {
+          keepCopy(id, source.file);
+          const reload = source.reload;
+          source.reload = async (file) => {
+            await reload(file);
+            source.fromCopy = false;
+            keepCopy(id, source.file);
+          };
+        }
+      });
+    }
+
+    // the book's memory kept in its library's folder (sync.js): newer there, newer here
+    state.bookLib = null;
+    renderBookLib();
+    state.syncLib = await epvSync.libraryOf(source.handle).catch(() => null);
+    if (state.syncLib) {
+      await epvSync.pull(state.syncLib, state.bookId).catch(() => {});
+      await takeReading(state.syncLib);   // and the reading settings, if chosen there later
+      renderMarks();
+      // where it is in its library: the way up to it
+      const parts = await state.syncLib.root.resolve(source.handle).catch(() => null);
+      if (state.source === source && parts?.length) state.bookLib = { lib: state.syncLib, path: parts.join('/') };
+      renderBookLib();
+    }
+    view.history.addEventListener('index-change', renderJump);
+    const pos = store.get('epv.pos:' + state.bookId);
+    try {
+      // A book not read yet opens at its first page - the cover - as a printed one does: not where the book
+      // marks the start of its text, which most books put past the cover and the title page, and some on
+      // their last part (344 of 528 books checked mark a place after the first page).
+      if (pos && view.resolveNavigation(pos)) await view.init({ lastLocation: pos });
+      else await view.goTo(0);
+    } catch (e) {
+      // a saved place that does not fit the text - the book was changed since, or the place names a chapter but
+      // no spot in it: the start of its chapter (or of the book), not an error and a book left unopened
+      console.warn('the saved place is not in the text', pos, e);
+      let index = -1;
+      try { index = view.resolveNavigation(pos)?.index ?? -1; } catch (e2) { /* not a place at all */ }
+      await view.goTo(index >= 0 && index < view.book.sections.length ? index : 0);
+    }
+    renderJump();
+    takeJump();
+    // on a phone the bars show as a book opens, until a page is turned (inapp.css) - not the moves of its
+    // first laying out
+    if (ONE_WINDOW) { footKeep = Date.now() + 1500; footUp(true, true); }
+  }
+
+  function setAddress(query) {
+    try {
+      history.replaceState(null, '', query || location.pathname);
+    } catch (e) { /* an address the browser will not change */ }
+    // on a phone the app opens again at the book read last - not at the shelf it was left on
+    if (ONE_WINDOW) store.set('epv.inapp.last', /^\?recent=[^&#]+$/.test(query || '') ? query : null);
+    tellShell();
+  }
+
+  // claude_translate writes its fingerprint into the books it builds
+  async function isGenerated(source) {
+    try {
+      const container = await source.loadText('META-INF/container.xml');
+      const opfPath = /full-path\s*=\s*["']([^"']+)["']/.exec(container || '')?.[1];
+      const opf = opfPath ? await source.loadText(opfPath) : '';
+      return /claude_translate:content/.test(opf || '');
+    } catch (e) {
+      return false;
+    }
+  }
+
+  // ---------- the contents ----------
+  function renderToc(items) {
+    const toc = $('toc');
+    toc.replaceChildren();
+    if (!items.length) {
+      const p = document.createElement('div');
+      p.className = 'toc-empty';
+      p.textContent = 'אין בספר תוכן עניינים.';
+      toc.append(p);
+      return;
+    }
+    const list = (entries) => {
+      const ol = document.createElement('ol');
+      for (const item of entries) {
+        const li = document.createElement('li');
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'toc-item';
+        b.textContent = (item.label || '').trim() || '—';
+        b.dataset.href = item.href || '';
+        li.append(b);
+        if (item.subitems?.length) li.append(list(item.subitems));
+        ol.append(li);
+      }
+      return ol;
+    };
+    toc.append(list(items));
+  }
+  $('toc').addEventListener('click', (e) => {
+    const b = e.target.closest('.toc-item');
+    if (!b || !b.dataset.href || editPause()) return;
+    state.view?.goTo(b.dataset.href);
+    if (innerWidth <= 820) setSide(false);
+  });
+  function markToc(href) {
+    let current = null;
+    for (const b of $('toc').querySelectorAll('.toc-item')) {
+      const on = !!href && b.dataset.href === href;
+      b.setAttribute('aria-current', String(on));
+      if (on) current = b;
+    }
+    if (current && !$('side').hidden) current.scrollIntoView({ block: 'nearest' });
+  }
+  function setSide(open) {
+    $('side').hidden = !open;
+    $('btnSide').setAttribute('aria-pressed', String(open));
+  }
+  $('btnSide').addEventListener('click', () => {
+    const open = $('side').hidden;
+    setSide(open);
+    store.set('epv.side', open ? null : 'closed');
+    if (open) markToc(state.lastToc);
+  });
+
+  // ---------- searching the book ----------
+  // The box over the contents searches the whole book, chapter by chapter, without regard to case or to
+  // vowel points (a word with niqqud is found by the same word without it, and the other way around). The
+  // results take the contents' place, by chapter; the places found are outlined on the page. Esc, or an
+  // empty box, brings the contents back.
+  let searchRun = 0;
+  let searchTimer = 0;
+  function clearSearch() {
+    searchRun++;
+    state.view?.clearSearch?.();
+    $('searchResults').replaceChildren();
+    $('searchResults').hidden = true;
+    $('searchStatus').hidden = true;
+  }
+  async function runSearch(query) {
+    clearSearch();
+    const run = searchRun;
+    if (!state.view || query.trim().length < 2) return;
+    const status = $('searchStatus');
+    const list = $('searchResults');
+    status.hidden = false;
+    status.textContent = 'מחפש…';
+    list.hidden = false;
+    let count = 0;
+    try {
+      // the places found: a light fill in the palette's accent, as the selection
+      const color = getComputedStyle(document.documentElement).getPropertyValue('--primary').trim() || '#2a8aa3';
+      const options = { query: query.trim(), matchCase: false, matchDiacritics: false, matchWholeWords: false,
+        draw: foliate.Overlayer.highlight, drawOptions: { color } };
+      for await (const r of state.view.search(options)) {
+        if (run !== searchRun) return;   // a newer search, or a new book
+        if (r === 'done') break;
+        if (typeof r.progress === 'number') {
+          status.textContent = 'מחפש… ' + Math.round(r.progress * 100) + '%' + (count ? ' · ' + count + ' עד עכשיו' : '');
+          continue;
+        }
+        if (!r.subitems) continue;
+        const head = document.createElement('div');
+        head.className = 'search-group';
+        head.textContent = (r.label || '').trim() || '—';
+        list.append(head);
+        for (const { cfi, excerpt } of r.subitems) {
+          const b = document.createElement('button');
+          b.type = 'button';
+          b.className = 'search-hit';
+          b.dataset.cfi = cfi;
+          const mark = document.createElement('mark');
+          mark.textContent = excerpt.match;
+          b.append(excerpt.pre, mark, excerpt.post);
+          list.append(b);
+          count++;
+        }
+      }
+    } catch (e) {
+      if (run === searchRun) status.textContent = 'החיפוש נכשל: ' + reason(e);
+      return;
+    }
+    if (run === searchRun) status.textContent = count ? 'נמצאו ' + count : 'לא נמצא';
+  }
+  $('searchInput').addEventListener('input', () => {
+    clearTimeout(searchTimer);
+    const q = $('searchInput').value;
+    if (!q.trim()) { clearSearch(); return; }
+    searchTimer = setTimeout(() => runSearch(q), 450);
+  });
+  $('searchInput').addEventListener('keydown', (e) => {
+    e.stopPropagation();
+    if (e.key === 'Enter') { clearTimeout(searchTimer); runSearch($('searchInput').value); }
+    else if (e.key === 'Escape') { $('searchInput').value = ''; clearSearch(); $('searchInput').blur(); }
+  });
+  $('searchResults').addEventListener('click', (e) => {
+    const b = e.target.closest('.search-hit');
+    if (!b || editPause()) return;
+    for (const x of $('searchResults').querySelectorAll('.search-hit[aria-current]')) x.removeAttribute('aria-current');
+    b.setAttribute('aria-current', 'true');
+    state.view?.goTo(b.dataset.cfi);
+    if (innerWidth <= 820) setSide(false);
+  });
+  // The search button and ⌘F: in a book, the book; out of one, books - in the library shown, in "כל
+  // הספריות" all of them, and on the start screen the books of all the libraries ("כל הספרים", or the one
+  // library there is), shown in this tab with the search ready. With no library at all there is nothing to
+  // search, and the button says so.
+  let libCount = 0;
+  const searchWhat = () => (state.book ? 'חיפוש בספר' : epvLibrary.current ? 'חיפוש בספרייה'
+    : epvLibrary.allShown || libCount > 1 ? 'חיפוש ספר בכל הספריות' : 'חיפוש ספר בספרייה');
+  function renderSearchBtn() {
+    const b = $('btnSearch');
+    b.disabled = !state.book && !epvLibrary.current && !libCount;
+    b.title = b.disabled ? 'חיפוש ספר — אחרי שמוסיפים ספרייה' : searchWhat() + ' (⌘F)';
+    b.setAttribute('aria-label', searchWhat());
+  }
+  const focusField = (id) => { $(id).focus(); $(id).select(); };
+  async function focusSearch() {
+    if (state.book) {
+      setSide(true);
+      focusField('searchInput');
+      return;
+    }
+    if (epvLibrary.current) { focusField('shelfSearch'); return; }
+    if (epvLibrary.allShown) { focusField('allLibsSearch'); return; }
+    if (busy()) return;
+    const libs = await epvLibrary.list();
+    if (!libs.length) return;
+    await showLibraryHere(libs.length > 1 ? epvLibrary.ALL : libs[0].id);
+    if (epvLibrary.current) focusField('shelfSearch');
+  }
+  $('btnSearch').addEventListener('click', focusSearch);
+
+  // ---------- where the reader is ----------
+  let saveTimer = 0;
+  let footKeep = 0;   // until then the bar stays up (a book just opened, on a phone) - or until the reader touches the page
+  document.addEventListener('pointerdown', () => { footKeep = 0; }, true);
+  function onRelocate(e) {
+    const { fraction, tocItem, cfi, time } = e.detail;
+    hideBubble();
+    hideNote();
+    if (!footHeld() && Date.now() > footKeep) footUp(false);   // the bar under the book goes with the next page
+    showTimeLeft(time);
+    $('chapter').textContent = (tocItem?.label || '').trim();
+    $('percent').textContent = Math.round((fraction || 0) * 100) + '%';
+    if (!$('progress').matches(':active')) $('progress').value = String(fraction || 0);
+    state.lastToc = tocItem?.href;
+    markToc(tocItem?.href);
+    countReading();
+    clearTimeout(saveTimer);
+    const id = state.bookId;
+    saveTimer = setTimeout(() => {
+      if (cfi) store.set('epv.pos:' + id, cfi);
+      store.set('epv.frac:' + id, String(Math.round((fraction || 0) * 1000) / 1000));
+      store.set('epv.read:' + id, String(Date.now()));   // when last read: the newer place wins between computers
+      epvSync.push(state.syncLib, id);
+    }, 250);
+    renderBookmark();
+  }
+  // ---------- how long is left ----------
+  // foliate-js counts what is left in bytes of the chapters (as minutes of 1600 bytes). The reader's own
+  // pace, measured from page to page - a jump is not reading - turns that into minutes for this reader.
+  const BYTES_PER_UNIT = 1600;
+  let lastStep = null;
+  function readingSpeed() {
+    const kept = Number(store.get('epv.speed'));
+    if (kept > 0) return kept;
+    const lang = [].concat(state.book?.metadata?.language || [])[0] || '';
+    return /^(he|iw|yi|ar)\b/i.test(lang) ? 2800 : 1600;   // bytes a minute: Hebrew takes two bytes a letter
+  }
+  function showTimeLeft(time) {
+    if (!time) { $('timeLeft').textContent = ''; return; }
+    const left = time.total * BYTES_PER_UNIT;
+    const now = Date.now();
+    if (lastStep && lastStep.book === state.book) {
+      const read = lastStep.left - left;
+      const minutes = (now - lastStep.at) / 60000;
+      if (read > 0 && read < 30000 && minutes > 0.03 && minutes < 10) {
+        const sample = Math.min(20000, Math.max(300, read / minutes));
+        store.set('epv.speed', String(Math.round(readingSpeed() * 0.85 + sample * 0.15)));
+      }
+    }
+    lastStep = { book: state.book, left, at: now };
+    const speed = readingSpeed();
+    const chapter = (time.section * BYTES_PER_UNIT) / speed;
+    const book = left / speed;
+    $('timeLeft').textContent = 'בפרק: ' + duration(chapter) + ' · בספר: ' + duration(book);
+    $('timeLeft').title = 'הזמן שנשאר לקרוא, לפי הקצב שלך';
+  }
+  function duration(minutes) {
+    const m = Math.round(minutes);
+    if (m < 1) return 'פחות מדקה';
+    if (m < 60) return m === 1 ? 'דקה' : m + ' דקות';
+    const h = Math.floor(m / 60);
+    const rest = m % 60;
+    const hours = h === 1 ? 'שעה' : h === 2 ? 'שעתיים' : h + ' שעות';
+    return rest ? hours + ' ו־' + (rest === 1 ? 'דקה' : rest + ' דקות') : hours;
+  }
+
+  // ---------- footnotes, in a small window ----------
+  // A link to a note opens the note over the page, next to the link, instead of leaving the page for it - as
+  // Readest and Apple Books do. A note is a link marked as one (epub:type noteref, role doc-noteref), or a
+  // link written as a raised number, as books without the marks write them.
+  const EPUB_NS = 'http://www.idpf.org/2007/ops';
+  function isNoteRef(a) {
+    const types = (a.getAttributeNS(EPUB_NS, 'type') || '').split(/\s+/);
+    const roles = (a.getAttribute('role') || '').split(/\s+/);
+    if (types.includes('noteref') || roles.includes('doc-noteref')) return true;
+    if (types.includes('backlink') || roles.includes('doc-backlink')) return false;
+    const win = a.ownerDocument.defaultView;
+    const raised = (el) => !!el && (el.localName === 'sup' || /^(super|top|text-top)$/.test(win.getComputedStyle(el).verticalAlign));
+    return raised(a) || (a.children.length === 1 && raised(a.children[0])) || raised(a.parentElement);
+  }
+  function onLink(e) {
+    const { a, href } = e.detail;
+    // editing the book: a click on a link in a paragraph puts the caret there, it does not go anywhere
+    if (state.editing && a?.closest?.('[contenteditable]')) { e.preventDefault(); return; }
+    if (!isNoteRef(a)) return;
+    e.preventDefault();
+    showNote(a, href).catch(() => { hideNote(); state.view?.goTo(href); });
+  }
+  const INLINE = 'a, span, sup, sub, em, strong, i, b, small, big';
+  async function showNote(a, href) {
+    const book = state.book;
+    const target = await book.resolveHref(href);
+    if (!target || typeof target.anchor !== 'function') throw new Error('no note');
+    const shown = state.view.renderer.getContents().find((c) => c.index === target.index);
+    const doc = shown?.doc || await book.sections[target.index].createDocument();
+    let el = target.anchor(doc);
+    if (!el || !el.nodeType) throw new Error('no note');
+    // a target inside the note's text: the note is the block around it
+    while (el.matches?.(INLINE) && el.parentElement && el.parentElement !== doc.body) el = el.parentElement;
+    const copy = document.importNode(el, true);
+    for (const x of copy.querySelectorAll('script, style, link')) x.remove();
+    for (const x of [copy, ...copy.querySelectorAll('*')]) {
+      for (const { name } of [...x.attributes]) if (/^on|^id$|^style$/i.test(name)) x.removeAttribute(name);
+    }
+    // the link back to the text is a number that goes nowhere here
+    for (const back of copy.querySelectorAll('a')) {
+      const types = (back.getAttributeNS(EPUB_NS, 'type') || '') + ' ' + (back.getAttribute('role') || '') + ' ' + (back.className || '');
+      if (/backlink|fnback/.test(types) || (a.id && (back.getAttribute('href') || '').endsWith('#' + a.id))) back.replaceWith(...back.childNodes);
+    }
+    const box = $('noteBody');
+    box.replaceChildren(...copy.childNodes.length && copy.localName === 'aside' ? copy.childNodes : [copy]);
+    box.dir = doc.documentElement.dir || doc.body?.dir || (book.dir === 'rtl' ? 'rtl' : 'auto');
+    const pop = $('notePop');
+    pop.dataset.href = href;
+    pop.dataset.index = String(target.index);
+    pop.showPopover();
+    // under the link, or over it when there is no room below
+    const r = a.getBoundingClientRect();
+    const f = a.ownerDocument.defaultView.frameElement.getBoundingClientRect();
+    const x = f.left + r.left + r.width / 2;
+    const w = pop.offsetWidth;
+    pop.style.left = Math.min(innerWidth - w - 10, Math.max(10, x - w / 2)) + 'px';
+    const below = f.top + r.bottom + 8;
+    pop.style.top = (below + pop.offsetHeight < innerHeight - 10 ? below : Math.max(10, f.top + r.top - pop.offsetHeight - 8)) + 'px';
+  }
+  function hideNote() {
+    if ($('notePop').matches(':popover-open')) $('notePop').hidePopover();
+  }
+  $('noteBody').addEventListener('click', (e) => {
+    const link = e.target.closest('a[href]');
+    if (!link) return;
+    e.preventDefault();
+    hideNote();
+    const href = link.getAttribute('href');
+    if (/^https?:/i.test(href)) window.open(href, '_blank', 'noopener');
+    else state.view?.goTo(state.book.sections[Number($('notePop').dataset.index)]?.resolveHref?.(href) ?? href);
+  });
+  $('noteGo').addEventListener('click', () => {
+    const href = $('notePop').dataset.href;
+    hideNote();
+    if (href) state.view?.goTo(href);
+  });
+
+  $('progress').addEventListener('input', () => {
+    $('percent').textContent = Math.round(Number($('progress').value) * 100) + '%';
+  });
+  $('progress').addEventListener('change', () => {
+    if (editPause()) return;
+    state.view?.goToFraction(Number($('progress').value));
+  });
+  $('navLeft').addEventListener('click', () => { if (!editPause()) state.view?.goLeft(); });
+  $('navRight').addEventListener('click', () => { if (!editPause()) state.view?.goRight(); });
+
+  // ---------- read aloud ----------
+  // The browser's own voices (on the Mac, Carmit reads Hebrew). From the first paragraph on the page, one
+  // paragraph at a time: the paragraph is marked, the word being read lit, the page turns with it, and at
+  // the end of a chapter the next one comes. Note numbers are not read.
+  const tts = { on: false, paused: false, doc: null, blocks: [], i: 0, utter: null, waitNext: false };
+  const synth = () => window.speechSynthesis;
+  function ttsVoices() {
+    const lang = ([].concat(state.book?.metadata?.language || [])[0] || 'he').toLowerCase().split('-')[0];
+    const all = synth()?.getVoices() || [];
+    const mine = all.filter((v) => v.lang.toLowerCase().split('-')[0] === (lang === 'iw' ? 'he' : lang));
+    return mine.length ? mine : all;
+  }
+  function ttsVoice() {
+    const voices = ttsVoices();
+    return voices.find((v) => v.voiceURI === store.get('epv.voice')) || voices.find((v) => v.default) || voices[0] || null;
+  }
+  // the paragraphs of a chapter that are shown and have words
+  function speakable(doc) {
+    return [...doc.body.querySelectorAll('p, h1, h2, h3, h4, h5, h6, li, blockquote, dd, dt, td, th, figcaption, pre, div')]
+      .filter((el) => epvEdit.paragraphOf(el) === el && el.getClientRects().length && el.textContent.trim());
+  }
+  // its text, without note numbers, and where each piece of it is, for lighting the word being read
+  function speechOf(el) {
+    const parts = [];
+    let text = '';
+    const walker = el.ownerDocument.createTreeWalker(el, NodeFilter.SHOW_TEXT, {
+      acceptNode: (n) => (n.parentElement.closest('sup, a') && n.parentElement.closest('a') && isNoteRef(n.parentElement.closest('a'))
+        ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT),
+    });
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+      parts.push({ node: n, start: text.length });
+      text += n.data;
+    }
+    return { text, parts };
+  }
+  function ttsMark(el) {
+    tts.doc?.querySelectorAll('[data-epv-speaking]').forEach((x) => x.removeAttribute('data-epv-speaking'));
+    try { tts.doc?.defaultView.CSS.highlights.delete('epv-word'); } catch (e) { /* no highlights */ }
+    if (el) el.setAttribute('data-epv-speaking', '');
+  }
+  function ttsWord(speech, index, length) {
+    const win = tts.doc?.defaultView;
+    if (!win?.CSS?.highlights || !win.Highlight) return;
+    const at = (k) => {
+      for (let p = speech.parts.length - 1; p >= 0; p--) {
+        if (speech.parts[p].start <= k) return [speech.parts[p].node, Math.min(k - speech.parts[p].start, speech.parts[p].node.length)];
+      }
+      return null;
+    };
+    const from = at(index);
+    let len = length;
+    if (!len) len = (/^\S+/.exec(speech.text.slice(index)) || [''])[0].length;
+    const to = at(index + len);
+    if (!from || !to) return;
+    const r = tts.doc.createRange();
+    r.setStart(...from);
+    r.setEnd(...to);
+    win.CSS.highlights.set('epv-word', new win.Highlight(r));
+  }
+  function ttsSpeak(i) {
+    const s = synth();
+    if (!tts.on || !s) return;
+    if (i >= tts.blocks.length) {
+      // the chapter is read: the next one, when it is in (onLoad)
+      ttsMark(null);
+      if (tts.sleep === 'chapter') { ttsStop(); toast('שעון השינה עצר את ההקראה בסוף הפרק'); return; }
+      const cur = state.docs.get(tts.doc);
+      const next = state.book.sections.findIndex((sec, k) => k > cur && sec.linear !== 'no');
+      if (next < 0) { ttsStop(); toast('ההקראה הגיעה לסוף הספר'); return; }
+      tts.waitNext = true;
+      state.view.goTo(next);
+      return;
+    }
+    tts.i = Math.max(0, i);
+    const el = tts.blocks[tts.i];
+    const speech = speechOf(el);
+    ttsMark(el);
+    const r = tts.doc.createRange();
+    r.selectNodeContents(el);
+    state.view?.renderer?.scrollToAnchor?.(r);
+    const u = new SpeechSynthesisUtterance(speech.text);
+    const voice = ttsVoice();
+    try { if (voice) u.voice = voice; } catch (e) { /* not one of the browser's voices */ }
+    u.lang = voice?.lang || [].concat(state.book?.metadata?.language || [])[0] || 'he-IL';
+    u.rate = Number(store.get('epv.rate')) || 1;
+    u.addEventListener('boundary', (e) => { if (tts.utter === u && e.name !== 'sentence') ttsWord(speech, e.charIndex, e.charLength); });
+    u.addEventListener('end', () => { if (tts.utter === u && tts.on) ttsSpeak(tts.i + 1); });
+    tts.utter = u;
+    s.speak(u);
+  }
+  // the sleep timer: after some minutes, or at the end of the chapter, the reading stops
+  let sleepTimer = 0;
+  function setSleep(value) {
+    clearTimeout(sleepTimer);
+    tts.sleep = value || '';
+    if (/^\d+$/.test(tts.sleep)) sleepTimer = setTimeout(() => { ttsStop(); toast('שעון השינה עצר את ההקראה'); }, Number(tts.sleep) * 60000);
+  }
+  function ttsStart(fromEl) {
+    if (!synth()) { toast('הדפדפן הזה לא יודע להקריא', 'error'); return; }
+    if (state.editing || !state.view) return;
+    const content = state.view.renderer.getContents()[0];
+    if (!content) return;
+    tts.on = true;
+    tts.paused = false;
+    tts.doc = content.doc;
+    tts.blocks = speakable(tts.doc);
+    // from the paragraph asked for, else the first paragraph that is on the page
+    const shown = state.view.lastLocation?.range;
+    let from = fromEl ? tts.blocks.indexOf(fromEl) : shown ? tts.blocks.findIndex((b) => shown.intersectsNode(b)) : 0;
+    if (from < 0) from = 0;
+    renderTts();
+    $('ttsBar').hidden = false;
+    $('btnTts').setAttribute('aria-pressed', 'true');
+    if (!ttsVoices().length) toast('אין במחשב קול להקראה בשפה של הספר — מוקרא בקול אחר');
+    ttsSpeak(from);
+  }
+  function ttsStop() {
+    clearTimeout(sleepTimer);
+    tts.sleep = '';
+    $('ttsSleep').value = '';
+    tts.on = false;
+    tts.paused = false;
+    tts.waitNext = false;
+    tts.utter = null;
+    synth()?.cancel();
+    ttsMark(null);
+    $('ttsBar').hidden = true;
+    $('btnTts').setAttribute('aria-pressed', 'false');
+  }
+  function ttsJump(step) {
+    if (!tts.on) return;
+    tts.utter = null;
+    synth().cancel();
+    tts.paused = false;
+    renderTts();
+    ttsSpeak(Math.min(tts.blocks.length - 1, Math.max(0, tts.i + step)));
+  }
+  function ttsPause() {
+    if (!tts.on) return;
+    if (tts.paused) {
+      tts.paused = false;
+      synth().resume();
+    } else {
+      tts.paused = true;
+      synth().pause();
+    }
+    renderTts();
+  }
+  function renderTts() {
+    $('ttsPause').textContent = tts.paused ? 'המשך' : 'השהה';
+    $('ttsRate').value = store.get('epv.rate') || '1';
+    const voices = ttsVoices();
+    const now = ttsVoice();
+    $('ttsVoice').replaceChildren(...voices.map((v) => {
+      const o = document.createElement('option');
+      o.value = v.voiceURI;
+      o.textContent = v.name;
+      o.selected = v === now;
+      return o;
+    }));
+  }
+  $('btnTts').addEventListener('click', () => (tts.on ? ttsStop() : ttsStart()));
+  function ttsFrom(doc, para) {
+    if (tts.on) ttsStop();
+    if (state.view.renderer.getContents()[0]?.doc !== doc) return;
+    ttsStart(para);
+  }
+  $('ttsStop').addEventListener('click', ttsStop);
+  $('ttsPause').addEventListener('click', ttsPause);
+  $('ttsPrev').addEventListener('click', () => ttsJump(-1));
+  $('ttsNext').addEventListener('click', () => ttsJump(1));
+  // speed and voice take effect from the paragraph being read, read again
+  $('ttsRate').addEventListener('change', () => { store.set('epv.rate', $('ttsRate').value); ttsJump(0); });
+  $('ttsVoice').addEventListener('change', () => { store.set('epv.voice', $('ttsVoice').value); ttsJump(0); });
+  $('ttsSleep').addEventListener('change', () => {
+    setSleep($('ttsSleep').value);
+    if (tts.sleep) toast(tts.sleep === 'chapter' ? 'ההקראה תיעצר בסוף הפרק' : 'ההקראה תיעצר בעוד ' + $('ttsSleep').selectedOptions[0].textContent);
+  });
+  window.speechSynthesis?.addEventListener?.('voiceschanged', () => { if (tts.on) renderTts(); });
+
+  // every chapter that comes into view: keys from inside it, and the selection that offers editing
+  function onLoad(e) {
+    const { doc, index } = e.detail;
+    state.docs.set(doc, index);
+    noBlankStart(doc);
+    doc.addEventListener('contextmenu', onBookMenu);
+    annotateParallel(doc).catch(() => {});
+    // a click in the book closes the small windows over it (they close by themselves only on clicks outside
+    // the book's frame)
+    doc.addEventListener('pointerdown', dismissPopovers);
+    if (tts.on && tts.waitNext) {
+      tts.waitNext = false;
+      tts.doc = doc;
+      requestAnimationFrame(() => {
+        tts.blocks = speakable(doc);
+        ttsSpeak(0);
+      });
+    }
+    doc.addEventListener('keydown', onEditKey, true);
+    doc.addEventListener('pointerdown', onEditPointer, true);
+    doc.addEventListener('input', editChanged);
+    if (state.editing) editLoaded(doc, index);
+    doc.addEventListener('keydown', onKey);
+    doc.addEventListener('mouseup', onMouseNav);
+    picturesFromBook(doc);
+    footFromBook(doc);
+    let pending = 0;
+    doc.addEventListener('selectionchange', () => {
+      cancelAnimationFrame(pending);
+      pending = requestAnimationFrame(() => onSelection(doc));
+    });
+  }
+
+  // A chapter's first page is never empty. Books made for print ask for a new page before each chapter's
+  // heading (the books of claude_translate do), which means nothing when only empty elements stand before it,
+  // such as the mark of a printed page's number; but the browser breaks there all the same, and every chapter
+  // opened on a blank page. The break is undone for the first thing that shows and for its parents, and for
+  // the empty elements before it. The attribute is on the page shown only: an edit is saved from the source.
+  const SHOWS = new Set(['img', 'image', 'svg', 'video', 'audio', 'canvas', 'iframe', 'object', 'embed', 'hr', 'table', 'math']);
+  function noBlankStart(doc) {
+    const body = doc.body;
+    if (!body) return;
+    const walk = doc.createTreeWalker(body, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
+      acceptNode: (n) => ((n.nodeType === 3 ? n.data.trim() : SHOWS.has(n.localName)) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP),
+    });
+    const first = walk.nextNode();
+    if (!first) return;
+    const lead = first.nodeType === 3 ? first.parentElement : first;
+    for (let el = lead; el && el !== body; el = el.parentElement) el.setAttribute('data-epv-lead', '');
+    for (const el of body.querySelectorAll('*')) {
+      if (!(el.compareDocumentPosition(lead) & Node.DOCUMENT_POSITION_FOLLOWING)) break;
+      if (!el.contains(lead)) el.setAttribute('data-epv-lead', 'empty');
+    }
+  }
+
+  // A click outside an open panel or menu closes it - also a click in the book, which is a frame of its own
+  // (the browser closes a panel only on clicks in the page that has it), and on the tab strip (app.js).
+  function dismissPopovers() {
+    for (const p of document.querySelectorAll('[popover]')) if (p.matches(':popover-open')) p.hidePopover();
+  }
+
+  // ---------- keys ----------
+  function onKey(e) {
+    // the tab strip's keys, as in Chrome (app.js): pressed here, done by the strip
+    const stripKey = inShell && keyOfStrip(e);
+    if (stripKey) {
+      e.preventDefault();
+      toShell('key', { what: stripKey });
+      return;
+    }
+    if ($('picView').open || $('pagesDialog').open) return;   // a window over the book has its own keys
+    // editing the book: Esc and ⌘S are the editing's (onEditKey, and the page's own below), and so is every key
+    // in the paragraph being edited; the rest turn pages as always
+    if (state.editing && (e.key === 'Escape' || e.target?.isContentEditable)) return;
+    const t = e.target;
+    if (t?.closest?.('input, textarea, select, [contenteditable]') && t.ownerDocument === document) return;
+    if ((e.metaKey || e.ctrlKey) && !e.altKey) {
+      if (e.code === 'KeyO' && !e.shiftKey) { e.preventDefault(); pickFile(); }
+      else if (e.code === 'KeyF' && !e.shiftKey) { e.preventDefault(); focusSearch(); }
+      else if (e.code === 'BracketLeft') { e.preventDefault(); navBack(); }
+      else if (e.code === 'BracketRight') { e.preventDefault(); navForward(); }
+      else if (e.key === 'ArrowUp' && !e.shiftKey) { e.preventDefault(); navUp(); }
+      return;
+    }
+    const view = state.view;
+    if (!view || e.altKey) return;
+    if ((e.key === ' ' || e.key === 'Enter') && t?.closest?.('button')) return; // a focused button is pressed, not the page
+    const scrolled = state.flow === 'scrolled';
+    switch (e.key) {
+      case 'ArrowLeft': view.goLeft(); break;
+      case 'ArrowRight': view.goRight(); break;
+      case 'ArrowDown': scrolled ? view.next(80) : view.next(); break;
+      case 'ArrowUp': scrolled ? view.prev(80) : view.prev(); break;
+      case 'PageDown': view.next(); break;
+      case 'PageUp': view.prev(); break;
+      case ' ': e.shiftKey ? view.prev() : view.next(); break;
+      case 'Home': view.goTo(0); break;
+      case 'Escape': if (!document.body.classList.contains('clean')) return; setClean(false); break;
+      default:
+        if (e.shiftKey) return;
+        if (e.code === 'KeyF') { setClean(!document.body.classList.contains('clean')); break; }
+        if (e.code === 'KeyB') { toggleBookmark(); break; }
+        return;
+    }
+    e.preventDefault();
+  }
+  addEventListener('keydown', onKey);
+
+  // ---------- the bar at text selected ----------
+  // Selecting text shows a small bar next to it: mark, note, edit - and in a book of claude_translate, the
+  // source and a note on the translation. "ערוך" opens the book for editing (beginEdit) at this paragraph,
+  // with the selection kept, so typing replaces the selected words.
+  let bubbleDoc = null;
+  function hideBubble() {
+    $('bubble').hidden = true;
+    bubbleDoc = null;
+  }
+  function onSelection(doc) {
+    if (state.editing || !state.view || state.view.isFixedLayout) return hideBubble();
+    const sel = doc.getSelection();
+    if (!sel || sel.isCollapsed || !sel.rangeCount || !sel.toString().trim()) return hideBubble();
+    const range = sel.getRangeAt(0);
+    if (!epvEdit.paragraphOf(range.startContainer)) return hideBubble();
+    const rect = range.getClientRects()[0] || range.getBoundingClientRect();
+    const frame = doc.defaultView.frameElement?.getBoundingClientRect();
+    if (!frame || !rect) return hideBubble();
+    const b = $('bubble');
+    $('bubbleSource').hidden = !sourceAtHand();
+    $('bubbleAsk').hidden = !askAtHand();
+    // words already marked: the bar offers to delete the mark, not to mark them again
+    bubbleMarks = marksAt(doc, null, 0, range);
+    $('bubbleMarkLabel').textContent = bubbleMarks.length ? 'מחק סימון' : 'סמן';
+    $('bubbleMark').title = bubbleMarks.length ? (bubbleMarks.length === 1 ? 'מחיקת הסימון של המילים האלה' : 'מחיקת ' + bubbleMarks.length + ' הסימונים שהמילים האלה בהם') : 'סימון בצבע';
+    b.hidden = false;
+    const x = Math.min(innerWidth - b.offsetWidth / 2 - 8, Math.max(b.offsetWidth / 2 + 8, frame.left + rect.left + Math.min(rect.width, 160) / 2));
+    const y = Math.max(b.offsetHeight + 56, frame.top + rect.top - 8);
+    b.style.left = x + 'px';
+    b.style.top = y + 'px';
+    bubbleDoc = doc;
+  }
+  $('bubble').addEventListener('mousedown', (e) => e.preventDefault());
+  $('bubbleEdit').addEventListener('click', () => { if (bubbleDoc) startEdit(bubbleDoc); });
+  // the selection the bar was shown for: its document, range and paragraph
+  function selected() {
+    const doc = bubbleDoc;
+    const sel = doc?.getSelection();
+    if (!sel || !sel.rangeCount) return null;
+    const range = sel.getRangeAt(0).cloneRange();
+    return { doc, range, para: epvEdit.paragraphOf(range.startContainer), index: state.docs.get(doc) };
+  }
+  // a small window next to a range of a chapter: under it, or over it when there is no room below
+  function placeNear(pop, range, doc) {
+    const r = range.getBoundingClientRect();
+    const f = doc.defaultView.frameElement.getBoundingClientRect();
+    const w = pop.offsetWidth;
+    pop.style.left = Math.min(innerWidth - w - 10, Math.max(10, f.left + r.left + r.width / 2 - w / 2)) + 'px';
+    const below = f.top + r.bottom + 10;
+    pop.style.top = (below + pop.offsetHeight < innerHeight - 10 ? below : Math.max(10, f.top + r.top - pop.offsetHeight - 10)) + 'px';
+  }
+
+  // ---------- reading time ----------
+  // Measured from one move in the book to the next (a page, a scroll, a jump): the time between two moves
+  // counts when it is under five minutes - a longer pause is not reading. Kept by day and by book, on this
+  // computer: epv.stats { days: { 'YYYY-MM-DD': { t, b: { bookId: seconds } } }, titles: { bookId: title } },
+  // and the book's whole time in epv.time:<bookId>.
+  const PAUSE = 5 * 60 * 1000;
+  let lastMove = { at: 0, bookId: null };
+  const dayKey = (d) => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  function readStats() {
+    try { const s = JSON.parse(store.get('epv.stats') || 'null'); if (s?.days) return s; } catch (e) { /* none */ }
+    return { days: {}, titles: {} };
+  }
+  function countReading() {
+    const now = Date.now();
+    const id = state.bookId;
+    const gap = now - lastMove.at;
+    const counted = lastMove.bookId === id && gap > 0 && gap <= PAUSE && document.visibilityState === 'visible';
+    lastMove = { at: now, bookId: id };
+    if (!counted || !id) return;
+    const seconds = gap / 1000;
+    const stats = readStats();
+    const key = dayKey(new Date());
+    const d = (stats.days[key] ||= { t: 0, b: {} });
+    d.t += seconds;
+    d.b[id] = (d.b[id] || 0) + seconds;
+    stats.titles[id] = state.title;
+    // a year and a little is enough
+    const keys = Object.keys(stats.days).sort();
+    for (const k of keys.slice(0, Math.max(0, keys.length - 400))) delete stats.days[k];
+    store.set('epv.stats', JSON.stringify(stats));
+    store.set('epv.time:' + id, String(Math.round((Number(store.get('epv.time:' + id)) || 0) + seconds)));
+    // the daily goal reached: said once a day
+    const goal = Number(store.get('epv.goal')) || 0;
+    if (goal && d.t >= goal * 60 && store.get('epv.goalSaid') !== key) {
+      store.set('epv.goalSaid', key);
+      toast('הגעת ליעד היומי: ' + epvCard.readingTime(goal * 60) + ' של קריאה היום');
+    }
+  }
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState !== 'visible') lastMove.at = 0; });
+
+  // The window: a row of figures (today, the last 7 and 30 days, days in a row, all), the minutes of each of
+  // the last 14 days as columns - one series, so no legend; each column says its day and minutes on hover
+  // and on keyboard focus, and the same numbers are in a table - and the books of the last 7 days.
+  const minutesText = (sec) => epvCard.readingTime(sec) || 'אין';
+  // the bar at the top of a window that scrolls (the statistics, all the marks), as in the book's card: the close
+  // button always; once the window's title has scrolled away, the title too. Gives back its check, for an open.
+  function topBar(dialog, bar, title) {
+    const stuck = () => bar.classList.toggle('stuck', dialog.scrollTop > title.offsetTop + title.offsetHeight - bar.offsetHeight);
+    dialog.addEventListener('scroll', stuck, { passive: true });
+    return stuck;
+  }
+  const statsBar = topBar($('statsDialog'), $('statsTopbar'), $('statsTitle'));
+  function showStats() {
+    $('fileMenu').hidePopover?.();
+    const stats = readStats();
+    const today = new Date();
+    const back = (n) => { const d = new Date(today); d.setDate(d.getDate() - n); return d; };
+    const sum = (n) => { let t = 0; for (let i = 0; i < n; i++) t += stats.days[dayKey(back(i))]?.t || 0; return t; };
+    // days in a row: with any reading (a minute and more) - or, with a goal, with the goal reached
+    const goal = Number(store.get('epv.goal')) || 0;
+    const enough = goal * 60 || 60;
+    let streak = 0;
+    for (let i = (stats.days[dayKey(today)]?.t || 0) >= enough ? 0 : 1; (stats.days[dayKey(back(i))]?.t || 0) >= enough; i++) streak++;
+    $('statsGoal').value = goal ? String(goal) : '';
+    $('goalMeter').hidden = !goal;
+    const todaySec = stats.days[dayKey(today)]?.t || 0;
+    $('goalFill').style.width = goal ? Math.min(100, (todaySec / (goal * 60)) * 100) + '%' : '0';
+    $('goalText').textContent = goal ? (todaySec >= goal * 60 ? 'הגעת ליעד היום' : 'היום ' + minutesText(todaySec) + ' מתוך ' + epvCard.readingTime(goal * 60)) : '';
+    const all = Object.values(stats.days).reduce((a, d) => a + d.t, 0);
+    const kpi = (label, value) => {
+      const el = document.createElement('div');
+      el.className = 'kpi';
+      const l = document.createElement('div');
+      l.className = 'kpi-label';
+      l.textContent = label;
+      const v = document.createElement('div');
+      v.className = 'kpi-value';
+      v.textContent = value;
+      el.append(l, v);
+      return el;
+    };
+    $('statsKpis').replaceChildren(
+      kpi('היום', minutesText(sum(1))),
+      kpi('7 הימים האחרונים', minutesText(sum(7))),
+      kpi('30 הימים האחרונים', minutesText(sum(30))),
+      kpi(goal ? 'ימים ברצף ביעד' : 'ימים ברצף', streak === 1 ? 'יום אחד' : streak + ' ימים'),
+      kpi('בסך הכל', minutesText(all)),
+    );
+
+    // the columns: the last 14 days, the oldest first (from the start side)
+    const days = [];
+    for (let i = 13; i >= 0; i--) {
+      const d = back(i);
+      days.push({ d, key: dayKey(d), min: Math.round((stats.days[dayKey(d)]?.t || 0) / 60) });
+    }
+    const max = Math.max(...days.map((x) => x.min));
+    const step = max <= 10 ? 5 : max <= 30 ? 10 : max <= 60 ? 15 : max <= 120 ? 30 : 60;
+    const top = Math.max(step, Math.ceil(Math.max(max, goal) / step) * step);
+    const label = (d) => d.toLocaleDateString('he-IL', { day: 'numeric', month: 'numeric' });
+    const long = (d) => d.toLocaleDateString('he-IL', { weekday: 'long', day: 'numeric', month: 'long' });
+    const axis = document.createElement('div');
+    axis.className = 'chart-axis';
+    axis.setAttribute('aria-hidden', 'true');
+    const plot = document.createElement('div');
+    plot.className = 'chart-plot';
+    for (let v = 0; v <= top; v += step) {
+      const t = document.createElement('span');
+      t.style.bottom = (v / top) * 100 + '%';
+      t.textContent = v + (v ? '′' : '');
+      axis.append(t);
+      if (v) {
+        const g = document.createElement('div');
+        g.className = 'chart-grid';
+        g.style.bottom = (v / top) * 100 + '%';
+        plot.append(g);
+      }
+    }
+    if (goal) {
+      const line = document.createElement('div');
+      line.className = 'chart-goal';
+      line.style.bottom = (goal / top) * 100 + '%';
+      const t = document.createElement('span');
+      t.textContent = 'יעד';
+      line.append(t);
+      plot.append(line);
+    }
+    for (const x of days) {
+      const col = document.createElement('div');
+      col.className = 'chart-col' + (x.key === dayKey(today) ? ' today' : '');
+      col.tabIndex = 0;
+      const said = long(x.d) + ': ' + (x.min ? (x.min === 1 ? 'דקה' : x.min + ' דקות') : 'לא קראת');
+      col.setAttribute('aria-label', said);
+      col.dataset.tip = said;
+      const bar = document.createElement('div');
+      bar.className = 'chart-bar';
+      bar.style.height = (x.min / top) * 100 + '%';
+      const dl = document.createElement('span');
+      dl.className = 'chart-day';
+      dl.textContent = label(x.d);
+      col.append(bar, dl);
+      plot.append(col);
+    }
+    $('statsChart').setAttribute('aria-label', 'דקות קריאה בכל אחד מ־14 הימים האחרונים');
+    $('statsChart').replaceChildren(axis, plot);
+    $('statsTable').tBodies[0].replaceChildren(...days.slice().reverse().map((x) => {
+      const tr = document.createElement('tr');
+      const a = document.createElement('td');
+      a.textContent = long(x.d);
+      const b = document.createElement('td');
+      b.textContent = String(x.min);
+      tr.append(a, b);
+      return tr;
+    }));
+
+    // the books of the last 7 days
+    const per = {};
+    for (let i = 0; i < 7; i++) for (const [id, t] of Object.entries(stats.days[dayKey(back(i))]?.b || {})) per[id] = (per[id] || 0) + t;
+    const rows = Object.entries(per).sort((a, b) => b[1] - a[1]).slice(0, 8);
+    const most = rows[0]?.[1] || 1;
+    $('statsBooks').replaceChildren(...(rows.length ? rows.map(([id, t]) => {
+      const li = document.createElement('li');
+      const name = document.createElement('span');
+      name.className = 'name';
+      name.textContent = stats.titles[id] || id;
+      const meter = document.createElement('span');
+      meter.className = 'meter';
+      const fill = document.createElement('i');
+      fill.style.width = (t / most) * 100 + '%';
+      meter.append(fill);
+      const time = document.createElement('span');
+      time.className = 'time';
+      time.textContent = minutesText(t);
+      li.append(name, meter, time);
+      return li;
+    }) : [Object.assign(document.createElement('li'), { className: 'stats-empty', textContent: 'עוד לא נמדד זמן קריאה בשבוע הזה.' })]));
+    $('statsDialog').showModal();
+    statsBar();
+  }
+  // the minutes of a column, next to it, on hover and on keyboard focus
+  function statsTip(e) {
+    const col = e.target.closest?.('.chart-col');
+    const tip = $('statsTip');
+    if (!col) { tip.hidden = true; return; }
+    const r = col.querySelector('.chart-bar').getBoundingClientRect();
+    tip.textContent = col.dataset.tip;
+    tip.hidden = false;
+    tip.style.left = r.left + r.width / 2 + 'px';
+    tip.style.top = Math.min(r.top, col.getBoundingClientRect().bottom - 8) - 6 + 'px';
+  }
+  $('statsChart').addEventListener('pointerover', statsTip);
+  $('statsChart').addEventListener('focusin', statsTip);
+  $('statsChart').addEventListener('pointerleave', () => { $('statsTip').hidden = true; });
+  $('statsChart').addEventListener('focusout', () => { $('statsTip').hidden = true; });
+  $('menuStats').addEventListener('click', showStats);
+  $('statsGoal').addEventListener('change', () => {
+    store.set('epv.goal', $('statsGoal').value || null);
+    showStats();
+  });
+  $('statsClose').addEventListener('click', () => $('statsDialog').close());
+  $('statsDialog').addEventListener('click', (e) => { if (e.target === $('statsDialog')) $('statsDialog').close(); });
+
+  // ---------- "נקה היסטוריה" (the file menu) ----------
+  // Two things, each with how much there is, both marked: the books read last - all off the lists, as the × on
+  // each takes one: their place, status and marks stay, a book read again is back, and the other tabs and the
+  // other computer follow - and the reading time of each day and each book, on this computer. The daily goal
+  // stays (a choice, not history), and so does the pace that says how long is left.
+  const storeKeys = (prefix) => { try { return Object.keys(localStorage).filter((k) => k.startsWith(prefix)); } catch (e) { return []; } };
+  const onLists = async () => (window.showOpenFilePicker || STRIP_PICKS || ONE_WINDOW ? (await recentList()).filter((e) => !offContinue(e.bookId)) : []);
+  async function showClear() {
+    $('fileMenu').hidePopover?.();
+    const books = (await onLists()).length;
+    const seconds = Object.values(readStats().days).reduce((a, d) => a + d.t, 0);
+    const timed = seconds > 0 || storeKeys('epv.time:').some((k) => Number(store.get(k)) > 0);
+    const offer = (box, note, has, text) => {
+      $(box).disabled = !has;
+      $(box).checked = has;
+      $(note).textContent = text;
+    };
+    offer('clearRecent', 'clearRecentNote', books > 0, books
+      ? (books === 1 ? 'ספר אחד' : books + ' ספרים') + ', במסך הפתיחה ובתפריט "קובץ". ספר שתפתח שוב יחזור לרשימה.'
+      : 'הרשימה ריקה');
+    offer('clearStats', 'clearStatsNote', timed, timed
+      ? 'זמן הקריאה של כל יום ושל כל ספר' + (seconds >= 60 ? ' — ' + epvCard.readingTime(seconds) + ' בסך הכל' : '') + ', במחשב הזה'
+      : 'עוד לא נמדד זמן קריאה');
+    clearChosen();
+    $('clearDialog').returnValue = '';
+    $('clearDialog').showModal();
+  }
+  const clearChosen = () => { $('clearGo').disabled = !$('clearRecent').checked && !$('clearStats').checked; };
+  $('clearRecent').addEventListener('change', clearChosen);
+  $('clearStats').addEventListener('change', clearChosen);
+  async function clearRecent() {
+    const now = String(Date.now());
+    const list = await onLists();
+    for (const e of list) if (e.bookId) store.set('epv.contOff:' + e.bookId, now);
+    if (list.some((e) => !e.bookId)) {   // an entry of a book with no identifier: off the list itself
+      await underRecentLock(async () => idbPut('recent', (await recentList()).filter((e) => e.bookId || !list.some((x) => x.id === e.id))));
+    }
+    for (const e of list) {
+      if (e.bookId) epvSync.push(await epvSync.libraryOf(e.handle).catch(() => null), e.bookId);
+    }
+  }
+  function clearStats() {
+    store.set('epv.stats', null);
+    store.set('epv.goalSaid', null);
+    for (const k of storeKeys('epv.time:')) store.set(k, null);
+  }
+  $('menuClear').addEventListener('click', showClear);
+  $('clearDialog').addEventListener('close', async () => {
+    if ($('clearDialog').returnValue !== 'clear') return;
+    const done = [];
+    if ($('clearRecent').checked) { await clearRecent(); done.push('הספרים האחרונים'); }
+    if ($('clearStats').checked) { clearStats(); done.push('סטטיסטיקת הקריאה'); }
+    if (done.length) toast('ההיסטוריה נוקתה: ' + done.join(' ו'));
+  });
+  $('clearDialog').addEventListener('click', (e) => { if (e.target === $('clearDialog')) $('clearDialog').close(); });
+
+  // ---------- opening a book at a place ----------
+  // A search result in the library, a question of claude_translate, the mark of the day: the book opens
+  // there. The place waits in localStorage (epv.jump: { bookId, cfi, at }) for the book - in this tab, in a
+  // tab of its own, or in the tab that has it open already, which hears of it by the storage event.
+  // a place is a CFI, or words to find (the first place they are in the book)
+  function setJump(bookId, cfi, query) {
+    store.set('epv.jump', JSON.stringify({ bookId, cfi, query, at: Date.now() }));
+  }
+  async function takeJump() {
+    let j = null;
+    try { j = JSON.parse(store.get('epv.jump') || 'null'); } catch (e) { /* none */ }
+    if (!j || !state.book || j.bookId !== state.bookId || Date.now() - j.at > 120000) return;
+    store.set('epv.jump', null);
+    const cfi = j.cfi || (j.query ? await firstHit(j.query) : null);
+    if (cfi) state.view.goTo(cfi);
+    else if (j.query) toast('המילים לא נמצאו בספר', 'error');
+  }
+  async function firstHit(query) {
+    for await (const r of state.view.search({ query, matchCase: false, matchDiacritics: false, matchWholeWords: false })) {
+      if (r === 'done') break;
+      if (r.subitems?.length) { const cfi = r.subitems[0].cfi; state.view.clearSearch(); return cfi; }
+    }
+    return null;
+  }
+  addEventListener('storage', (e) => { if (e.key === 'epv.jump' && e.newValue) takeJump(); });
+  // Opens a book by its handle, at a place: here, or - in the strip, or with a book here - in its tab. From
+  // the start screen (no book, no library), in this very tab. The permission to read the book is asked for
+  // first, while the click that asked for the book still counts: the tab that opens it then has it, and does
+  // not stop at "לפתוח את „…”?" - one click, not two.
+  async function openAt(handle, info, cfi, query) {
+    if (!(await allowRead(handle))) { toast('לא ניתנה הרשאה לקרוא את הספר', 'error'); return; }
+    if (cfi || query) setJump(info.bookId, cfi, query);
+    if (state.book && (await sameEntry(handle, state.source?.handle))) { takeJump(); return; }
+    if (inShell || state.book) {
+      const here = !state.book && !epvLibrary.current && !epvLibrary.allShown;
+      const id = await rememberRecent({
+        name: handle.name, title: info.title, author: info.author || '', kind: handle.kind === 'directory' ? 'folder' : 'zip',
+        handle, bookId: info.bookId, cover: info.cover,
+      });
+      if (id && inShell) { toShell('open', { query: '?recent=' + encodeURIComponent(id), ...(here ? { here: true } : {}) }); return; }
+      if (id) { openTab('?recent=' + encodeURIComponent(id)); return; }
+    }
+    await openWith(() => sourceOf(handle));
+  }
+  // A book known by its identifier: from the recent books, else from a library.
+  async function handleOf(bookId) {
+    const entry = (await recentList()).find((e) => e.bookId === bookId);
+    if (entry) return { handle: entry.handle, info: { bookId, title: entry.title, author: entry.author, cover: entry.cover } };
+    for (const lib of await epvLibrary.list()) {
+      const cache = await epvLibrary.cacheOf(lib.id);
+      const b = cache?.books?.find((x) => x.bookId === bookId);
+      if (!b) continue;
+      if (!(await allowRead(lib.root))) continue;
+      try {
+        let dir = lib.root;
+        const parts = b.path.split('/');
+        for (const part of parts.slice(0, -1)) dir = await dir.getDirectoryHandle(part);
+        const handle = b.kind === 'folder' ? await dir.getDirectoryHandle(parts.at(-1)) : await dir.getFileHandle(parts.at(-1));
+        return { handle, info: { bookId, title: b.title, author: (b.authors || []).join(', '), cover: b.cover } };
+      } catch (e) { /* moved away */ }
+    }
+    return null;
+  }
+
+  // ---------- all the marks, of every book ----------
+  // "כל הסימונים" in the file menu: a window with every mark and note made, in all the books - by book, the
+  // book with the newest mark first, and in each book in its order - with a search over the words marked,
+  // the notes, the chapters and the books' names. A click opens the book right there. At the top, the mark
+  // of the day: another every day, the same all that day. (Not on the start screen: the libraries and the
+  // books are what it is for.)
+  function allMarks() {
+    const out = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (!k?.startsWith('epv.marks:')) continue;
+      const bookId = k.slice('epv.marks:'.length);
+      let list = [];
+      try { list = JSON.parse(localStorage.getItem(k)) || []; } catch (e) { /* not a list */ }
+      for (const m of list) if (m.kind !== 'bookmark' && m.text) out.push({ ...m, bookId });
+    }
+    return out.sort((a, b) => (a.bookId + a.cfi).localeCompare(b.bookId + b.cfi));
+  }
+  let daily = null;
+  function renderDaily() {
+    const list = allMarks();
+    $('daily').hidden = !list.length;
+    if (!list.length) return;
+    const key = dayKey(new Date());
+    let h = 0;
+    for (const ch of key) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+    daily = list[h % list.length];
+    $('dailyQuote').textContent = daily.text;
+    $('dailyNote').textContent = daily.note ? (daily.kind === 'ask' ? 'לתרגום: ' : '') + daily.note : '';
+    $('dailyNote').hidden = !daily.note;
+    $('dailyBook').textContent = (store.get('epv.title:' + daily.bookId) || '') + (daily.chapter ? ' · ' + daily.chapter : '');
+  }
+  const plain = (x) => (x || '').replace(/[֑-ׇ]/g, '').toLocaleLowerCase('he');
+  function renderAllMarks() {
+    const q = plain($('marksSearch').value.trim());
+    const all = allMarks();
+    const byBook = new Map();
+    for (const m of all) {
+      const title = store.get('epv.title:' + m.bookId) || '';
+      if (q && !plain([m.text, m.note, m.chapter, title].join(' ')).includes(q)) continue;
+      if (!byBook.has(m.bookId)) byBook.set(m.bookId, { title, marks: [], newest: 0 });
+      const b = byBook.get(m.bookId);
+      b.marks.push(m);
+      b.newest = Math.max(b.newest, m.at || 0);
+    }
+    const books = [...byBook.values()].sort((a, b) => b.newest - a.newest || a.title.localeCompare(b.title, 'he'));
+    const inBooks = new Set(all.map((m) => m.bookId)).size;
+    $('marksNote').textContent = all.length
+      ? (all.length === 1 ? 'סימון אחד' : all.length + ' סימונים') + ' ב' + (inBooks === 1 ? 'ספר אחד' : '־' + inBooks + ' ספרים')
+        + '. לחיצה על סימון פותחת את הספר בדיוק שם.'
+      : 'אין עדיין סימונים. בתוך ספר מסמנים טקסט ולוחצים "סמן" או "הערה".';
+    $('daily').hidden = !all.length || !!q;
+    $('marksSearch').parentElement.hidden = !all.length;
+    const CFI = foliate.CFI;
+    const order = (a, b) => { try { return CFI.compare(a.cfi, b.cfi); } catch (e) { return 0; } };
+    $('marksAll').replaceChildren(...(q && !books.length ? [Object.assign(document.createElement('p'), { className: 'marks-empty', textContent: 'לא נמצא סימון עם המילים האלה.' })] : []),
+      ...books.map((b) => {
+        const sec = document.createElement('section');
+        sec.className = 'marks-book';
+        const h = document.createElement('h3');
+        h.dir = 'auto';
+        const name = document.createElement('span');
+        name.textContent = b.title || 'ספר בלי שם';
+        const n = document.createElement('small');
+        n.textContent = b.marks.length === 1 ? 'סימון אחד' : b.marks.length + ' סימונים';
+        h.append(name, n);
+        sec.append(h, ...b.marks.sort(order).map((m) => {
+          const item = document.createElement('button');
+          item.type = 'button';
+          item.className = 'mark-item';
+          item.dataset.book = m.bookId;
+          item.dataset.cfi = m.cfi;
+          item.title = 'פתח את הספר במקום הזה';
+          item.style.setProperty('--mark', MARK_COLORS[m.kind] || MARK_COLORS.mark);
+          const quote = document.createElement('q');
+          quote.dir = 'auto';
+          quote.textContent = m.text;
+          item.append(quote);
+          if (m.note) {
+            const note = document.createElement('small');
+            note.dir = 'auto';
+            note.textContent = (m.kind === 'ask' ? 'לתרגום: ' : '') + m.note;
+            item.append(note);
+          }
+          if (m.chapter) {
+            const ch = document.createElement('small');
+            ch.dir = 'auto';
+            ch.textContent = m.chapter;
+            item.append(ch);
+          }
+          return item;
+        }));
+        return sec;
+      }));
+  }
+  const marksBar = topBar($('marksDialog'), $('marksTopbar'), $('marksTitle'));
+  function showAllMarks() {
+    $('fileMenu').hidePopover?.();
+    $('marksSearch').value = '';
+    renderDaily();
+    renderAllMarks();
+    $('marksDialog').showModal();
+    $('marksDialog').scrollTop = 0;
+    marksBar();
+  }
+  // a mark's book, opened at it: the permission to read the book is asked for in the click itself, so the
+  // book opens at once - not in a tab that asks again
+  async function goToMark(bookId, cfi) {
+    const found = await handleOf(bookId);
+    if (!found) { toast('הספר של הסימון לא נמצא — לא ברשימת הספרים האחרונים ולא בספרייה', 'error'); return; }
+    if ($('marksDialog').open) $('marksDialog').close();
+    await openAt(found.handle, found.info, cfi);
+  }
+  $('menuMarks').addEventListener('click', showAllMarks);
+  $('marksClose').addEventListener('click', () => $('marksDialog').close());
+  $('marksDialog').addEventListener('click', (e) => {
+    if (e.target === $('marksDialog')) { $('marksDialog').close(); return; }
+    const item = e.target.closest('#marksAll .mark-item');
+    if (item) goToMark(item.dataset.book, item.dataset.cfi);
+  });
+  $('marksSearch').addEventListener('input', renderAllMarks);
+  $('marksSearch').addEventListener('keydown', (e) => {
+    e.stopPropagation();
+    if (e.key === 'Escape' && $('marksSearch').value) { e.preventDefault(); $('marksSearch').value = ''; renderAllMarks(); }
+  });
+  $('dailyGo').addEventListener('click', () => { if (daily) goToMark(daily.bookId, daily.cfi); });
+
+  // ---------- questions of claude_translate waiting for the reader ----------
+  // On the start screen: every question the round of notes asked, from all the books of claude_translate -
+  // the book, the words marked, the reader's note, the question - with a place to answer it there, and
+  // "פתח בספר": the book as claude_translate delivered it, at the mark (or where the words marked are).
+  async function renderQuestions() {
+    const root = await idbGet('ctRoot');
+    const list = $('questionsList');
+    if (!root) { $('questions').hidden = true; return; }
+    $('questions').hidden = false;
+    if (!(await granted(root))) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'btn';
+      b.textContent = 'לבדוק אם יש שאלות מפרוייקט התרגום-לוח הבקרה';
+      b.addEventListener('click', async () => { if (await allowRead(root)) renderQuestions(); });
+      list.replaceChildren(b);
+      $('questionsTitle').textContent = 'שאלות מפרוייקט התרגום-לוח הבקרה';
+      return;
+    }
+    let qs = [];
+    try { qs = await epvCT.questions(root); } catch (e) { /* the folder moved */ }
+    $('questions').hidden = !qs.length;
+    $('questionsTitle').textContent = 'שאלות שממתינות לך מפרוייקט התרגום-לוח הבקרה (' + qs.length + ')';
+    list.replaceChildren(...qs.map(({ slug, title, note }) => {
+      const card = document.createElement('article');
+      card.className = 'q-card';
+      card.dataset.slug = slug;
+      card.dataset.id = String(note.id);
+      card.dataset.title = title;
+      card.dataset.quote = note.quote || '';
+      const book = document.createElement('div');
+      book.className = 'q-book';
+      book.textContent = title;
+      const quote = document.createElement('blockquote');
+      quote.dir = 'auto';
+      quote.textContent = note.quote || '';
+      const mine = document.createElement('p');
+      mine.className = 'q-mine';
+      mine.dir = 'auto';
+      mine.textContent = 'ההערה שלך: ' + (note.note || (note.want ? 'נוסח מוצע: ' + note.want : ''));
+      const ask = document.createElement('p');
+      ask.className = 'q-ask';
+      ask.dir = 'auto';
+      ask.textContent = note.reply || '';
+      const answer = document.createElement('textarea');
+      answer.rows = 2;
+      answer.placeholder = 'התשובה שלך';
+      answer.setAttribute('aria-label', 'התשובה שלך על ' + title);
+      answer.addEventListener('keydown', (e) => e.stopPropagation());
+      const acts = document.createElement('div');
+      acts.className = 'q-actions';
+      const send = document.createElement('button');
+      send.type = 'button';
+      send.className = 'btn primary';
+      send.dataset.act = 'send';
+      send.textContent = 'שלח תשובה';
+      const open = document.createElement('button');
+      open.type = 'button';
+      open.className = 'btn';
+      open.dataset.act = 'open';
+      open.textContent = 'פתח בספר';
+      acts.append(send, open);
+      card.append(book, quote, mine, ask, answer, acts);
+      return card;
+    }));
+  }
+  $('questionsList').addEventListener('click', async (e) => {
+    const b = e.target.closest('button[data-act]');
+    const card = b?.closest('.q-card');
+    if (!card) return;
+    const root = await idbGet('ctRoot');
+    if (!root) return;
+    const slug = card.dataset.slug;
+    const id = Number(card.dataset.id);
+    const bookId = 'urn:uuid:' + (await epvCT.slugUuid(slug));
+    if (b.dataset.act === 'send') {
+      const answer = card.querySelector('textarea').value.trim();
+      if (!answer) { toast('כדאי לכתוב תשובה'); return; }
+      if (!(await allowRead(root, 'readwrite'))) { toast('לא ניתנה הרשאה לתיקייה של פרוייקט התרגום-לוח הבקרה', 'error'); return; }
+      try {
+        const n = await epvCT.answerNote(root, slug, id, answer);
+        // the mark of the note in the book, if it was made here
+        const key = 'epv.marks:' + bookId;
+        const marksOf = JSON.parse(store.get(key) || '[]');
+        const m = marksOf.find((x) => x.ct?.id === id);
+        if (m) { m.note = n.note; m.ct = { ...m.ct, status: n.status }; store.set(key, JSON.stringify(marksOf)); }
+        toast('התשובה נשלחה לפרוייקט התרגום-לוח הבקרה, וההערה חזרה לסבב ההערות');
+        renderQuestions();
+      } catch (err) {
+        toast('התשובה לא נשלחה: ' + reason(err), 'error');
+      }
+      return;
+    }
+    // "פתח בספר": the delivered book, at the mark - or where the words marked are
+    const handle = await epvCT.deliveredBook(root, card.dataset.title);
+    if (!handle) { toast('הספר לא נמצא בתיקיית print של פרוייקט התרגום-לוח הבקרה', 'error'); return; }
+    const mark = JSON.parse(store.get('epv.marks:' + bookId) || '[]').find((x) => x.ct?.id === id);
+    await openAt(handle, { bookId, title: card.dataset.title }, mark?.cfi, mark ? null : card.dataset.quote);
+  });
+
+  // ---------- back, after a jump ----------
+  // A jump - the contents, a search result, a mark, a note, a link, the progress bar - is kept by foliate-js;
+  // "חזרה" goes back to where the reader was before it, and "קדימה" to it again (⌘[ and ⌘]). Turning pages
+  // after a jump does not count: back is to the place before the jump.
+  let jumpHidden = false;
+  function renderJump() {
+    const h = state.view?.history;
+    const back = !!h?.canGoBack;
+    const fwd = !!h?.canGoForward;
+    $('jumpBack').hidden = !back;
+    $('jumpForward').hidden = !fwd;
+    $('jumpBar').hidden = jumpHidden || !(back || fwd);
+    renderNav();
+  }
+  function jump(dir) {
+    const h = state.view?.history;
+    if (!h || editPause()) return;
+    jumpHidden = false;
+    if (dir < 0 && h.canGoBack) h.back();
+    if (dir > 0 && h.canGoForward) h.forward();
+  }
+  // ---------- tooltips of our own ----------
+  // The browser's (the title) shows only after the mouse rests a second, not again after a click until the
+  // mouse leaves and comes back, and on a Mac only in the window in front. Ours shows after half a second on
+  // anything with a title, and on what the keyboard brings into focus; meanwhile the title is held
+  // back (data-tip), so that the browser's does not show too. A title changed meanwhile is shown as it is now.
+  const tip = $('tip');
+  let tipFor = null;
+  let tipTimer = 0;
+  let tipWatch = null;
+  const tipText = (el) => el.getAttribute('title') || el.dataset.tip || '';
+  function tipShow(el) {
+    const text = tipText(el);
+    if (!text || !el.isConnected) return;
+    if (el.hasAttribute('title')) { el.dataset.tip = el.getAttribute('title'); el.removeAttribute('title'); }
+    tip.textContent = text;
+    if (!tip.matches(':popover-open')) tip.showPopover();
+    const r = el.getBoundingClientRect();
+    const below = r.bottom + 6 + tip.offsetHeight <= innerHeight - 4;
+    tip.style.top = (below ? r.bottom + 6 : Math.max(4, r.top - 6 - tip.offsetHeight)) + 'px';
+    tip.style.left = Math.min(innerWidth - tip.offsetWidth - 4, Math.max(4, r.left + r.width / 2 - tip.offsetWidth / 2)) + 'px';
+    tipWatch?.disconnect();
+    tipWatch = new MutationObserver(() => { if (el.hasAttribute('title')) tipShow(el); });
+    tipWatch.observe(el, { attributes: true, attributeFilter: ['title'] });
+  }
+  function tipHide() {
+    clearTimeout(tipTimer);
+    tipWatch?.disconnect();
+    tipWatch = null;
+    const el = tipFor;
+    tipFor = null;
+    if (el && el.dataset.tip !== undefined) {
+      if (!el.hasAttribute('title')) el.setAttribute('title', el.dataset.tip);
+      delete el.dataset.tip;
+    }
+    if (tip.matches(':popover-open')) tip.hidePopover();
+  }
+  function tipSoon(el, ms) {
+    if (el === tipFor) return;
+    tipHide();
+    if (!el || !tipText(el)) return;
+    tipFor = el;
+    tipTimer = setTimeout(() => tipShow(el), ms);
+  }
+  document.addEventListener('pointerover', (e) => { if (e.pointerType !== 'touch') tipSoon(e.target.closest?.('[title], [data-tip]'), 500); });
+  document.addEventListener('pointerout', (e) => {
+    if (tipFor && !tipFor.contains(e.relatedTarget)) tipHide();
+  });
+  // a click hides it, and it stays hidden until the mouse leaves - as the browser's
+  document.addEventListener('pointerdown', () => { const el = tipFor; tipHide(); tipFor = el; }, true);
+  document.addEventListener('focusin', (e) => { if (e.target.matches?.(':focus-visible')) tipSoon(e.target.closest?.('[title], [data-tip]'), 600); });
+  document.addEventListener('focusout', () => tipHide());
+  addEventListener('scroll', () => tipHide(), true);
+  addEventListener('keydown', (e) => { if (e.key === 'Escape') tipHide(); }, true);
+  addEventListener('blur', () => tipHide());
+
+  // ---------- back, forward and up, from every place ----------
+  // Out of a book: the places of this tab (library.js) - back and forward as in a browser, up a level as in
+  // Finder. In a book: back and forward go through its jumps; back past the first of them, and up, go to the
+  // library the book is in, with the book marked there - in the tab that shows it (in the strip), else in
+  // this tab when it has no book, else in a new one. ⌘[ ⌘] ⌘↑, the arrows in the toolbar, the mouse's side
+  // buttons, and two fingers across the trackpad.
+  function navBack() {
+    if (!state.book) { epvLibrary.back(); return; }
+    if (state.view?.history?.canGoBack) jump(-1);
+    else upFromBook();
+  }
+  function navForward() {
+    if (!state.book) { epvLibrary.forward(); return; }
+    jump(1);
+  }
+  function navUp() {
+    if (state.book) upFromBook();
+    else epvLibrary.up();
+  }
+  function upFromBook() {
+    const at = state.bookLib;
+    if (!at) { toast(state.syncLib === null ? 'הספר הזה לא נמצא באף ספרייה' : 'עוד לא ידוע באיזו ספרייה הספר'); return; }
+    openLibrary(at.lib.id, at.path);
+  }
+  function renderNav() {
+    const h = state.view?.history;
+    const lib = state.bookLib?.lib.name;
+    if (state.book) {
+      $('navBack').disabled = !(h?.canGoBack || state.bookLib);
+      $('navBack').title = h?.canGoBack ? 'חזרה למקום שלפני הקפיצה (⌘[)' : lib ? 'לספרייה „' + lib + '” (⌘[ או ⌘↑)' : 'חזרה (⌘[)';
+      $('navForward').disabled = !h?.canGoForward;
+      $('navForward').title = 'קדימה, למקום שאחרי הקפיצה (⌘])';
+      return;
+    }
+    $('navBack').disabled = !epvLibrary.canBack();
+    $('navForward').disabled = !epvLibrary.canForward();
+    $('navBack').title = epvLibrary.canBack() ? 'חזרה ל' + epvLibrary.placeName(-1) + ' (⌘[)' : 'חזרה (⌘[)';
+    $('navForward').title = epvLibrary.canForward() ? 'קדימה ל' + epvLibrary.placeName(1) + ' (⌘])' : 'קדימה (⌘])';
+  }
+  // the library a book is in, before its name: the way up to it
+  function renderBookLib() {
+    const at = state.book && state.bookLib;
+    $('bookLib').hidden = !at;
+    if (at) {
+      $('bookLib').textContent = [at.lib.name, ...at.path.split('/').slice(0, -1)].join(' › ') + ' ›';
+      $('bookLib').title = 'לספרייה „' + at.lib.name + '”, אל הספר הזה בה (⌘↑)';
+    }
+    renderNav();
+  }
+  $('bookLib').addEventListener('click', upFromBook);
+  $('navBack').addEventListener('click', navBack);
+  $('navForward').addEventListener('click', navForward);
+  // the mouse's side buttons: the browser would leave the page for the one before it
+  function onMouseNav(e) {
+    if (e.button === 3) { e.preventDefault(); navBack(); }
+    else if (e.button === 4) { e.preventDefault(); navForward(); }
+  }
+  addEventListener('mouseup', onMouseNav);
+  // Two fingers across the trackpad, out of a book (in a book they turn its pages): to the right - back, to the
+  // left - forward, as in a browser. Not over a row that scrolls sideways; one move is one step.
+  let swiped = 0;
+  let swipeAt = 0;
+  let swipeDone = false;
+  addEventListener('wheel', (e) => {
+    if (e.ctrlKey || state.book || document.querySelector('dialog[open]')) return;   // not behind a window over the page
+    const now = performance.now();
+    if (now - swipeAt > 300) { swiped = 0; swipeDone = false; }   // a new move of the fingers
+    swipeAt = now;
+    if (swipeDone || Math.abs(e.deltaX) < Math.abs(e.deltaY) * 2) return;
+    for (let el = e.target instanceof Element ? e.target : null; el && el !== document.body; el = el.parentElement) {
+      if (el.scrollWidth > el.clientWidth + 1 && /auto|scroll/.test(getComputedStyle(el).overflowX)) return;
+    }
+    swiped += e.deltaX;
+    if (Math.abs(swiped) < 140) return;
+    swipeDone = true;
+    if (swiped < 0) navBack(); else navForward();
+  }, { passive: true });
+
+  $('jumpBack').addEventListener('click', () => jump(-1));
+  $('jumpForward').addEventListener('click', () => jump(1));
+  $('jumpHide').addEventListener('click', () => { jumpHidden = true; renderJump(); });
+
+  // ---------- clean reading: the text alone ----------
+  // F (or the button) hides the toolbar, the side, the footer and - in the strip - the tabs; F or Esc
+  // brings them back.
+  function setClean(on) {
+    document.body.classList.toggle('clean', on);
+    $('btnClean').setAttribute('aria-pressed', String(on));
+    toShell('clean', { on });
+    if (on) toast('קריאה נקייה — F או Esc חוזרים');
+  }
+  $('btnClean').addEventListener('click', () => setClean(!document.body.classList.contains('clean')));
+  $('cleanExit').addEventListener('click', () => setClean(false));
+
+  // ---------- the bar under the book: out of sight while reading ----------
+  // As in Readest: it comes up when the pointer nears the bottom of the page, with a click in the middle of the
+  // page, or when the keyboard reaches it; it goes when the pointer leaves it, with the next page, or with
+  // another click in the middle. Pinned (its own button, kept), it always shows, in its row under the book.
+  const foot = $('foot');
+  let footByClick = false;   // came up with a click: stays until a click or a page sends it away
+  let footTimer = 0;
+  const footPinned = () => document.body.classList.contains('foot-pinned');
+  const footHeld = () => foot.matches(':hover, :has(:focus-visible)');   // under the pointer, or the keyboard in it
+  function footUp(on, byClick = false) {
+    clearTimeout(footTimer);
+    foot.classList.toggle('up', !!on);
+    footByClick = !!on && byClick;
+  }
+  function renderFootPin() {
+    const on = store.get('epv.footPin') === '1';
+    document.body.classList.toggle('foot-pinned', on);
+    $('footPin').setAttribute('aria-pressed', String(on));
+    $('footPin').title = $('footPin').ariaLabel = on ? 'להסתיר את הפס בזמן הקריאה' : 'להציג את הפס תמיד';
+  }
+  $('footPin').addEventListener('click', () => {
+    store.set('epv.footPin', footPinned() ? null : '1');
+    renderFootPin();
+    footUp(!footPinned());   // unpinned under the pointer: it stays up until the pointer leaves
+  });
+  renderFootPin();
+  // the pointer's height in this page (from a chapter's frame: the frame's top added)
+  function footNear(y) {
+    if (!state.book || footPinned()) return;
+    const r = $('stage').getBoundingClientRect();
+    if (y > r.bottom - 56 && y <= r.bottom) footUp(true, footByClick);
+    else if (foot.classList.contains('up') && !footByClick && !footHeld() && !footTimer) {
+      footTimer = setTimeout(() => {
+        footTimer = 0;
+        if (!footHeld() && !footByClick) footUp(false);
+      }, 700);
+    }
+  }
+  document.addEventListener('mousemove', (e) => footNear(e.clientY));
+  foot.addEventListener('focusin', (e) => { if (e.target.matches(':focus-visible')) footUp(true, true); });
+  // a click in the middle third of the page - not on a link, not the end of a selection, not one that closed a
+  // small window over the page - brings the bar up, or sends it away
+  let footClickOff = false;   // the press closed a small window: its click does nothing more
+  function footFromBook(doc) {
+    const frameTop = () => doc.defaultView?.frameElement?.getBoundingClientRect() || null;
+    doc.addEventListener('mousemove', (e) => {
+      const r = frameTop();
+      if (r) footNear(r.top + e.clientY);
+    });
+    doc.addEventListener('pointerdown', () => {
+      footKeep = 0;
+      footClickOff = !!document.querySelector('[popover]:popover-open');
+    }, true);
+    doc.addEventListener('click', (e) => {
+      if (footPinned() || e.button !== 0 || footClickOff || state.editing) return;
+      if (e.target?.closest?.('a[href], [contenteditable]') || !doc.getSelection()?.isCollapsed) return;
+      const r = frameTop();
+      const s = $('stage').getBoundingClientRect();
+      const x = (r ? r.left : 0) + e.clientX;
+      if (x < s.left + s.width / 3 || x > s.right - s.width / 3) {
+        // on a phone (inapp.js) a tap on a side of the page turns it, as in a reading app - in pages, and not
+        // on a picture (it opens larger)
+        if (ONE_WINDOW && settings().flow === 'paginated' && !e.target?.closest?.('img, svg, video, audio') && !editPause()) {
+          if (x < s.left + s.width / 2) state.view?.goLeft(); else state.view?.goRight();
+        }
+        return;
+      }
+      footUp(!foot.classList.contains('up'), true);
+    });
+  }
+
+  // ---------- a picture of the book, larger: over the page ----------
+  // A click on a picture in a book of text (not a link, not a small sign in a line), or a double click on a
+  // page of a book of fixed pages, opens the picture over the book - only the picture grows, the page stays
+  // as it was, in one column or two, in pages or scrolling. The whole of it in the window at first; "גודל
+  // מקורי" (or 1) is its own size, "התאם לחלון" (or 0) the whole of it again; the wheel, a pinch, + and −
+  // zoom (where the pointer is); a drag moves it; a double click goes between its own size and the window;
+  // Esc, × or a click beside it closes it.
+  const pic = { w: 0, h: 0, scale: 1, x: 0, y: 0, fitted: true, drag: null };
+  const PIC_ROOM = { side: 24, top: 24, bottom: 76 };   // around the picture in the window: the bar is below
+  function pictureSrc(el) {
+    const raw = el.localName === 'img' ? el.currentSrc || el.getAttribute('src')
+      : el.href?.baseVal || el.getAttribute('xlink:href') || el.getAttribute('href');
+    if (!raw) return null;
+    try { return new URL(raw, el.ownerDocument.baseURI).href; } catch (e) { return raw; }
+  }
+  function openPicture(el) {
+    const src = pictureSrc(el);
+    if (!src) return false;
+    hideBubble();
+    const img = $('picImg');
+    img.alt = el.getAttribute('alt') || '';
+    img.style.visibility = 'hidden';
+    img.onload = () => {
+      pic.w = img.naturalWidth || 1;
+      pic.h = img.naturalHeight || 1;
+      pictureFit();
+      img.style.visibility = '';
+    };
+    img.src = src;
+    if (!$('picView').open) $('picView').showModal();
+    $('picStage').focus();
+    return true;
+  }
+  const picBox = () => $('picStage').getBoundingClientRect();
+  // the whole picture in the window, around the bar
+  function fitScale() {
+    const b = picBox();
+    return Math.min((b.width - PIC_ROOM.side * 2) / pic.w, (b.height - PIC_ROOM.top - PIC_ROOM.bottom) / pic.h);
+  }
+  const clampScale = (scale) => Math.min(Math.max(scale, Math.min(fitScale(), 1) / 4), Math.max(fitScale(), 1) * 8);
+  // the picture at a size and a place: smaller than the window in a direction - in its middle; larger - no
+  // empty edge
+  function pictureAt(scale, x, y, fitted = false) {
+    const b = picBox();
+    const w = pic.w * scale;
+    const h = pic.h * scale;
+    const roomH = b.height - PIC_ROOM.top - PIC_ROOM.bottom;
+    pic.x = w <= b.width ? (b.width - w) / 2 : Math.min(0, Math.max(b.width - w, x));
+    pic.y = h <= roomH ? PIC_ROOM.top + (roomH - h) / 2 : Math.min(0, Math.max(b.height - h, y));
+    pic.scale = scale;
+    pic.fitted = fitted;
+    $('picImg').style.transform = `translate(${pic.x}px, ${pic.y}px) scale(${scale})`;
+    $('picZoom').textContent = Math.round(scale * 100) + '%';
+    $('picFit').setAttribute('aria-pressed', String(fitted));
+    $('picOwn').setAttribute('aria-pressed', String(Math.abs(scale - 1) < 0.005));
+  }
+  const pictureFit = () => pictureAt(fitScale(), 0, 0, true);
+  // zoomed by a factor, the point (cx, cy) of the window staying where it is
+  function pictureZoom(factor, cx, cy) {
+    const b = picBox();
+    cx ??= b.width / 2;
+    cy ??= b.height / 2;
+    const next = clampScale(pic.scale * factor);
+    const k = next / pic.scale;
+    pictureAt(next, cx - (cx - pic.x) * k, cy - (cy - pic.y) * k);
+  }
+  const pictureOwn = (cx, cy) => pictureZoom(1 / pic.scale, cx, cy);
+  $('picFit').addEventListener('click', pictureFit);
+  $('picOwn').addEventListener('click', () => pictureOwn());
+  $('picIn').addEventListener('click', () => pictureZoom(1.25));
+  $('picOut').addEventListener('click', () => pictureZoom(1 / 1.25));
+  $('picClose').addEventListener('click', () => $('picView').close());
+  $('picView').addEventListener('close', () => { $('picImg').removeAttribute('src'); });
+  $('picStage').addEventListener('wheel', (e) => {
+    e.preventDefault();
+    const b = picBox();
+    // a pinch comes as the wheel with ctrl, in small steps
+    pictureZoom(Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0025)), e.clientX - b.left, e.clientY - b.top);
+  }, { passive: false });
+  $('picStage').addEventListener('pointerdown', (e) => {
+    if (e.button !== 0) return;
+    pic.drag = { id: e.pointerId, sx: e.clientX, sy: e.clientY, x: pic.x, y: pic.y, moved: false };
+    try { $('picStage').setPointerCapture(e.pointerId); } catch (err) { /* a pointer the page made */ }
+  });
+  $('picStage').addEventListener('pointermove', (e) => {
+    const d = pic.drag;
+    if (!d || d.id !== e.pointerId) return;
+    const dx = e.clientX - d.sx;
+    const dy = e.clientY - d.sy;
+    if (!d.moved && Math.hypot(dx, dy) < 4) return;
+    d.moved = true;
+    $('picStage').classList.add('dragging');
+    pictureAt(pic.scale, d.x + dx, d.y + dy);
+  });
+  $('picStage').addEventListener('pointerup', (e) => {
+    const d = pic.drag;
+    pic.drag = null;
+    $('picStage').classList.remove('dragging');
+    // a click beside the picture closes it
+    if (d && !d.moved && e.target === $('picStage')) $('picView').close();
+  });
+  $('picStage').addEventListener('pointercancel', () => { pic.drag = null; $('picStage').classList.remove('dragging'); });
+  $('picStage').addEventListener('dblclick', (e) => {
+    const b = picBox();
+    if (Math.abs(pic.scale - 1) < 0.005) pictureFit();
+    else pictureOwn(e.clientX - b.left, e.clientY - b.top);
+  });
+  $('picView').addEventListener('keydown', (e) => {
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.key === '+' || e.key === '=') pictureZoom(1.25);
+    else if (e.key === '-' || e.key === '−') pictureZoom(1 / 1.25);
+    else if (e.key === '0') pictureFit();
+    else if (e.key === '1') pictureOwn();
+    else return;
+    e.preventDefault();
+  });
+  addEventListener('resize', () => {
+    if (!$('picView').open || !pic.w) return;
+    if (pic.fitted) pictureFit();
+    else pictureAt(pic.scale, pic.x, pic.y);
+  });
+  function picturesFromBook(doc) {
+    // a book of text: a click on a picture of it
+    doc.addEventListener('click', (e) => {
+      if (state.view?.isFixedLayout || e.button !== 0 || state.editing) return;
+      const el = e.target?.closest?.('img, image');
+      if (!el || el.closest('a[href]') || !doc.getSelection()?.isCollapsed) return;
+      const r = el.getBoundingClientRect();
+      if (r.width < 48 && r.height < 48) return;   // a small sign in a line, not a picture
+      if (!openPicture(el)) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();   // not also the bar under the book
+    }, true);
+    // a book of fixed pages: a double click on a page - its picture (the largest, when the click is beside it)
+    doc.addEventListener('dblclick', (e) => {
+      if (!state.view?.isFixedLayout) return;
+      const all = [...doc.querySelectorAll('img, image')];
+      const area = (x) => { const r = x.getBoundingClientRect(); return r.width * r.height; };
+      const el = e.target?.closest?.('img, image') || all.sort((a, b) => area(b) - area(a))[0];
+      if (el && openPicture(el)) e.preventDefault();
+    });
+  }
+
+  // ---------- bookmarks: a page kept ----------
+  // The bookmark button (or B) keeps the page: where it starts, its chapter, its first words. On a page that
+  // has one, the button is lit, and pressing it takes it off. Bookmarks are listed with the marks.
+  function pageBookmarks() {
+    const loc = state.view?.lastLocation;
+    if (!loc?.cfi) return [];
+    const CFI = foliate.CFI;
+    const start = CFI.collapse(loc.cfi);
+    const end = CFI.collapse(loc.cfi, true);
+    return marks().filter((m) => m.kind === 'bookmark' && CFI.compare(m.cfi, start) >= 0 && CFI.compare(m.cfi, end) <= 0);
+  }
+  function renderBookmark() {
+    $('btnBookmark').setAttribute('aria-pressed', String(!!state.book && pageBookmarks().length > 0));
+  }
+  function toggleBookmark() {
+    const loc = state.view?.lastLocation;
+    if (!state.book || !loc?.cfi || editPause()) return;
+    const here = pageBookmarks();
+    if (here.length) {
+      for (const m of here) removeMark(m.cfi);
+      toast('הסימנייה הוסרה');
+      return;
+    }
+    const index = state.view.renderer.getContents()[0]?.index ?? 0;
+    const list = marks();
+    list.push({
+      cfi: foliate.CFI.collapse(loc.cfi), index, kind: 'bookmark', note: '', at: Date.now(),
+      text: (loc.range?.toString() || '').replace(/\s+/g, ' ').trim().slice(0, 120),
+      chapter: (loc.tocItem?.label || '').trim(),
+    });
+    saveMarks(list);
+    toast('העמוד נשמר בסימניות');
+  }
+  $('btnBookmark').addEventListener('click', toggleBookmark);
+
+  // ---------- the marks of a book, as Markdown ----------
+  // The marks, notes and bookmarks, by chapter, in the order of the book: a file to keep, or to open in
+  // md_viewer.
+  // the chapter a section is in, for a mark that does not know it: the first entry of the contents that
+  // opens the section, else the last one before it
+  function chapterOf(index) {
+    let before = '';
+    let exact = '';
+    const walk = (items) => {
+      for (const it of items || []) {
+        const at = state.book.resolveHref?.(it.href)?.index;
+        if (at != null && at < index) before = (it.label || '').trim();
+        if (at === index && !exact) exact = (it.label || '').trim();
+        walk(it.subitems);
+      }
+    };
+    walk(state.book?.toc);
+    return exact || before;
+  }
+  function marksMarkdown() {
+    const list = marks().sort((a, b) => foliate.CFI.compare(a.cfi, b.cfi));
+    const day = new Date().toLocaleDateString('he-IL', { day: 'numeric', month: 'long', year: 'numeric' });
+    const out = ['# ' + state.title, ''];
+    const author = $('bookAuthor').textContent;
+    if (author) out.push(author, '');
+    out.push('סימונים והערות מתוך הספר, ' + day + '.', '');
+    let chapter = null;
+    const quote = (t) => t.split('\n').map((l) => '> ' + l).join('\n');
+    for (const m of list) {
+      const ch = m.chapter || chapterOf(m.index) || '';
+      if (ch !== chapter) {
+        chapter = ch;
+        if (ch) out.push('## ' + ch, '');
+      }
+      if (m.kind === 'bookmark') {
+        out.push('- **סימנייה:** ' + (m.text ? m.text + '…' : ''), '');
+        continue;
+      }
+      out.push(quote(m.text), '');
+      if (m.note) out.push((m.kind === 'ask' ? '**הערה לתרגום:** ' : '**הערה:** ') + m.note, '');
+    }
+    return out.join('\n');
+  }
+  async function exportMarks() {
+    if (!state.book) return;
+    if (!marks().length) { toast('אין עדיין סימונים בספר'); return; }
+    const text = marksMarkdown();
+    const name = (state.title || 'ספר').replace(/[\\/:*?"<>|]/g, ' ') + ' — סימונים.md';
+    if (window.showSaveFilePicker || STRIP_PICKS) {
+      try {
+        const fh = await pick('showSaveFilePicker', { id: 'epv-export', suggestedName: name, types: [{ description: 'Markdown', accept: { 'text/markdown': ['.md'] } }] });
+        const w = await fh.createWritable();
+        await w.write(text);
+        await w.close();
+        toast('הסימונים נשמרו בקובץ ' + fh.name);
+      } catch (e) {
+        if (e.name !== 'AbortError') toast(reason(e), 'error');
+      }
+      return;
+    }
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([text], { type: 'text/markdown' }));
+    a.download = name;
+    document.body.append(a);
+    a.click();
+    a.remove();
+    toast('הסימונים ירדו לתיקיית ההורדות');
+  }
+  $('marksExport').addEventListener('click', exportMarks);
+
+  // ---------- the menu of a right click in the book ----------
+  // What can be done with the words selected - or, with none, with the paragraph under the pointer: copy,
+  // mark, note, edit, search the book, read aloud from here; in a book of claude_translate, its source and a
+  // note on the translation. With ⌥ (Alt) held, and off the text, the browser's own menu.
+  function onBookMenu(e) {
+    if (e.altKey || state.editing || state.view?.isFixedLayout) return;
+    const doc = e.target.ownerDocument;
+    const sel = doc.getSelection();
+    // the words selected count when the click is on them; a click elsewhere is about the paragraph there
+    const onSel = sel && !sel.isCollapsed && sel.rangeCount && sel.getRangeAt(0).intersectsNode(e.target);
+    if (sel && !sel.isCollapsed && !onSel) sel.removeAllRanges();
+    const text = onSel ? sel.toString().replace(/\s+/g, ' ').trim() : '';
+    const para = text ? epvEdit.paragraphOf(sel.getRangeAt(0).startContainer) : epvEdit.paragraphOf(e.target);
+    // code (a pre) is copied as it is, with its lines and their indentation: a block of it whole, or words
+    // selected in one; only the blank lines around it are left out
+    const asCode = (s) => s.replace(/^(?:[ \t]*\n)+/, '').replace(/\s+$/, '');
+    const codeSel = text && [...doc.querySelectorAll('pre')].some((p) => sel.getRangeAt(0).intersectsNode(p)) ? asCode(sel.toString()) : '';
+    const code = !text && para?.localName === 'pre';
+    // the way back - before the jump, after it, and up to the book's library - also off the paragraphs
+    const h = state.view?.history;
+    const ways = [];
+    if (h?.canGoBack) ways.push({ label: 'חזרה למקום שלפני הקפיצה', run: () => jump(-1), hint: '⌘[' });
+    if (h?.canGoForward) ways.push({ label: 'קדימה, למקום שאחרי הקפיצה', run: () => jump(1), hint: '⌘]' });
+    if (state.bookLib) ways.push({ label: 'לספרייה „' + state.bookLib.lib.name + '”', run: upFromBook, hint: '⌘↑' });
+    if (!text && !para && !ways.length) return;
+    e.preventDefault();
+    hideBubble();
+    const f = doc.defaultView.frameElement.getBoundingClientRect();
+    if (!text && !para) { openMenu(ways, f.left + e.clientX, f.top + e.clientY); return; }
+    const whole = () => {
+      if (text) return;
+      const r = textRangeOf(para);
+      sel.removeAllRanges();
+      sel.addRange(r);
+    };
+    const onSelection = (fn) => () => { whole(); bubbleDoc = doc; fn(); };
+    const items = [];
+    const add = (label, run, hint = '') => items.push({ label, run, hint });
+    // on a mark (or words that touch one): delete it, or open it - its note, its words
+    const caret = !onSel && doc.caretRangeFromPoint?.(e.clientX, e.clientY);
+    const onMarks = onSel ? marksAt(doc, null, 0, sel.getRangeAt(0)) : caret ? marksAt(doc, caret.startContainer, caret.startOffset) : [];
+    if (onMarks.length) {
+      add(onMarks.length === 1 ? 'מחק את הסימון' : 'מחק את ' + onMarks.length + ' הסימונים', () => { sel.removeAllRanges(); deleteMarks(onMarks); });
+      if (onMarks.length === 1) add(onMarks[0].mark.kind === 'ask' ? 'פתח את ההערה לתרגום' : onMarks[0].mark.note ? 'ההערה על הסימון' : 'הוסף הערה לסימון',
+        () => { sel.removeAllRanges(); openMark(onMarks[0].mark.cfi, onMarks[0].range, doc); });
+      items.push(null);
+    }
+    if (text) add('העתק', () => navigator.clipboard.writeText(codeSel || text).then(() => toast('הועתק')), '⌘C');
+    else if (code) add('העתק את הקוד', () => navigator.clipboard.writeText(asCode(para.innerText)).then(() => toast('הקוד הועתק')));
+    else add('העתק את הפסקה', () => navigator.clipboard.writeText(para.textContent.replace(/\s+/g, ' ').trim()).then(() => toast('הפסקה הועתקה')));
+    add(text ? 'סמן' : 'סמן את הפסקה', onSelection(() => $('bubbleMark').click()));
+    add(text ? 'הערה' : 'הערה על הפסקה', onSelection(() => $('bubbleNote').click()));
+    if (para) add(text ? 'ערוך' : 'ערוך את הפסקה', onSelection(() => startEdit(doc)));
+    items.push(null);
+    if (text && text.length <= 60) {
+      add('חפש בספר: „' + text + '”', () => {
+        setSide(true);
+        $('side').dataset.pane = 'toc';
+        for (const x of document.querySelectorAll('.side-tabs button')) x.setAttribute('aria-pressed', String(x.dataset.pane === 'toc'));
+        $('searchInput').value = text;
+        runSearch(text);
+      });
+    }
+    if (para) add('הקרא מכאן', () => ttsFrom(doc, para));
+    if (sourceAtHand() && para) {
+      items.push(null);
+      add('מה כתוב במקור', onSelection(() => $('bubbleSource').click()));
+      if (askAtHand()) add('הערה לתרגום', onSelection(() => $('bubbleAsk').click()));
+    }
+    if (ways.length) items.push(null, ...ways);
+    openMenu(items, f.left + e.clientX, f.top + e.clientY);
+  }
+  // A menu of the reader's own, at (x, y) in this page: items { label, run, hint, disabled }; null - a line.
+  // Its start edge at the pointer: in a right-to-left page, it opens to the pointer's left. Opened from the
+  // keyboard (keys), its first item is in focus, for the arrows and Enter.
+  function openMenu(items, x, y, keys = false) {
+    const menu = $('bookMenu');
+    menu.replaceChildren(...items.map((it) => {
+      if (!it) return document.createElement('hr');
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'menu-item';
+      b.disabled = !!it.disabled;
+      const label = document.createElement('span');
+      label.textContent = it.label;
+      b.title = it.label;
+      b.append(label);
+      if (it.hint) {
+        const k = document.createElement('kbd');
+        k.className = 'keys';
+        k.textContent = it.hint;
+        b.append(k);
+      }
+      b.addEventListener('click', () => { menu.hidePopover(); it.run(); });
+      return b;
+    }));
+    const note = document.createElement('p');
+    note.className = 'menu-note';
+    note.textContent = '⌥ וקליק ימני — התפריט של הדפדפן';
+    menu.append(note);
+    if (!menu.matches(':popover-open')) menu.showPopover();
+    menu.style.left = Math.min(innerWidth - menu.offsetWidth - 8, Math.max(8, x - menu.offsetWidth)) + 'px';
+    menu.style.top = Math.min(innerHeight - menu.offsetHeight - 8, Math.max(8, y)) + 'px';
+    if (keys) menu.querySelector('.menu-item:not(:disabled)')?.focus({ preventScroll: true });
+  }
+  // where a menu opens for a right-click: at the pointer - or, from the keyboard (the menu key), at the thing in
+  // focus: [x, y, from the keyboard]
+  function menuPlace(e) {
+    if (e.clientX || e.clientY) return [e.clientX, e.clientY, false];
+    const r = (e.target instanceof Element ? e.target : document.body).getBoundingClientRect();
+    return [r.right, r.bottom, true];
+  }
+
+  // Right-click on the screens out of a book - the start screen, "כל הספריות", a library - where nothing has a
+  // menu of its own: back, forward and up, each saying where to; in a library and in "כל הספריות", their
+  // refresh. The browser's menu (⌥ and right-click) has a back and a forward of its own, which know nothing of
+  // this tab's places. Over words selected, in a box to type in, or in a window over the page - the browser's.
+  addEventListener('contextmenu', (e) => {
+    if (e.defaultPrevented || e.altKey || state.book) return;
+    const t = e.target instanceof Element ? e.target : null;
+    if (!t || t.closest('input, textarea, select, [contenteditable], dialog, [popover], a[href]')) return;
+    if (!getSelection().isCollapsed) return;
+    e.preventDefault();
+    const back = epvLibrary.canBack();
+    const fwd = epvLibrary.canForward();
+    const upTo = epvLibrary.upName();
+    const items = [
+      { label: back ? 'חזרה ל' + epvLibrary.placeName(-1) : 'חזרה', run: navBack, hint: '⌘[', disabled: !back },
+      { label: fwd ? 'קדימה ל' + epvLibrary.placeName(1) : 'קדימה', run: navForward, hint: '⌘]', disabled: !fwd },
+      { label: upTo ? 'רמה למעלה — ' + upTo : 'רמה למעלה', run: navUp, hint: '⌘↑', disabled: !upTo },
+    ];
+    if (epvLibrary.current && !$('shelf').hidden) {
+      items.push(null, { label: epvLibrary.current.virtual ? 'רענון כל הספריות' : 'רענון הספרייה מהתיקייה', run: () => $('shelfRefresh').click() });
+    } else if (epvLibrary.allShown) {
+      items.push(null, { label: 'רענון כל הספריות', run: () => $('allLibsRefresh').click() });
+    }
+    openMenu(items, ...menuPlace(e));
+  });
+
+  // ---------- marks and notes ----------
+  // A mark is kept by the book's identifier: where it is (a CFI), the words, and a note. foliate-js draws it
+  // on the page (an annotation); a click on it opens it; the side lists the book's marks.
+  const MARK_COLORS = { mark: '#f2c94c', note: '#5aa9e6', ask: '#ef8a3a', bookmark: '#9b7bd4' };
+  const marksKey = () => 'epv.marks:' + state.bookId;
+  function marks() {
+    try { return JSON.parse(store.get(marksKey()) || '[]'); } catch (e) { return []; }
+  }
+  function saveMarks(list) {
+    store.set(marksKey(), list.length ? JSON.stringify(list) : null);
+    renderMarks();
+    renderBookmark();
+    epvSync.push(state.syncLib, state.bookId);
+  }
+  // A mark drawn in the book, or taken off it. A mark whose place is not in the chapter as it is now - it
+  // came from another computer, or its paragraph was edited since - stays in the list, and is not drawn.
+  // The marks (not the bookmarks) of a chapter's page under a point of it (node, offset), or touched by a range:
+  // [{ mark, range }] - to delete them, or open them, from where they are.
+  function marksAt(doc, node, offset, range) {
+    const index = state.docs.get(doc);
+    const out = [];
+    for (const mark of marks()) {
+      if (mark.kind === 'bookmark') continue;
+      let r = null;
+      try {
+        const at = state.view.resolveCFI(mark.cfi);
+        if (at.index === index) r = at.anchor(doc);
+      } catch (e) { /* a mark this chapter cannot place */ }
+      if (!r || r.collapsed) continue;
+      const hit = range ? r.comparePoint(range.endContainer, range.endOffset) >= 0 && r.comparePoint(range.startContainer, range.startOffset) <= 0
+        : r.comparePoint(node, offset) === 0;
+      if (hit) out.push({ mark, range: r });
+    }
+    return out;
+  }
+  // A paragraph's text, as a range from its first letter to its last. A range of the paragraph element itself
+  // - (p, 0) to (p, n) - foliate keeps as a point: a mark of it was drawn as nothing, and no click found it.
+  function textRangeOf(el) {
+    const doc = el.ownerDocument;
+    const walker = doc.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    let first = null;
+    let last = null;
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) if (n.textContent.trim()) { first ||= n; last = n; }
+    const r = doc.createRange();
+    if (first) { r.setStart(first, 0); r.setEnd(last, last.length); } else r.selectNodeContents(el);
+    return r;
+  }
+  // Marks of a whole paragraph kept so before (as a point - see textRangeOf), made its text again once their
+  // chapter is shown, so that they are drawn and can be clicked; the old one goes as deleted (on the other
+  // computer too), the new one in its place, with its note and time.
+  function repairMarks(index) {
+    const doc = state.view?.renderer?.getContents?.().find((c) => c.index === index)?.doc;
+    if (!doc) return;
+    for (const m of marks()) {
+      if (m.kind === 'bookmark') continue;
+      let r = null;
+      try {
+        const at = state.view.resolveCFI(m.cfi);
+        if (at.index === index) r = at.anchor(doc);
+      } catch (e) { /* a mark this chapter cannot place */ }
+      if (!r || !r.collapsed) continue;
+      const node = r.startContainer.nodeType === 1 ? (r.startContainer.childNodes[r.startOffset] || r.startContainer) : r.startContainer;
+      const para = epvEdit.paragraphOf(node);
+      if (!para || !para.textContent.trim()) continue;
+      let cfi = null;
+      try { cfi = state.view.getCFI(index, textRangeOf(para)); } catch (e) { /* not placed */ }
+      if (!cfi || cfi === m.cfi) continue;
+      removeMark(m.cfi);
+      saveMarks([...marks().filter((x) => x.cfi !== cfi), { ...m, cfi }]);
+    }
+  }
+  function deleteMarks(found) {
+    for (const { mark } of found) removeMark(mark.cfi);
+    toast(found.length === 1 ? 'הסימון נמחק' : 'נמחקו ' + found.length + ' סימונים');
+  }
+  function drawMark(view, cfi) {
+    try { Promise.resolve(view?.addAnnotation({ value: cfi })).catch(() => {}); } catch (e) { /* not drawn */ }
+  }
+  function undrawMark(view, cfi) {
+    try { Promise.resolve(view?.deleteAnnotation({ value: cfi })).catch(() => {}); } catch (e) { /* not drawn */ }
+  }
+  function addMark(sel, kind, note = '') {
+    const cfi = state.view.getCFI(sel.index, sel.range);
+    const list = marks().filter((m) => m.cfi !== cfi);
+    const mark = { cfi, index: sel.index, text: sel.range.toString().replace(/\s+/g, ' ').trim().slice(0, 600), note, kind, at: Date.now(), chapter: (state.view.getProgressOf(sel.index, sel.range)?.tocItem?.label || chapterOf(sel.index)).trim() };
+    list.push(mark);
+    saveMarks(list);
+    drawMark(state.view, cfi);
+    sel.doc.getSelection().removeAllRanges();
+    hideBubble();
+    return mark;
+  }
+  function removeMark(cfi) {
+    // deleted here, deleted on the other computer too (sync.js)
+    const goneKey = 'epv.marksGone:' + state.bookId;
+    let gone = {};
+    try { gone = JSON.parse(store.get(goneKey) || '{}'); } catch (e) { /* none */ }
+    gone[cfi] = Date.now();
+    store.set(goneKey, JSON.stringify(gone));
+    saveMarks(marks().filter((m) => m.cfi !== cfi));
+    undrawMark(state.view, cfi);
+  }
+  function openMark(cfi, range, doc) {
+    const mark = marks().find((m) => m.cfi === cfi);
+    if (!mark) return;
+    const pop = $('markPop');
+    pop.dataset.cfi = cfi;
+    $('markQuote').textContent = mark.text;
+    $('markText').value = mark.note || '';
+    // a note on the translation: what was sent, and what claude_translate answered - its words are the
+    // note there, not here, so they are not edited here
+    const ask = mark.kind === 'ask';
+    $('markText').hidden = ask;
+    $('markSave').hidden = ask;
+    $('markCt').hidden = !ask;
+    if (ask) {
+      const st = mark.ct?.status || 'open';
+      $('markCtSent').textContent = mark.note;
+      $('markCtStatus').textContent = CT_STATUS[st] || st;
+      $('markCtStatus').dataset.status = st;
+      $('markCtReply').textContent = mark.ct?.reply || '';
+      $('markCtReply').hidden = !mark.ct?.reply;
+      $('markCtAnswerBox').hidden = st !== 'ask' || !mark.ct?.id;
+      $('markCtAnswer').value = '';
+    }
+    pop.showPopover();
+    if (range && doc) placeNear(pop, range, doc);
+    $('markText').focus();
+  }
+  // ---------- what claude_translate answered ----------
+  // The round of notes rules on each note: fixed, a question back to the reader, or rejected, with a reply.
+  // When a book of claude_translate opens (and when its marks are shown), the reader reads its notes and
+  // puts the status and the reply on each of its marks. A mark from before it knew its note's number is
+  // matched by its words.
+  const CT_STATUS = { open: 'נשלחה, ממתינה לסבב ההערות', sent: 'בסבב ההערות', fixed: 'תוקן', ask: 'שאלה אליך', rejected: 'לא תוקן' };
+  async function ctRefresh() {
+    if (!state.generated || !state.ct.root || !(await granted(state.ct.root))) return;
+    if (!state.ct.checked) await ctFindSlug();
+    if (!state.ct.slug) return;
+    const notes = await epvCT.readNotes(state.ct.root, state.ct.slug);
+    if (!notes.length) return;
+    const list = marks();
+    let changed = false;
+    for (const m of list) {
+      if (m.kind !== 'ask') continue;
+      const n = (m.ct?.id && notes.find((x) => x.id === m.ct.id))
+        || notes.find((x) => x.note === m.note || (x.want && 'נוסח מוצע: ' + x.want === m.note));
+      if (!n) continue;
+      const ct = { slug: state.ct.slug, id: n.id, status: n.status, reply: n.reply || '' };
+      if (JSON.stringify(ct) !== JSON.stringify(m.ct)) { m.ct = ct; changed = true; }
+    }
+    if (changed) saveMarks(list);
+  }
+  $('markCtSend').addEventListener('click', async () => {
+    const cfi = $('markPop').dataset.cfi;
+    const list = marks();
+    const mark = list.find((m) => m.cfi === cfi);
+    const answer = $('markCtAnswer').value.trim();
+    if (!mark?.ct?.id || !answer) return;
+    const ct = await ctReady('readwrite');
+    if (!ct) return;
+    try {
+      const n = await epvCT.answerNote(ct.root, mark.ct.slug, mark.ct.id, answer);
+      mark.note = n.note;
+      mark.ct = { ...mark.ct, status: n.status };
+      saveMarks(list);
+      $('markPop').hidePopover();
+      toast('התשובה נשלחה לפרוייקט התרגום-לוח הבקרה, וההערה חזרה לסבב ההערות');
+    } catch (e) {
+      toast('התשובה לא נשלחה: ' + reason(e), 'error');
+    }
+  });
+  for (const id of ['markCtAnswer']) $(id).addEventListener('keydown', (e) => e.stopPropagation());
+
+  $('markSave').addEventListener('click', () => {
+    const cfi = $('markPop').dataset.cfi;
+    const list = marks();
+    const mark = list.find((m) => m.cfi === cfi);
+    if (mark) {
+      mark.note = $('markText').value.trim();
+      if (mark.kind !== 'ask') mark.kind = mark.note ? 'note' : 'mark';
+      saveMarks(list);
+      // drawn again in its colour
+      undrawMark(state.view, cfi);
+      drawMark(state.view, cfi);
+    }
+    $('markPop').hidePopover();
+  });
+  $('markDelete').addEventListener('click', () => {
+    removeMark($('markPop').dataset.cfi);
+    $('markPop').hidePopover();
+  });
+  $('markText').addEventListener('keydown', (e) => {
+    e.stopPropagation();
+    if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) $('markSave').click();
+  });
+  let bubbleMarks = [];   // the marks the words selected touch
+  $('bubbleMark').addEventListener('click', () => {
+    const sel = selected();
+    if (!sel) return;
+    if (bubbleMarks.length) {
+      sel.doc.getSelection().removeAllRanges();
+      hideBubble();
+      deleteMarks(bubbleMarks);
+      bubbleMarks = [];
+      return;
+    }
+    addMark(sel, 'mark');
+    toast('סומן');
+  });
+  $('bubbleNote').addEventListener('click', () => {
+    const sel = selected();
+    if (!sel) return;
+    const range = sel.range.cloneRange();
+    const mark = addMark(sel, 'note');
+    openMark(mark.cfi, range, sel.doc);
+  });
+  // The side's two panes of marks, as Readest's: "הערות" - the words marked, with a note or without, and the notes
+  // on the translation - and "סימניות", the pages kept. One list, of the pane shown.
+  function renderMarks() {
+    const all = state.book ? marks() : [];
+    const CFI = foliate.CFI;
+    all.sort((a, b) => CFI.compare(a.cfi, b.cfi));
+    const pages = $('side').dataset.pane === 'bookmarks';
+    const list = all.filter((m) => (m.kind === 'bookmark') === pages);
+    const count = (n) => (n ? '(' + n + ')' : '');
+    $('bookmarksCount').textContent = count(all.filter((m) => m.kind === 'bookmark').length);
+    $('marksCount').textContent = count(all.filter((m) => m.kind !== 'bookmark').length);
+    const box = $('marksList');
+    if (!list.length) {
+      const p = document.createElement('div');
+      p.className = 'marks-empty';
+      p.textContent = pages ? 'אין עדיין סימניות בספר. כפתור הסימנייה בסרגל (או B) שומר את העמוד.'
+        : 'אין עדיין הערות או סימונים שלך בספר. מסמנים טקסט ולוחצים "סמן" או "הערה".';
+      box.replaceChildren(p);
+      if (!pages) showBookNotes(box);
+      return;
+    }
+    box.replaceChildren(...list.map((m) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'mark-item';
+      b.dataset.cfi = m.cfi;
+      b.style.setProperty('--mark', MARK_COLORS[m.kind] || MARK_COLORS.mark);
+      const q = document.createElement('q');
+      q.textContent = m.kind === 'bookmark' ? 'סימנייה · ' + (m.chapter || '') : m.text;
+      b.append(q);
+      if (m.kind === 'bookmark') {
+        const t = document.createElement('small');
+        t.textContent = m.text;
+        b.append(t);
+      }
+      if (m.note) {
+        const n = document.createElement('small');
+        n.textContent = (m.kind === 'ask' ? 'לתרגום: ' : '') + m.note;
+        b.append(n);
+      }
+      if (m.kind === 'ask') {
+        const st = document.createElement('small');
+        st.className = 'mark-ct ' + (m.ct?.status || 'open');
+        st.textContent = (CT_STATUS[m.ct?.status || 'open'] || '') + (m.ct?.reply ? ' — ' + m.ct.reply : '');
+        b.append(st);
+      }
+      const x = document.createElement('span');
+      x.className = 'mark-x';
+      x.textContent = '×';
+      x.title = 'מחק סימון';
+      b.append(x);
+      return b;
+    }));
+    if (!pages) showBookNotes(box);
+  }
+
+  // ---------- the book's own notes, under the reader's ----------
+  // Every note the book refers to - a link marked as one (noteref), or a raised number linking inside the book -
+  // with its text, in the order of the book; a click goes to the place in the text that refers to it. Read once
+  // for each book, the first time "הערות" is shown.
+  const NOTE_BLOCK = 'aside, li, p, div, section, dd, td';
+  function refersToNote(a) {
+    const href = a.getAttribute('href') || '';
+    if (!href.includes('#') || /^[a-z][\w+.-]*:/i.test(href)) return false;
+    const types = (a.getAttributeNS(EPUB_NS, 'type') || '').split(/\s+/);
+    const roles = (a.getAttribute('role') || '').split(/\s+/);
+    if (types.includes('backlink') || roles.includes('doc-backlink')) return false;
+    // a link inside a note is the way back to the text
+    if (a.closest('aside, [role~="doc-footnote"], [role~="doc-endnote"], [role~="doc-endnotes"]')) return false;
+    for (let el = a.parentElement; el; el = el.parentElement) {
+      if (/\b(footnotes?|endnotes?|rearnotes?)\b/.test(el.getAttributeNS(EPUB_NS, 'type') || '')) return false;
+    }
+    if (types.includes('noteref') || roles.includes('doc-noteref')) return true;
+    const sup = (el) => el?.localName === 'sup';
+    return sup(a) || sup(a.parentElement) || (a.children.length === 1 && sup(a.children[0]));
+  }
+  // the note's text, from the place the link leads to: the block around it, without its way back
+  function noteText(el) {
+    while (el.parentElement && el.parentElement !== el.ownerDocument.body && !el.matches(NOTE_BLOCK)) el = el.parentElement;
+    const copy = el.cloneNode(true);
+    for (const back of copy.querySelectorAll('a')) {
+      const kind = (back.getAttributeNS(EPUB_NS, 'type') || '') + ' ' + (back.getAttribute('role') || '');
+      if (/backlink/.test(kind) || /^\s*[\d*†‡§]+[.)]?\s*$/.test(back.textContent)) back.remove();
+    }
+    return copy.textContent.replace(/\s+/g, ' ').trim();
+  }
+  async function readBookNotes(book) {
+    const docs = new Map();
+    const docOf = async (i) => {
+      if (!docs.has(i)) docs.set(i, book.sections[i].createDocument().catch(() => null));
+      return docs.get(i);
+    };
+    const notes = [];
+    const seen = new Set();
+    for (let i = 0; i < book.sections.length; i++) {
+      const doc = await docOf(i);
+      if (!doc) continue;
+      for (const a of doc.querySelectorAll('a[href]')) {
+        if (!refersToNote(a)) continue;
+        const href = book.sections[i].resolveHref?.(a.getAttribute('href')) ?? a.getAttribute('href');
+        if (seen.has(href)) continue;
+        seen.add(href);
+        let text = '';
+        try {
+          const target = await book.resolveHref(href);
+          const noteDoc = target && await docOf(target.index);
+          const el = noteDoc && typeof target.anchor === 'function' ? target.anchor(noteDoc) : null;
+          if (el?.nodeType === 1) text = noteText(el);
+        } catch (e) { /* a link that leads nowhere */ }
+        if (!text) continue;
+        const range = doc.createRange();
+        range.selectNodeContents(a);
+        let cfi = null;
+        try { cfi = state.view.getCFI(i, range); } catch (e) { continue; }
+        notes.push({ label: a.textContent.trim(), text, cfi });
+      }
+    }
+    return notes;
+  }
+  function showBookNotes(box) {
+    const book = state.book;
+    if (!book || !state.view) return;
+    if (state.bookNotes?.book !== book) {
+      state.bookNotes = { book, list: null };
+      readBookNotes(book).then((list) => {
+        if (state.bookNotes?.book !== book) return;
+        state.bookNotes.list = list;
+        if ($('side').dataset.pane === 'marks') renderMarks();
+      }).catch(() => { if (state.bookNotes?.book === book) state.bookNotes.list = []; });
+    }
+    const list = state.bookNotes.list;
+    if (list && !list.length) return;   // a book without notes: nothing to say about them
+    const head = document.createElement('div');
+    head.className = 'book-notes-head';
+    head.textContent = list ? 'הערות הספר (' + list.length + ')' : 'קורא את הערות הספר…';
+    box.append(head);
+    for (const n of list || []) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'mark-item book-note';
+      b.dataset.cfi = n.cfi;
+      b.style.setProperty('--mark', 'var(--border-strong)');
+      const q = document.createElement('q');
+      q.textContent = n.text;
+      const t = document.createElement('small');
+      t.textContent = 'הערה ' + n.label;
+      b.append(q, t);
+      box.append(b);
+    }
+  }
+  $('marksList').addEventListener('click', (e) => {
+    const b = e.target.closest('.mark-item');
+    if (!b) return;
+    if (e.target.closest('.mark-x')) { removeMark(b.dataset.cfi); return; }
+    if (editPause()) return;
+    state.view?.goTo(b.dataset.cfi);
+    if (innerWidth <= 820) setSide(false);
+  });
+  for (const b of document.querySelectorAll('.side-tabs button')) {
+    b.addEventListener('click', () => {
+      $('side').dataset.pane = b.dataset.pane;
+      for (const x of document.querySelectorAll('.side-tabs button')) x.setAttribute('aria-pressed', String(x === b));
+      if (b.dataset.pane !== 'toc') renderMarks();
+      if (b.dataset.pane === 'marks') ctRefresh().catch(() => {});
+    });
+  }
+  function watchMarks(view) {
+    // the marks of a chapter, drawn when it comes into view; their colour; a click on one opens it
+    view.addEventListener('create-overlay', (e) => {
+      repairMarks(e.detail.index);
+      for (const m of marks()) if (m.index === e.detail.index && m.kind !== 'bookmark') drawMark(view, m.cfi);
+    });
+    view.addEventListener('draw-annotation', (e) => {
+      const m = marks().find((x) => x.cfi === e.detail.annotation.value);
+      e.detail.draw(foliate.Overlayer.highlight, { color: MARK_COLORS[m?.kind] || MARK_COLORS.mark });
+    });
+    view.addEventListener('show-annotation', (e) => {
+      const { value, range } = e.detail;
+      openMark(value, range, range?.startContainer?.ownerDocument);
+    });
+  }
+
+  // ---------- claude_translate: the source of a paragraph, and a note on the translation ----------
+  // The source of a translated book, and notes on its translation, are offered only where the source is at
+  // hand: claude_translate's folder already connected (when a fix is saved, ctConnect), with this book in it.
+  // The reader never sends anyone looking through folders for a source. After a restart Chrome may ask once
+  // to allow the folder again - one click on its own question, nothing to find.
+  // A book built since claude_translate puts its source in it (make_epub.py: claude_translate/source.json) has
+  // it at hand always; an older one, with the folder connected. A note on the translation is written into the
+  // folder, so it needs the folder.
+  function askAtHand() {
+    return !!(state.generated && state.ct.root && (state.ct.slug || !state.ct.checked));
+  }
+  function sourceAtHand() {
+    return !!(state.generated && (state.ctBook || askAtHand()));
+  }
+  // the source the book carries: { he, src }, as the folder's two files - or null
+  async function bookSourceOf(book, source) {
+    const item = book.resources?.manifest?.find((m) => m.id === 'ct-source');
+    if (!item) return null;
+    try {
+      const data = JSON.parse(await source.loadText(item.href));
+      return Array.isArray(data?.he) && Array.isArray(data?.src) ? { he: data.he, src: data.src } : null;
+    } catch (e) {
+      return null;
+    }
+  }
+  // the blocks of the book in front: from the book itself, else from the folder (asking to read it)
+  async function sourceData() {
+    if (state.ctBook) return state.ctBook;
+    const ct = await ctReady('read');
+    if (!ct) return null;
+    try {
+      return await ctBlocks(ct);
+    } catch (e) {
+      toast('הטקסט של הספר בפרוייקט התרגום-לוח הבקרה לא נקרא: ' + reason(e), 'error');
+      return null;
+    }
+  }
+  // The book's folder in claude_translate, with the permission asked for - read for the source, write for a
+  // note. Null, with the reason said, if not.
+  async function ctReady(mode) {
+    if (!askAtHand()) return null;   // not offered then (askAtHand)
+    const root = state.ct.root;
+    try {
+      if ((await root.queryPermission({ mode })) !== 'granted' && (await root.requestPermission({ mode })) !== 'granted') {
+        toast('לא ניתנה הרשאה לתיקייה של פרוייקט התרגום-לוח הבקרה', 'error');
+        return null;
+      }
+    } catch (e) {
+      toast(reason(e), 'error');
+      return null;
+    }
+    if (!state.ct.checked) await ctFindSlug();
+    if (!state.ct.slug) {
+      renderParallel();   // not this book's folder: the source is not offered any more
+      toast('בתיקייה של פרוייקט התרגום-לוח הבקרה אין ספר עם המזהה של הספר הזה', 'error');
+      return null;
+    }
+    return { root, slug: state.ct.slug };
+  }
+  const ctCache = new Map();   // slug -> { he, src }
+  async function ctBlocks(ct) {
+    if (!ctCache.has(ct.slug)) {
+      const [he, src] = await Promise.all([epvCT.readData(ct.root, ct.slug, 'he_blocks.json'), epvCT.readData(ct.root, ct.slug, 'src_blocks.json').catch(() => [])]);
+      ctCache.set(ct.slug, { he, src });
+    }
+    return ctCache.get(ct.slug);
+  }
+  // a block's HTML, as text with its few tags (i, b, sup...) and nothing else
+  function blockFragment(html) {
+    const doc = new DOMParser().parseFromString('<body>' + (html || '') + '</body>', 'text/html');
+    const keep = new Set(['I', 'B', 'EM', 'STRONG', 'SUP', 'SUB', 'BR', 'SMALL']);
+    for (const el of [...doc.body.querySelectorAll('*')].reverse()) {
+      if (!keep.has(el.tagName)) el.replaceWith(...el.childNodes);
+      else for (const { name } of [...el.attributes]) el.removeAttribute(name);
+    }
+    return [...doc.body.childNodes].map((n) => document.importNode(n, true));
+  }
+  let sourceAt = { data: null, i: -1 };
+  async function showSource(i) {
+    const data = sourceAt.data;
+    if (!data || i < 0 || i >= data.he.length) return;
+    sourceAt.i = i;
+    const src = data.src.find((b) => b.i === i) ?? data.src[i];
+    $('sourceWhere').textContent = 'בלוק ' + i + (src?.kind ? ' · ' + src.kind : '');
+    $('sourceBody').replaceChildren(...(src ? blockFragment(src.src) : [document.createTextNode('אין לבלוק הזה מקור.')]));
+    $('sourceHe').replaceChildren(...blockFragment((data.he.find((b) => b.i === i) ?? data.he[i])?.src));
+    $('sourcePrev').disabled = i <= 0;
+    $('sourceNext').disabled = i >= data.he.length - 1;
+  }
+  $('bubbleSource').addEventListener('click', async () => {
+    const sel = selected();
+    if (!sel?.para) return;
+    const data = await sourceData();
+    if (!data) return;
+    const k = epvCT.locateBlock(data.he, sel.para.textContent);
+    if (k < 0) { toast('הפסקה לא נמצאה בטקסט של פרוייקט התרגום-לוח הבקרה', 'error'); return; }
+    sourceAt = { data, i: -1 };
+    await showSource(data.he[k].i ?? k);
+    hideBubble();
+    $('sourcePop').showPopover();
+    placeNear($('sourcePop'), sel.range, sel.doc);
+  });
+  $('sourcePrev').addEventListener('click', () => showSource(sourceAt.i - 1));
+
+  // ---------- reading side by side: the source under each paragraph ----------
+  // In a book of claude_translate, the button with two lines of text shows under every paragraph its block
+  // in the source, all through the chapter (and the next ones, while it is on). The paragraphs are matched
+  // to blocks as "מקור" matches one, in order.
+  state.parallel = store.get('epv.parallel') === '1';
+  const ctTexts = new WeakMap();   // the blocks of a book -> the texts of its Hebrew blocks
+  function plainSource(html) {
+    return blockFragment(html).map((n) => n.textContent).join('').replace(/\s+/g, ' ').trim();
+  }
+  async function annotateParallel(doc) {
+    if (!state.parallel || !state.generated || !doc) return;
+    let data = state.ctBook;
+    if (!data) {
+      if (!state.ct.root || !(await granted(state.ct.root))) return;
+      if (!state.ct.checked) await ctFindSlug();
+      if (!state.ct.slug) return;
+      data = await ctBlocks({ root: state.ct.root, slug: state.ct.slug });
+    }
+    if (!ctTexts.has(data)) ctTexts.set(data, epvCT.blockTexts(data.he));
+    const texts = ctTexts.get(data);
+    let from = -1;
+    for (const el of doc.body.querySelectorAll('p, h1, h2, h3, h4, h5, h6, li, blockquote, dd, dt')) {
+      if (epvEdit.paragraphOf(el) !== el || !el.textContent.trim() || el.hasAttribute('data-epv-src')) continue;
+      const k = epvCT.locateBlock(data.he, el.textContent, texts, from);
+      // A paragraph that is not one of the book's blocks may share words with the block found for the
+      // paragraph before it: a block is the source of one paragraph, unless the words are its words exactly.
+      if (k < 0 || (k === from && texts[k] !== epvCT.flat(el.textContent))) continue;
+      from = k;
+      const i = data.he[k].i ?? k;
+      const src = data.src.find((b) => b.i === i) ?? data.src[i];
+      const text = plainSource(src?.src);
+      if (text) el.setAttribute('data-epv-src', text);
+    }
+  }
+  function clearParallel() {
+    for (const c of state.view?.renderer?.getContents?.() || []) c.doc.querySelectorAll('[data-epv-src]').forEach((el) => el.removeAttribute('data-epv-src'));
+  }
+  async function toggleParallel() {
+    if (!state.generated || editPause()) return;
+    if (!state.parallel) {
+      if (!(await sourceData())) return;
+      state.parallel = true;
+      store.set('epv.parallel', '1');
+      for (const c of state.view.renderer.getContents()) await annotateParallel(c.doc);
+      toast('המקור מוצג מתחת לכל פסקה');
+    } else {
+      state.parallel = false;
+      store.set('epv.parallel', null);
+      clearParallel();
+    }
+    renderParallel();
+  }
+  // the button says what it does: show the source, or hide it
+  function renderParallel() {
+    $('btnParallel').hidden = !sourceAtHand();
+    const on = !!(state.parallel && state.generated);
+    $('btnParallel').setAttribute('aria-pressed', String(on));
+    $('btnParallel').title = on ? 'הסתר את המקור שמתחת לפסקאות' : 'קריאה מקבילה: מתחת לכל פסקה — המקור שלה, בשפה שממנה הספר תורגם';
+    $('btnParallel').setAttribute('aria-label', on ? 'הסתר את המקור' : 'הצג את המקור מתחת לכל פסקה');
+  }
+  $('btnParallel').addEventListener('click', toggleParallel);
+  $('sourceNext').addEventListener('click', () => showSource(sourceAt.i + 1));
+
+  let asking = null;   // the selection a note on the translation is written about
+  $('bubbleAsk').addEventListener('click', () => {
+    const sel = selected();
+    if (!sel?.para) return;
+    asking = sel;
+    $('askQuote').textContent = sel.range.toString().replace(/\s+/g, ' ').trim();
+    $('askText').value = '';
+    $('askWant').value = '';
+    hideBubble();
+    $('askPop').showPopover();
+    placeNear($('askPop'), sel.range, sel.doc);
+    $('askText').focus();
+  });
+  for (const id of ['askText', 'askWant']) $(id).addEventListener('keydown', (e) => e.stopPropagation());
+  $('askCancel').addEventListener('click', () => $('askPop').hidePopover());
+  $('askSend').addEventListener('click', async () => {
+    const sel = asking;
+    const note = $('askText').value.trim();
+    const want = $('askWant').value.trim();
+    if (!sel) return;
+    if (!note && !want) { toast('כדאי לכתוב מה לא בסדר, או נוסח מוצע', 'error'); return; }
+    const ct = await ctReady('readwrite');
+    if (!ct) return;
+    try {
+      const data = await ctBlocks(ct);
+      const k = epvCT.locateBlock(data.he, sel.para.textContent);
+      if (k < 0) throw new epvCT.NotRecorded('הפסקה לא נמצאה בטקסט של פרוייקט התרגום-לוח הבקרה');
+      // the words marked, as they stand in the block's text, and where they start in it
+      const quote = epvCT.flat(sel.range.toString());
+      const blockText = epvCT.textOf(data.he[k].src).text;
+      const pos = blockText.indexOf(quote);
+      if (!quote || pos < 0) throw new epvCT.NotRecorded('המילים שסומנו לא נמצאו כמו שהן בטקסט של פרוייקט התרגום-לוח הבקרה');
+      const entry = await epvCT.addNote(ct.root, ct.slug, { i: data.he[k].i ?? k, quote, pos, note, want });
+      const mark = addMark(sel, 'ask', note || 'נוסח מוצע: ' + want);
+      // the mark knows its note in claude_translate, to show what the round of notes answers
+      const list = marks();
+      const kept = list.find((m) => m.cfi === mark.cfi);
+      if (kept) {
+        kept.ct = { slug: ct.slug, id: entry.id, status: entry.status, reply: '' };
+        saveMarks(list);
+      }
+      $('askPop').hidePopover();
+      toast('ההערה נרשמה בפרוייקט התרגום-לוח הבקרה, לסבב ההערות של הספר');
+    } catch (e) {
+      console.error(e);
+      toast('ההערה לא נרשמה: ' + reason(e), 'error');
+    }
+  });
+
+  // ---------- editing the book ----------
+  // From "עריכת ספר" in the file menu, or "ערוך" at words selected: every paragraph of the book can be edited
+  // in place - a click puts the caret in it - one after another, in any chapter, and nothing is written until
+  // "שמור בספר" (⌘S), as in the pages' window of a book of fixed pages. Enter finishes a paragraph, Esc puts it
+  // back as it was before it was opened; turning pages, the contents and the search work all the while.
+  //
+  // A paragraph finished is written at once into its chapter's new source, in the memory (edit.js: commit -
+  // the same checks as ever), and the chapter is read from there when it comes into view again (open). The
+  // save writes every chapter changed into the book in one go, and each paragraph changed into the list of
+  // fixes of claude_translate.
+  //
+  // state.editing: { source, texts: href -> the chapter's source as it stands now, pending: href -> the new
+  // source of a chapter changed, orig: href -> its source before, fixes: [{ id, href, before, after }] - a
+  // paragraph changed, its words before and now, active: the paragraph open now, touched / origNodes: the
+  // paragraphs changed on the page shown and what they held before, fromPending: chapters shown from the
+  // edits, saving, told: whether the tab was told of changes not saved }
+  const hrefOfDoc = (doc) => state.book?.sections[state.docs.get(doc)]?.id ?? null;
+  const paraChanged = (a) => !!a?.session && (a.para.textContent !== a.session.before || a.para.childNodes.length !== a.snapshot.length);
+  function editDirty() {
+    const ed = state.editing;
+    return !!ed && (ed.pending.size > 0 || paraChanged(ed.active));
+  }
+
+  function beginEdit() {
+    if (state.editing) return state.editing;
+    if (!state.book || !state.view || state.view.isFixedLayout) return null;
+    hideBubble();
+    if (tts.on) ttsStop();
+    state.editing = {
+      source: state.source, texts: new Map(), pending: new Map(), orig: new Map(), fixes: [], nextId: 1,
+      active: null, touched: new Set(), origNodes: new Map(), fromPending: new WeakSet(), saving: false, told: false,
+    };
+    for (const c of state.view.renderer?.getContents?.() || []) chapterText(hrefOfDoc(c.doc)).catch(() => {});
+    renderCtNote();
+    renderEditBar();
+    $('editBar').hidden = false;
+    document.body.classList.add('editing');
+    tellShell();
+    return state.editing;
+  }
+
+  // the chapter's source as it stands in the editing: changed, or as in the book (read once)
+  async function chapterText(href) {
+    const ed = state.editing;
+    if (!ed || !href) return null;
+    if (!ed.texts.has(href)) {
+      const text = await state.source.loadText(href);
+      if (state.editing === ed && !ed.texts.has(href) && typeof text === 'string') ed.texts.set(href, text);
+    }
+    return ed.texts.get(href) ?? null;
+  }
+
+  // A chapter comes into view while editing: the paragraph open in the one before is finished, and the
+  // paragraphs changed in this one - shown from the edits - are marked.
+  function editLoaded(doc, index) {
+    const ed = state.editing;
+    if (ed.active && ed.active.doc !== doc) leavePara(true);
+    const href = state.book?.sections[index]?.id;
+    if (ed.pending.has(href)) {
+      ed.fromPending.add(doc);
+      const fixes = ed.fixes.filter((f) => f.href === href);
+      for (const el of doc.body?.querySelectorAll(epvEdit.BLOCKS) || []) {
+        if (!fixes.length) break;
+        if (epvEdit.paragraphOf(el) !== el) continue;
+        const k = fixes.findIndex((f) => f.after === el.textContent);
+        if (k >= 0) el.dataset.epvFix = String(fixes.splice(k, 1)[0].id);
+      }
+    }
+    chapterText(href).catch(() => {});
+  }
+
+  // The paragraph becomes the one open for editing. Synchronous when its chapter's source is at hand: from a
+  // press, the browser then puts the caret where the press was.
+  function openPara(doc, para) {
+    const ed = state.editing;
+    const href = hrefOfDoc(doc);
+    const item = state.book.resources?.manifest?.find((m) => m.href === href);
+    let session;
+    try {
+      const text = ed.texts.get(href);
+      if (typeof text !== 'string') throw new epvEdit.EditError('המקור של הפרק לא נמצא בספר');
+      session = epvEdit.prepare(para, text, item?.mediaType || 'application/xhtml+xml');
+    } catch (e) {
+      toast(e instanceof epvEdit.EditError ? reason(e) : 'אי אפשר לערוך כאן: ' + reason(e), 'error');
+      return false;
+    }
+    const snapshot = [...para.childNodes].map((n) => n.cloneNode(true));
+    if (!ed.origNodes.has(para)) ed.origNodes.set(para, snapshot.map((n) => n.cloneNode(true)));
+    ed.active = { doc, para, session, href, snapshot };
+    para.contentEditable = 'plaintext-only';
+    if (para.contentEditable !== 'plaintext-only') para.contentEditable = 'true';
+    para.spellcheck = false;
+    editChanged();
+    return true;
+  }
+
+  // The paragraph open is finished: its change kept (written into its chapter's new source, in the memory),
+  // or put back as it was when it was opened.
+  function leavePara(keep) {
+    const ed = state.editing;
+    const a = ed?.active;
+    if (!a) return;
+    ed.active = null;
+    a.para.removeAttribute('contenteditable');
+    a.para.removeAttribute('spellcheck');
+    if (!keep) a.para.replaceChildren(...a.snapshot);
+    else if (paraChanged(a)) {
+      try {
+        const text = epvEdit.commit(a.session, a.para);
+        epvEdit.settle(a.session, a.para);
+        if (!ed.orig.has(a.href)) ed.orig.set(a.href, ed.texts.get(a.href));
+        ed.texts.set(a.href, text);
+        if (text === ed.orig.get(a.href)) ed.pending.delete(a.href);
+        else ed.pending.set(a.href, text);
+        ed.touched.add(a.para);
+        // the paragraph's words before the first change and now: one record however many times it is opened
+        const after = a.para.textContent;
+        let fix = ed.fixes.find((f) => String(f.id) === a.para.dataset.epvFix);
+        if (!fix) {
+          fix = { id: ed.nextId++, href: a.href, before: a.session.before, after };
+          ed.fixes.push(fix);
+          a.para.dataset.epvFix = String(fix.id);
+        }
+        fix.after = after;
+        if (fix.before === fix.after) {
+          ed.fixes.splice(ed.fixes.indexOf(fix), 1);
+          delete a.para.dataset.epvFix;
+        }
+      } catch (e) {
+        console.error(e);
+        a.para.replaceChildren(...a.snapshot);
+        toast('השינוי בפסקה לא נשמר: ' + reason(e), 'error');
+      }
+    }
+    a.doc.getSelection()?.removeAllRanges();
+    editChanged();
+  }
+
+  // moving inside the book while editing: the paragraph open is finished first, its change kept
+  function editPause() {
+    if (state.editing && !state.editing.saving) leavePara(true);
+    return false;
+  }
+
+  // a press on a paragraph while editing opens it; a press beside the paragraphs finishes the one open
+  function onEditPointer(e) {
+    const ed = state.editing;
+    if (!ed || ed.saving || e.button !== 0) return;
+    const doc = e.target.ownerDocument;
+    const para = epvEdit.paragraphOf(e.target);
+    const target = para && para.textContent.trim() ? para : null;
+    if (target && ed.active?.para === target) return;
+    leavePara(true);
+    if (!target) return;
+    if (ed.texts.has(hrefOfDoc(doc))) { openPara(doc, target); return; }
+    // the chapter's source not read yet: read, and the caret put where the press was
+    e.preventDefault();
+    const { clientX: x, clientY: y } = e;
+    chapterText(hrefOfDoc(doc)).then(() => {
+      if (state.editing !== ed || ed.active || !openPara(doc, target)) return;
+      target.focus();
+      const r = doc.caretRangeFromPoint?.(x, y);
+      if (r && target.contains(r.startContainer)) {
+        doc.getSelection().removeAllRanges();
+        doc.getSelection().addRange(r);
+      }
+    }).catch((err) => toast('אי אפשר לערוך כאן: ' + reason(err), 'error'));
+  }
+
+  // "ערוך" at words selected: the book in editing, with this paragraph open and the words still selected,
+  // so that typing replaces them
+  async function startEdit(doc) {
+    hideBubble();
+    const sel = doc.getSelection();
+    const range = sel.rangeCount ? sel.getRangeAt(0).cloneRange() : null;
+    const para = epvEdit.paragraphOf(range?.startContainer);
+    if (!para || !state.docs.has(doc)) return;
+    const ed = beginEdit();
+    if (!ed || ed.active?.para === para) return;
+    leavePara(true);
+    try {
+      await chapterText(hrefOfDoc(doc));
+    } catch (e) {
+      toast('אי אפשר לערוך כאן: ' + reason(e), 'error');
+      return;
+    }
+    if (state.editing !== ed || !openPara(doc, para)) return;
+    para.focus();
+    if (range) { sel.removeAllRanges(); sel.addRange(range); }
+  }
+
+  function renderEditBar() {
+    const ed = state.editing;
+    if (!ed) return;
+    const open = !!ed.active;
+    $('editHintIdle').hidden = open;
+    $('editHintPara').hidden = !open;
+    const n = ed.fixes.length + (paraChanged(ed.active) && !ed.active.para.dataset.epvFix ? 1 : 0);
+    $('editCount').textContent = !n ? '' : n === 1 ? 'פסקה אחת שונתה' : n + ' פסקאות שונו';
+    $('editSave').disabled = ed.saving || !editDirty();
+  }
+  // after every change: the bar, and the tab's mark of changes not saved
+  function editChanged() {
+    const ed = state.editing;
+    if (!ed) return;
+    renderEditBar();
+    const dirty = editDirty();
+    if (dirty !== ed.told) {
+      ed.told = dirty;
+      tellShell();
+    }
+  }
+
+  // the keys of the editing, in a chapter: Esc and ⌘S anywhere in it, and Enter in the paragraph open - the
+  // other keys there are the paragraph's (the tab strip's go on to onKey)
+  function onEditKey(e) {
+    const ed = state.editing;
+    if (!ed) return;
+    if ((e.metaKey || e.ctrlKey) && e.code === 'KeyS') {
+      e.preventDefault();
+      e.stopPropagation();
+      saveEdit();
+      return;
+    }
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      if (ed.active) leavePara(false); else closeEdit();
+      return;
+    }
+    if (!ed.active?.para.contains(e.target) || (inShell && keyOfStrip(e))) return;
+    e.stopPropagation();
+    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
+      e.preventDefault();
+      leavePara(true);
+    }
+  }
+  // and on the page around the book (the bar, the side): Esc - unless it closes something open there
+  addEventListener('keydown', (e) => {
+    const ed = state.editing;
+    if (!ed) return;
+    if ((e.metaKey || e.ctrlKey) && e.code === 'KeyS') { e.preventDefault(); saveEdit(); return; }
+    if (e.key !== 'Escape' || e.defaultPrevented || document.querySelector('[popover]:popover-open, dialog[open]')
+      || e.target?.closest?.('input, textarea, select')) return;
+    e.preventDefault();
+    if (ed.active) leavePara(false); else closeEdit();
+  });
+
+  // The editing over: the page shown as it stands (saved, or put back), nothing open, nothing marked.
+  function endEdit() {
+    const ed = state.editing;
+    if (!ed) return;
+    if (ed.active) {
+      ed.active.para.removeAttribute('contenteditable');
+      ed.active.para.removeAttribute('spellcheck');
+      ed.active.doc.getSelection()?.removeAllRanges();
+    }
+    for (const c of state.view?.renderer?.getContents?.() || []) {
+      for (const el of c.doc.querySelectorAll('[data-epv-fix]')) el.removeAttribute('data-epv-fix');
+    }
+    state.editing = null;
+    $('editBar').hidden = true;
+    $('editSave').textContent = 'שמור בספר';
+    document.body.classList.remove('editing');
+    tellShell();
+  }
+
+  // "סגור" (Esc): with changes not saved, asking first - and then the page shown as the book has it
+  async function closeEdit() {
+    const ed = state.editing;
+    if (!ed || ed.saving) return;
+    if (editDirty() && !confirm('התיקונים בטקסט של הספר לא נשמרו. לסגור בלי לשמור?')) return;
+    leavePara(false);
+    // A chapter shown from the edits is read again from the book: the book opens again, at the same place.
+    // Otherwise each paragraph changed on the page gets back what it held.
+    const shown = state.view?.renderer?.getContents?.() || [];
+    const reopen = shown.some((c) => ed.fromPending.has(c.doc));
+    if (!reopen) for (const el of ed.touched) if (el.isConnected) el.replaceChildren(...ed.origNodes.get(el));
+    endEdit();
+    if (!reopen) return;
+    const source = state.source;
+    const cfi = state.view?.lastLocation?.cfi;
+    await openWith(async () => source);
+    if (cfi && state.source === source) await state.view?.goTo(cfi)?.catch?.(() => {});
+  }
+
+  // "שמור בספר" (⌘S): every chapter changed written into the book in one go - and in a book of
+  // claude_translate, each paragraph changed into its list of fixes too
+  async function saveEdit() {
+    const ed = state.editing;
+    if (!ed || ed.saving) return;
+    leavePara(true);
+    if (!ed.pending.size) {
+      endEdit();
+      toast('לא היה שינוי');
+      return;
+    }
+    ed.saving = true;
+    renderEditBar();
+    $('editSave').textContent = 'שומר…';
+    const n = ed.fixes.length;
+    const what = n > 1 ? n + ' תיקונים נשמרו' : n === 1 ? 'התיקון נשמר' : 'השינוי נשמר';
+    try {
+      // claude_translate's folder is asked for writing first, while the key press still counts as the reader's
+      const ct = state.generated && n ? await ctWritable() : null;
+      const how = await epvBook.writeFiles(state.source, [...ed.pending].map(([name, data]) => ({ name, data })));
+      const fixes = ed.fixes.map(({ before, after }) => ({ before, after }));
+      ed.saving = false;
+      endEdit();
+      if (how !== 'file') {
+        toast('אין גישה לכתוב לקובץ: הספר עם ' + (n > 1 ? 'התיקונים' : 'התיקון') + ' ירד לתיקיית ההורדות', 'error');
+        return;
+      }
+      if (!ct) {
+        toast(what + ' בספר');
+        return;
+      }
+      const failed = [];
+      for (const f of fixes) {
+        try {
+          await epvCT.recordFix(ct.root, ct.slug, f.before, f.after, whyText());
+        } catch (e) {
+          console.error(e);
+          failed.push(reason(e));
+        }
+      }
+      if (!failed.length) toast(what + ' בספר וברשימת התיקונים של פרוייקט התרגום-לוח הבקרה');
+      else {
+        const which = n === 1 ? 'הוא לא נרשם' : failed.length === n ? 'הם לא נרשמו' : failed.length + ' מהם לא נרשמו';
+        toast(what + ' בספר. בפרוייקט התרגום-לוח הבקרה ' + which + ': ' + failed[0], 'error');
+      }
+    } catch (e) {
+      console.error(e);
+      ed.saving = false;
+      $('editSave').textContent = 'שמור בספר';
+      renderEditBar();
+      toast((n > 1 ? 'התיקונים לא נשמרו: ' : 'התיקון לא נשמר: ') + reason(e), 'error');
+    }
+  }
+  $('editSave').addEventListener('click', saveEdit);
+  $('editCancel').addEventListener('click', closeEdit);
+
+  // ---------- a fix in a book claude_translate builds ----------
+  // Such a book is built again from claude_translate's own text, and a build overwrites it, so a fix is
+  // written also into the book's list of fixes there (claude_translate.js), which every build applies. The
+  // reader connects claude_translate's folder once; the folder is kept with the recent books.
+  state.ct = { root: null, slug: null, checked: false };
+  async function ctLookup() {
+    state.ct = { root: null, slug: null, checked: false };
+    if (!state.generated) return;
+    const root = await idbGet('ctRoot');
+    if (!root) return;
+    state.ct.root = root;
+    if (await granted(root)) await ctFindSlug();
+  }
+  async function ctFindSlug() {
+    try {
+      state.ct.slug = await epvCT.findSlug(state.ct.root, state.book?.metadata?.identifier);
+    } catch (e) {
+      state.ct.slug = null;
+    }
+    state.ct.checked = true;
+  }
+  function renderCtNote() {
+    const note = $('editWarn');
+    const button = $('ctConnect');
+    note.hidden = !state.generated;
+    note.classList.toggle('ok', !!state.ct.slug || (!!state.ct.root && !state.ct.checked));
+    button.hidden = true;
+    if (!state.generated) return;
+    if (state.ct.slug) {
+      note.textContent = 'התיקונים יישמרו גם ברשימת התיקונים של פרוייקט התרגום-לוח הבקרה (' + state.ct.slug + '), כדי שבנייה חדשה של הספר תשמור עליהם.';
+    } else if (state.ct.root && state.ct.checked) {
+      note.textContent = 'הספר נבנה בפרוייקט התרגום-לוח הבקרה, אבל בתיקייה שחוברה אין ספר עם המזהה שלו: בנייה חדשה שלו תמחק את התיקונים.';
+    } else if (state.ct.root) {
+      note.textContent = 'התיקונים יישמרו גם ברשימת התיקונים של פרוייקט התרגום-לוח הבקרה, כדי שבנייה חדשה של הספר תשמור עליהם.';
+    } else {
+      note.textContent = 'הספר נבנה בפרוייקט התרגום-לוח הבקרה: בנייה חדשה שלו תמחק את התיקונים, אלא אם הם נשמרים גם שם.';
+      button.hidden = false;
+    }
+  }
+  // Writing to claude_translate's folder: allowed by the reader (the save counts as a click), and the book
+  // found in it. Null when the fix is to go into the book alone.
+  async function ctWritable() {
+    const root = state.ct.root;
+    if (!root) return null;
+    try {
+      if ((await root.queryPermission({ mode: 'readwrite' })) !== 'granted'
+        && (await root.requestPermission({ mode: 'readwrite' })) !== 'granted') return null;
+    } catch (e) {
+      return null;
+    }
+    if (!state.ct.checked) await ctFindSlug();
+    return state.ct.slug ? { root, slug: state.ct.slug } : null;
+  }
+  $('ctConnect').addEventListener('mousedown', (e) => e.preventDefault());   // the paragraph keeps the focus
+  $('ctConnect').addEventListener('click', async () => {
+    let dir;
+    try {
+      dir = await pick('showDirectoryPicker', { id: 'epv-ct', mode: 'readwrite' });
+    } catch (e) {
+      if (e.name !== 'AbortError') toast(reason(e), 'error');
+      state.editing?.active?.para.focus();
+      return;
+    }
+    if (!(await epvCT.isRoot(dir))) {
+      toast('זו לא התיקייה של פרוייקט התרגום-לוח הבקרה: אין בה CLAUDE.md ותיקיית code', 'error');
+      state.editing?.active?.para.focus();
+      return;
+    }
+    await idbPut('ctRoot', dir);
+    state.ct = { root: dir, slug: null, checked: false };
+    await ctFindSlug();
+    renderCtNote();
+    renderParallel();
+    state.editing?.active?.para.focus();
+  });
+  function whyText() {
+    const day = new Date().toLocaleDateString('he-IL', { day: 'numeric', month: 'long', year: 'numeric' });
+    return 'תיקון שנעשה בקורא הספרים (epub_viewer). (תיקון של המשתמש, ' + day + ')';
+  }
+
+  // Leaving the book (another book, a library) while editing it: with nothing changed the editing just ends;
+  // changes not saved keep the reader in the book until they are saved or let go ("סגור"). Moving inside the
+  // book is not leaving it (editPause).
+  function busy() {
+    const ed = state.editing;
+    if (!ed) return false;
+    if (!ed.saving && !editDirty()) {
+      leavePara(false);
+      endEdit();
+      return false;
+    }
+    toast(ed.saving ? 'התיקונים נשמרים בספר…' : 'קודם לשמור את התיקונים בספר, או לסגור את העריכה');
+    ed.active?.para.focus();
+    return true;
+  }
+  addEventListener('beforeunload', (e) => { if (editDirty()) e.preventDefault(); });
+
+  // ---------- the tab strip asks; Finder hands a book ----------
+  // What the strip asks of a tab. A book from Finder (open, claim) comes in the installed app alone, whose
+  // strip calls these directly - a handle must stay one object. The rest comes in messages, which also pass
+  // when the strip is opened from disk.
+  window.epvTab = {
+    open(handle) {
+      return openWith(() => sourceOf(handle));
+    },
+    // Is this tab the book's - open here, or waiting to be opened again? If waiting, it opens now: a book
+    // opened from Finder comes with permission to read it.
+    async claim(handle) {
+      await started;
+      if (state.book && (await sameEntry(handle, state.source?.handle))) return true;
+      if (!state.book && (await sameEntry(handle, state.pending?.handle))) {
+        await window.epvTab.open(handle);
+        return true;
+      }
+      return false;
+    },
+    canClose: () => (!editDirty() || confirm('התיקונים בטקסט של הספר לא נשמרו. לסגור את הלשונית בכל זאת?'))
+      && (!epvPages.dirty() || confirm('השינויים בעמודים לא נשמרו. לסגור את הלשונית בכל זאת?')),
+  };
+
+  addEventListener('message', async (e) => {
+    const d = e.data;
+    if (!FRAMED || e.source !== window.parent || !d || typeof d !== 'object' || typeof d.epvTabs !== 'string') return;
+    if (d.epvTabs === 'shell') {
+      inShell = true;
+      tellShell();
+    } else if (d.epvTabs === 'dismiss') {
+      dismissPopovers();
+    } else if (d.epvTabs === 'canClose') {
+      toShell('answer', { n: d.n, value: await window.epvTab.canClose() });
+    } else if (d.epvTabs === 'picked' && picking.has(d.key)) {
+      picking.get(d.key)({ error: d.error && typeof d.error === 'object' ? d.error : null });
+    } else if (d.epvTabs === 'openHere' && typeof d.query === 'string' && !state.book) {
+      const q = new URLSearchParams(d.query);
+      if (q.get('recent')) openRecentHere(q.get('recent'));
+      else if (q.get('library')) showLibraryHere(q.get('library')).then(() => { if (typeof d.mark === 'string') epvLibrary.markBook(d.mark); });
+      else if (q.get('libraries')) showAllHere();
+    } else if (d.epvTabs === 'mark' && typeof d.mark === 'string' && !state.book) {
+      epvLibrary.markBook(d.mark);
+    }
+  });
+
+  // A window of the installed app that opened this page by itself (not the strip): Chrome hands it the
+  // book through the launch queue.
+  if (!FRAMED && 'launchQueue' in window) {
+    window.launchQueue.setConsumer((params) => {
+      const handle = ((params && params.files) || []).find((h) => h.kind === 'file');
+      // on a tablet (an app installed by Chrome on Android): the book onto the shelf, and open
+      if (handle) (ONE_WINDOW ? epvInApp.receive([handle]) : window.epvTab.open(handle));
+    });
+  }
+
+  // ---------- start ----------
+  // An address with ?recent= is a tab of the strip coming back, a book from the list opened in a tab of its
+  // own, or a reload: it gets its book - at once if reading it is still allowed, else after a click.
+  async function start() {
+    if (ONE_WINDOW) {
+      // the shelf of the books kept in the browser is a library from the first start; the app opens at the
+      // book read last, else at the shelf - the start screen of a phone (it has no other library)
+      await epvLibrary.list();
+      const last = store.get('epv.inapp.last');
+      if (!location.search && last) history.replaceState(null, '', location.pathname + last);
+      if (!location.search) {
+        await showLibraryHere(epvInApp.LIB_ID);
+        return;
+      }
+    }
+    const lib = new URLSearchParams(location.search).get('library');
+    if (lib) {
+      const mark = /^#mark=(.+)$/.exec(location.hash)?.[1];
+      await showLibraryHere(lib);
+      if (mark) epvLibrary.markBook(decodeURIComponent(mark));
+      return;
+    }
+    if (new URLSearchParams(location.search).get('libraries')) {
+      await showAllHere();
+      return;
+    }
+    const id = new URLSearchParams(location.search).get('recent');
+    if (!id) {
+      await renderLibs();
+      renderQuestions().catch(() => {});
+      return;
+    }
+    const entry = (await recentList()).find((e) => e.id === id);
+    if (!entry) {
+      setAddress(null);
+      if (ONE_WINDOW) { await showLibraryHere(epvInApp.LIB_ID); return; }
+      await renderLibs();
+      renderQuestions().catch(() => {});
+      toast('הספר כבר לא ברשימת הספרים האחרונים', 'error');
+      return;
+    }
+    state.pending = entry;
+    tellShell();
+    if (await granted(entry.handle)) await openWith(() => sourceOf(entry.handle));
+    else {
+      // not allowed yet since Chrome started: the reader's own copy, at once - no question, no start screen
+      const copy = entry.kind === 'zip' ? await copyOf(id) : null;
+      if (copy) await openWith(async () => Object.assign(await epvBook.fromZip(copy, entry.handle), { fromCopy: true }));
+    }
+    if (!state.book) offerReopen(entry);
+  }
+
+  // ---------- libraries (library.js) ----------
+  // Each folder added is a library of its own, listed on the start screen and in the file menu. A library
+  // opens in a tab of its own - in this tab when it has no book, else in another: in the strip, a tab of its
+  // own (or the tab that shows it already); outside it, a new browser tab. It closes with its × or with its
+  // tab. A book opened from it: in the strip, in a tab of its own - the library stays; else, here.
+  epvSync.init({ store, idbGet, libraries: () => epvLibrary.list() });
+
+  // ---------- the reading settings, kept on the disk too ----------
+  // The theme, the colours, the size of the text, the font, the spacing, the alignment, the margins, the width,
+  // the columns, pages or scrolling, and the pinned bar - kept in the browser, and also in the file in every
+  // library's folder (sync.js), with the time they were chosen. Read from there when a library or a book of one
+  // opens: chosen later than the ones here (another computer, or a browser whose storage was cleared), they are
+  // taken. Written into every library the reader may write in.
+  let takingReading = false;
+  function readingNow() {
+    const prefs = {};
+    for (const k of READING) {
+      const v = store.get(k);
+      if (v !== null) prefs[k] = v;
+    }
+    return prefs;
+  }
+  onReading = () => {
+    if (takingReading) return;
+    const at = Date.now();
+    store.set('epv.readingAt', String(at));
+    epvSync.pushReading({ at, prefs: readingNow() });
+  };
+  async function takeReading(lib) {
+    if (!lib) return false;
+    const there = await epvSync.readingOf(lib).catch(() => null);
+    const here = Number(store.get('epv.readingAt')) || 0;
+    if (!there) {
+      // none there yet: the settings chosen here before they were kept in the folders
+      const prefs = readingNow();
+      if (Object.keys(prefs).length || here) {
+        const at = here || Date.now();
+        store.set('epv.readingAt', String(at));
+        epvSync.pushReading({ at, prefs });
+      }
+      return false;
+    }
+    if (!(Number(there.at) > here)) return false;
+    takingReading = true;
+    try {
+      for (const k of READING) store.set(k, typeof there.prefs[k] === 'string' ? there.prefs[k] : null);
+      store.set('epv.readingAt', String(there.at));
+    } finally {
+      takingReading = false;
+    }
+    Object.assign(state, settings());
+    window.mdvLook.apply();
+    renderLook();
+    renderFootPin();
+    const r = state.view?.renderer;
+    if (r) {
+      r.setAttribute('flow', state.flow);
+      r.setAttribute('max-column-count', String(state.columns));
+      r.setAttribute('gap', state.margin);
+      r.setAttribute('max-inline-size', state.width);
+      r.setAttribute('zoom', zoomOf(state.fit));
+    }
+    applyBookStyles();
+    return true;
+  }
+
+  // Books found sharing one identifier (library.js: checkShared) are known by names of their own from now on.
+  // What was kept under the identifier - the place, progress, marks, status, tags, reading time - goes to the
+  // one of them that was read: the one whose title the reader last saw under it, else the one opened last. The
+  // recent books are named anew by their files' names; the library's file (sync.js) gets the book's new name.
+  const PER_BOOK = ['pos', 'frac', 'read', 'status', 'statusAt', 'marks', 'marksGone', 'tags', 'tagsAt', 'time', 'contOff', 'title'];
+  async function rekey(groups) {
+    const plainTitle = (t) => (t || '').replace(/\s+/g, ' ').trim();
+    const recent = await underRecentLock(async () => {
+      const list = await recentList();
+      for (const e of list) {
+        if (groups.some((g) => g.id === e.bookId)) e.bookId = epvLibrary.idOf(e.bookId, e.name);
+      }
+      await idbPut('recent', list);
+      return list;
+    });
+    for (const g of groups) {
+      const seen = plainTitle(store.get('epv.title:' + g.id));
+      const opened = recent.find((e) => g.books.some((b) => b.bookId === e.bookId));
+      const owner = g.books.find((b) => seen && plainTitle(b.title) === seen) || (opened && g.books.find((b) => b.bookId === opened.bookId));
+      if (owner) {
+        for (const k of PER_BOOK) {
+          const v = store.get('epv.' + k + ':' + g.id);
+          if (v == null) continue;
+          if (store.get('epv.' + k + ':' + owner.bookId) == null) store.set('epv.' + k + ':' + owner.bookId, v);
+          store.set('epv.' + k + ':' + g.id, null);
+        }
+        epvSync.push(owner.lib, owner.bookId);
+      }
+      if (state.bookId === g.id && state.source) state.bookId = epvLibrary.idOf(g.id, state.source.name);
+    }
+  }
+  epvCard.init({ store, sync: epvSync, toast });
+  epvPages.init({ toast, reason, source: () => state.source, title: () => state.title, current: () => state.view?.renderer?.index, saved: pagesSaved });
+  // the open book's card: its details read as the library reads them, its cover as shown in the side
+  $('bookInfo').addEventListener('click', async () => {
+    if (!state.book || editPause()) return;
+    let meta = {};
+    try { meta = await epvLibrary.readMeta(state.source); } catch (e) { /* the details of foliate-js only */ }
+    epvCard.open({
+      ...meta,
+      bookId: state.bookId,
+      title: meta.title || state.title,
+      authors: meta.authors?.length ? meta.authors : [$('bookAuthor').textContent].filter(Boolean),
+      cover: $('cover').hidden ? meta.cover : $('cover').src,
+      kind: state.source.kind,
+      size: state.source.file?.size,
+      name: state.source.name,
+      generated: state.generated,
+    }, {
+      syncLib: state.syncLib,
+      onChange: renderBookmark,
+      // a chapter's place; a part of a long chapter, by its first words
+      onReadAt: async (href, find) => state.view?.goTo((find && await firstHit(find)) || href),
+      // the details written into the open book; the toolbar, the side and the list of recent books follow
+      onSave: async (edits) => {
+        if (editDirty()) throw new Error('קודם לשמור את התיקונים בטקסט של הספר, או לסגור את העריכה');
+        const meta = await epvLibrary.writeMeta(state.source, edits);
+        state.title = meta.title;
+        document.title = meta.title;
+        $('bookTitle').textContent = $('sideTitle').textContent = meta.title;
+        $('bookAuthor').textContent = $('sideAuthor').textContent = (meta.authors || []).join(', ');
+        if (state.source.handle) rememberRecent({ name: state.source.name, title: meta.title, author: (meta.authors || []).join(', '), kind: state.source.kind, handle: state.source.handle, bookId: state.bookId });
+        tellShell();
+        return { ...meta, cover: $('cover').hidden ? meta.cover : $('cover').src, kind: state.source.kind, size: state.source.file?.size, name: state.source.name, generated: state.generated };
+      },
+      onSaveCover: async (blob, extra) => {
+        if (editDirty()) throw new Error('קודם לשמור את התיקונים בטקסט של הספר, או לסגור את העריכה');
+        const meta = await epvLibrary.writeCover(state.source, blob, extra);   // no series here: a book alone
+        $('cover').src = URL.createObjectURL(blob);
+        $('cover').hidden = false;
+        return { ...meta, cover: $('cover').src, kind: state.source.kind, size: state.source.file?.size, name: state.source.name, generated: state.generated };
+      },
+    });
+  });
+  epvLibrary.init({
+    $, store, toast, reason, idbGet, idbPut, pick, granted, allowRead, thumbnail, sync: epvSync, rekey, coverChanged, takeReading,
+    async openBook(handle, info) {
+      if (busy()) return;
+      if (inShell) {
+        const id = await rememberRecent({
+          name: handle.name, title: info.title, author: info.author, kind: handle.kind === 'directory' ? 'folder' : 'zip',
+          handle, bookId: info.bookId, cover: info.cover,
+        });
+        if (id) { toShell('open', { query: '?recent=' + encodeURIComponent(id) }); return; }
+      }
+      await openWith(() => sourceOf(handle));
+    },
+    closeLibrary,
+    openAt,
+    showLibrary: showLibraryHere,
+    addLibrary,
+    allShown,
+    takeOffLists,
+    navChanged: () => renderNav(),
+    openMenu,
+    menuPlace,
+    openLibrary,
+    openLibraryTab,
+  });
+
+  async function libsWithCounts() {
+    const libs = await epvLibrary.list();
+    return Promise.all(libs.map(async (l) => ({ ...l, count: await epvLibrary.count(l.id) })));
+  }
+  const booksText = (n) => (n == null ? '' : n === 1 ? 'ספר אחד' : n + ' ספרים');
+  function libIcon() {
+    const ns = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(ns, 'svg');
+    svg.setAttribute('class', 'ico');
+    svg.setAttribute('viewBox', '0 0 24 24');
+    const path = document.createElementNS(ns, 'path');
+    path.setAttribute('d', 'M4 4v16M9 4v16M14 5l4 15M20 20H3');
+    svg.append(path);
+    return svg;
+  }
+  // the libraries, on the start screen and in the file menu
+  async function renderLibs() {
+    const libs = await libsWithCounts();
+    libCount = libs.length;
+    renderSearchBtn();
+    $('libs').hidden = !libs.length;
+    $('menuAllBooks').hidden = libs.length < 2;
+    $('menuLibsSep').hidden = !libs.length;
+    $('libsList').replaceChildren(...await epvLibrary.tiles());
+    epvLibrary.showAllow().catch(() => {});   // one button for every library whose folder waits for permission
+    freshCovers(libs).catch(() => {});
+    $('menuLibs').replaceChildren(...libs.map((l) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'menu-item';
+      b.dataset.id = l.id;
+      const name = document.createElement('span');
+      name.textContent = l.name;
+      const n = document.createElement('kbd');
+      n.textContent = booksText(l.count);
+      b.append(libIcon(), name, n);
+      return b;
+    }));
+  }
+  // A library in a tab of its own: in the strip, the tab that shows it, else a new one; outside it, a browser tab.
+  function openLibraryTab(id) {
+    const query = '?library=' + encodeURIComponent(id);
+    if (inShell) toShell('open', { query });
+    else openTab(query);
+  }
+  // mark: a book's place in it, to find and mark there (up from the book)
+  async function openLibrary(id, mark) {
+    $('fileMenu').hidePopover?.();
+    if (busy()) return;
+    const query = '?library=' + encodeURIComponent(id);
+    const markData = typeof mark === 'string' ? { mark } : {};
+    if (state.book) {
+      if (inShell) toShell('open', { query, ...markData });
+      else openTab(query + (mark ? '#mark=' + encodeURIComponent(mark) : ''));
+      return;
+    }
+    if (inShell) toShell('open', { query, here: true, ...markData });   // the strip brings forward a tab that shows it already
+    else {
+      await showLibraryHere(id);
+      if (mark) epvLibrary.markBook(mark);
+    }
+  }
+  async function showLibraryHere(id) {
+    $('empty').hidden = false;
+    hideReopen();
+    const lib = await epvLibrary.show(id);
+    if (!lib) {
+      setAddress(null);
+      await renderLibs();
+      toast('הספרייה כבר לא ברשימה', 'error');
+      return;
+    }
+    setAddress('?library=' + encodeURIComponent(id));
+    document.title = libTitle(lib);
+  }
+  // "כל הספריות": here, when this tab has no book - else in a tab of its own (one that shows it already, in
+  // the strip)
+  function openAllLibraries() {
+    $('fileMenu').hidePopover?.();
+    const query = '?libraries=all';
+    if (state.book) {
+      if (inShell) toShell('open', { query });
+      else openTab(query);
+      return;
+    }
+    showAllHere();
+  }
+  async function showAllHere() {
+    $('empty').hidden = false;
+    hideReopen();
+    await epvLibrary.showAll();
+  }
+  // shown - from here, or zooming out of a library: the address and the name of the tab
+  function allShown() {
+    setAddress('?libraries=all');
+    document.title = 'כל הספריות';
+  }
+  // "הצג הכול" beside the libraries on the start screen: every book of all of them - "כל הספרים" (the
+  // libraries themselves are all there already, a square each)
+  $('libsAll').addEventListener('click', async () => {
+    const libs = await epvLibrary.list();
+    if (libs.length) openLibrary(libs.length > 1 ? epvLibrary.ALL : libs[0].id);
+  });
+  $('menuAllLibs').addEventListener('click', openAllLibraries);
+  // "כל הספרים": the books of all the libraries, as one library
+  $('menuAllBooks').addEventListener('click', () => openLibrary(epvLibrary.ALL));
+  async function closeLibrary() {
+    if (ONE_WINDOW) { await showLibraryHere(epvInApp.LIB_ID); return; }   // the shelf is the start screen there
+    epvLibrary.hide();
+    setAddress(null);
+    document.title = 'קורא ספרים';
+    await renderLibs();
+    renderQuestions().catch(() => {});
+  }
+  $('libsList').addEventListener('click', (e) => {
+    const b = e.target.closest('.lib-tile');
+    if (b) openLibrary(b.dataset.id);
+  });
+  // libraries read in the background: their squares fill as they are read (one drawing at a time)
+  let libsDrawing = null;
+  let libsAgain = false;
+  addEventListener('epv-libraries', () => {
+    if (libsDrawing) { libsAgain = true; return; }
+    libsDrawing = renderLibs().catch(() => {}).finally(() => {
+      libsDrawing = null;
+      if (libsAgain) { libsAgain = false; dispatchEvent(new CustomEvent('epv-libraries')); }
+    });
+  });
+  $('menuLibs').addEventListener('click', (e) => {
+    const b = e.target.closest('.menu-item');
+    if (b) openLibrary(b.dataset.id);
+  });
+  // "ספריות" in the file menu: the libraries in a menu of their own beside it - on its left, as a menu of a
+  // right-to-left page opens, or on its right where the window has no room there. The mouse resting on the item
+  // opens it, and moving on to another item of the file menu closes it, a moment later (time to cross over to
+  // it); a click opens it too - a finger, or the keyboard (which goes into it). Closing the file menu closes it.
+  const libsMenu = $('libsMenu');
+  const libsOpen = $('menuLibsOpen');
+  let libsTimer = 0;
+  // the side it opens to, for a file menu whose left edge is at left: its arrow points there
+  function libsSide(left) {
+    const right = left - (libsMenu.offsetWidth || parseFloat(getComputedStyle(libsMenu).width) || 260) < 8;
+    libsOpen.classList.toggle('to-right', right);
+    return right;
+  }
+  function showLibsMenu(focus) {
+    clearTimeout(libsTimer);
+    if (!$('fileMenu').matches(':popover-open')) return;
+    if (!libsMenu.matches(':popover-open')) {
+      libsMenu.showPopover();
+      const menu = $('fileMenu').getBoundingClientRect();
+      const item = libsOpen.getBoundingClientRect();
+      const w = libsMenu.offsetWidth;
+      const left = libsSide(menu.left) ? Math.min(menu.right - 2, innerWidth - w - 8) : menu.left - w + 2;
+      libsMenu.style.left = Math.max(8, left) + 'px';
+      // its first item level with "ספריות" (the menu's padding and border above it), inside the window
+      libsMenu.style.top = Math.max(8, Math.min(item.top - 7, innerHeight - libsMenu.offsetHeight - 8)) + 'px';
+    }
+    if (focus) libsMenu.querySelector('.menu-item:not([hidden])')?.focus();
+  }
+  libsMenu.addEventListener('beforetoggle', (e) => libsOpen.setAttribute('aria-expanded', String(e.newState === 'open')));
+  libsOpen.addEventListener('click', (e) => showLibsMenu(e.detail === 0));
+  libsOpen.addEventListener('pointerenter', (e) => {
+    if (e.pointerType !== 'mouse') return;
+    clearTimeout(libsTimer);
+    libsTimer = setTimeout(() => showLibsMenu(false), 120);
+  });
+  libsMenu.addEventListener('pointerenter', () => clearTimeout(libsTimer));
+  $('fileMenu').addEventListener('pointerover', (e) => {
+    if (e.pointerType !== 'mouse' || libsOpen.contains(e.target) || libsMenu.contains(e.target)) return;
+    if (!libsMenu.matches(':popover-open') || !e.target.closest('.menu-item, .recent-row')) return;
+    clearTimeout(libsTimer);
+    libsTimer = setTimeout(() => libsMenu.hidePopover(), 300);
+  });
+  async function addLibrary() {
+    $('fileMenu').hidePopover?.();
+    if (busy()) return;
+    const id = await epvLibrary.add();
+    if (!id) return;
+    await renderLibs();
+    await libraryAdded(id);
+  }
+  // A library just added is shown in this tab, in place of what it shows: a new tab is for opening a file,
+  // not for adding to the libraries. A book open here stays: a word says where the library is.
+  async function libraryAdded(id) {
+    if (state.book) {
+      const lib = (await epvLibrary.list()).find((l) => l.id === id);
+      toast('נוספה הספרייה „' + (lib?.name || '') + '” — היא במסך הפתיחה, ב"כל הספריות" ובתפריט "קובץ" ← "ספריות"');
+      return;
+    }
+    if (epvLibrary.allShown) await epvLibrary.enter(id);
+    else await showLibraryHere(id);
+  }
+  $('menuLibraryPick').addEventListener('click', addLibrary);
+  $('emptyLibAdd').addEventListener('click', addLibrary);
+  // several at once: the folders of one folder, chosen
+  $('menuLibraryMany').addEventListener('click', async () => {
+    $('fileMenu').hidePopover?.();
+    const r = await epvLibrary.pickMany();
+    if (r) await librariesAdded(r, false);
+  });
+  // Libraries added several at a time: their squares on the start screen, and a word on what was added and
+  // what was not. One folder dropped alone, on the start screen, opens as the button would open it.
+  async function librariesAdded({ added, skipped }, single) {
+    await renderLibs();
+    if (single && added.length === 1) { await libraryAdded(added[0]); return; }
+    const home = !state.book && $('shelf').hidden;
+    const names = (await epvLibrary.list()).filter((l) => added.includes(l.id)).map((l) => '„' + l.name + '”');
+    const parts = [];
+    if (added.length === 1) parts.push('נוספה הספרייה ' + names[0]);
+    else if (added.length) parts.push('נוספו ' + added.length + ' ספריות');
+    if (added.length && !home) parts.push('הן במסך הפתיחה, ב"כל הספריות" ובתפריט "קובץ" ← "ספריות"');
+    for (const x of skipped) parts.push('„' + x.name + '” כבר ' + (x.same ? 'ספרייה' : 'בתוך „' + x.owner + '”'));
+    if (parts.length) toast(parts.join(' · '), added.length ? undefined : 'error');
+  }
+
+  $('fileMenu').addEventListener('beforetoggle', (e) => {
+    clearTimeout(libsTimer);
+    if (e.newState !== 'open') return;
+    libsSide(parseFloat($('fileMenu').style.left) || 0);
+    renderMenuRecent();
+    renderLibs();
+    // the pages of a book of fixed pages - where text cannot be marked and edited; the text of a book of text
+    const book = !!state.book && !!state.view;
+    const pages = book && !!state.view.isFixedLayout;
+    $('menuPages').hidden = !pages;
+    $('menuEditBook').hidden = !book || pages;
+    $('menuPagesSep').hidden = !book;
+    // while editing, the same item ends it - as "סגור" does
+    $('menuEditBookLabel').textContent = state.editing ? 'סיום עריכת הספר' : 'עריכת ספר';
+  });
+  $('menuEditBook').addEventListener('click', () => {
+    $('fileMenu').hidePopover();
+    if (state.editing) closeEdit();
+    else beginEdit();
+  });
+  $('menuPages').addEventListener('click', () => {
+    $('fileMenu').hidePopover();
+    if (!state.book || !state.view?.isFixedLayout || busy()) return;
+    epvPages.open();
+  });
+  // The pages were written into the book: it opens again, at the page that was shown (or the one that took its
+  // place), and each mark and bookmark goes with its page - those of a page taken out go with it.
+  async function pagesSaved({ place, near, how, taken }) {
+    const view = state.view;
+    const at = view?.renderer?.index ?? 0;
+    const moved = marks().map((m) => {
+      let i = -1;
+      try { i = view.resolveCFI(m.cfi).index; } catch (e) { /* a mark this book cannot place */ }
+      return { m, to: place.get(i) ?? -1 };
+    });
+    const source = state.source;
+    store.set('epv.pos:' + state.bookId, null);
+    await openWith(async () => source);
+    if (state.source !== source || !state.view) return;
+    saveMarks(moved.filter((x) => x.to >= 0).map(({ m, to }) => ({ ...m, cfi: state.view.getCFI(to) })));
+    await state.view.renderer.goTo({ index: Math.max(0, near.get(at) ?? 0) });
+    if (how !== 'file') toast('אין גישה לכתוב לקובץ: הספר עם השינויים ירד לתיקיית ההורדות', 'error');
+    else toast(taken ? 'העמודים נשמרו בספר: ' + (taken === 1 ? 'עמוד אחד נמחק' : taken + ' עמודים נמחקו') : 'הסדר החדש של העמודים נשמר בספר');
+  }
+  // the start screen's parts, for the checks, which run with a book open
+  window.epvDebug = { renderQuestions, renderDaily };
+  renderLook();
+  toShell('ready');
+  // on a phone: adding books from the device, and taking them off it (inapp.js)
+  if (ONE_WINDOW) {
+    epvInApp.attach({
+      toast, reason, busy,
+      hasBook: () => !!state.book,
+      openHandle: (handle) => openWith(() => sourceOf(handle)),
+      showShelf: () => showLibraryHere(epvInApp.LIB_ID),
+      // a book taken off the device: off the list of the books read last too (its place and marks stay)
+      dropRecent: (path) => underRecentLock(async () => idbPut('recent', (await recentList()).filter((e) => e.handle?.inapp !== path))),
+    });
+  }
+  const started = start().finally(() => epvLibrary.navReady());
+})();

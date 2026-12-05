@@ -1,0 +1,233 @@
+// Editing a paragraph of a book: the paragraph shown on the page is matched to its element in the chapter's
+// source, and only that element's content is replaced in the source text - every other character of the file
+// stays as it was. The new text is parsed again and compared before it may be written. Several paragraphs of
+// a chapter are edited one after another, each against the text the one before it left (settle).
+//
+// The shown chapter is a copy of the source (foliate_frame.js): the same elements in the same order, without
+// scripts, with resources pointing at blob: addresses. So the n-th element of the shown body is the n-th
+// element of the source body, and the elements inside the paragraph keep their source attributes.
+'use strict';
+window.epvEdit = (() => {
+  const XHTML = 'http://www.w3.org/1999/xhtml';
+  const BLOCKS = 'p, h1, h2, h3, h4, h5, h6, li, blockquote, dd, dt, td, th, figcaption, caption, pre, div';
+  const HTML_VOID = new Set(['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'param', 'source', 'track', 'wbr']);
+  const RAW_TEXT = new Set(['script', 'style']);
+
+  class EditError extends Error {}
+
+  // The paragraph a node is in: the nearest block, and a div only when no block is inside it.
+  function paragraphOf(node) {
+    let el = node?.nodeType === 1 ? node : node?.parentElement;
+    while (el) {
+      el = el.closest(BLOCKS);
+      if (!el) return null;
+      if (el.localName !== 'div' || !el.querySelector(BLOCKS)) return el;
+      el = el.parentElement;
+    }
+    return null;
+  }
+
+  function parse(text, xml) {
+    if (xml) {
+      const doc = new DOMParser().parseFromString(text, 'application/xhtml+xml');
+      if (!doc.querySelector('parsererror') && doc.documentElement?.namespaceURI === XHTML) return doc;
+    }
+    return null;
+  }
+
+  // ----- the tags of a source text, in order -----
+  // Start tags are counted in document order, as the parser makes elements; comments, CDATA, processing
+  // instructions, the doctype and quoted attribute values are passed over.
+  function scanTags(text, html) {
+    const tags = [];
+    let i = 0;
+    const n = text.length;
+    const skipTo = (s, from) => {
+      const k = text.indexOf(s, from);
+      if (k < 0) throw new EditError('מבנה הפרק לא נקרא (תגית לא נסגרה)');
+      return k + s.length;
+    };
+    while (i < n) {
+      const lt = text.indexOf('<', i);
+      if (lt < 0) break;
+      if (text.startsWith('<!--', lt)) { i = skipTo('-->', lt + 4); continue; }
+      if (text.startsWith('<![CDATA[', lt)) { i = skipTo(']]>', lt + 9); continue; }
+      if (text.startsWith('<?', lt)) { i = skipTo('?>', lt + 2); continue; }
+      if (text.startsWith('<!', lt)) {
+        // the doctype, with an internal subset in [...] if there is one
+        let k = lt + 2;
+        let depth = 0;
+        for (; k < n; k++) {
+          const c = text[k];
+          if (c === '[') depth++;
+          else if (c === ']') depth--;
+          else if (c === '"' || c === "'") k = text.indexOf(c, k + 1);
+          else if (c === '>' && depth <= 0) break;
+          if (k < 0) break;
+        }
+        if (k < 0 || k >= n) throw new EditError('מבנה הפרק לא נקרא (הגדרת המסמך)');
+        i = k + 1;
+        continue;
+      }
+      const close = text[lt + 1] === '/';
+      const m = /^[A-Za-z_][\w.:-]*/.exec(text.slice(lt + (close ? 2 : 1), lt + (close ? 2 : 1) + 200));
+      if (!m) { i = lt + 1; continue; } // a "<" that is not a tag (only in HTML)
+      const name = m[0];
+      let k = lt + (close ? 2 : 1) + name.length;
+      for (; k < n; k++) {
+        const c = text[k];
+        if (c === '"' || c === "'") {
+          k = text.indexOf(c, k + 1);
+          if (k < 0) throw new EditError('מבנה הפרק לא נקרא (ערך לא נסגר)');
+        } else if (c === '>') break;
+      }
+      if (k >= n) throw new EditError('מבנה הפרק לא נקרא (תגית לא נסגרה)');
+      const local = name.split(':').pop().toLowerCase();
+      const selfClosing = !close && (text[k - 1] === '/' || (html && HTML_VOID.has(local)));
+      tags.push({ close, name, local, start: lt, end: k + 1, selfClosing });
+      i = k + 1;
+      if (html && !close && RAW_TEXT.has(local)) {
+        const endTag = text.toLowerCase().indexOf('</' + local, i);
+        if (endTag < 0) throw new EditError('מבנה הפרק לא נקרא');
+        i = endTag;
+      }
+    }
+    return tags;
+  }
+
+  // Where element number `ordinal` (document order) is in the text: its start tag, and the end of its content.
+  function elementRange(text, ordinal, html) {
+    const tags = scanTags(text, html);
+    let seen = -1;
+    let at = -1;
+    for (let t = 0; t < tags.length; t++) {
+      if (!tags[t].close && ++seen === ordinal) { at = t; break; }
+    }
+    if (at < 0) throw new EditError('הפסקה לא נמצאה במקור של הפרק');
+    const open = tags[at];
+    if (open.selfClosing) return { open, contentStart: open.end, contentEnd: open.end, closeEnd: open.end };
+    let depth = 0;
+    for (let t = at; t < tags.length; t++) {
+      const tag = tags[t];
+      if (tag.close) depth--;
+      else if (!tag.selfClosing) depth++;
+      if (depth === 0) return { open, contentStart: open.end, contentEnd: tag.start, closeEnd: tag.end, closeName: tag.local };
+    }
+    throw new EditError('סוף הפסקה לא נמצא במקור של הפרק');
+  }
+
+  const withoutScripts = (el) => {
+    const copy = el.cloneNode(true);
+    for (const s of copy.querySelectorAll('script')) s.remove();
+    return copy;
+  };
+
+  // Matches the shown paragraph to the source. Throws EditError with a reason the reader can be told.
+  function prepare(shown, sourceText, mediaType) {
+    const xml = /xml/.test(mediaType || '');
+    const srcDoc = parse(sourceText, xml);
+    if (!srcDoc) throw new EditError('עריכה אפשרית רק בפרקים שכתובים ב־XHTML תקין');
+    const shownAll = [...shown.ownerDocument.body.querySelectorAll('*')];
+    const srcAll = [...srcDoc.body.querySelectorAll('*')].filter((e) => e.localName !== 'script');
+    if (shownAll.length !== srcAll.length || shownAll.some((e, i) => e.localName !== srcAll[i].localName)) {
+      throw new EditError('הפרק המוצג אינו תואם למקור שלו');
+    }
+    const idx = shownAll.indexOf(shown);
+    const srcEl = srcAll[idx];
+    if (!srcEl) throw new EditError('הפסקה לא נמצאה במקור של הפרק');
+    if (srcEl.querySelector('script')) throw new EditError('בפסקה יש תסריט, ולכן אי אפשר לערוך אותה');
+    if (withoutScripts(srcEl).textContent !== shown.textContent) throw new EditError('הטקסט המוצג אינו תואם למקור');
+    // the elements inside the paragraph, shown -> source
+    const map = new Map();
+    const inside = shown.querySelectorAll('*').length;
+    for (let k = idx; k <= idx + inside; k++) map.set(shownAll[k], srcAll[k]);
+    const ordinal = [...srcDoc.querySelectorAll('*')].indexOf(srcEl);
+    const range = elementRange(sourceText, ordinal, false);
+    if (range.open.local !== srcEl.localName) throw new EditError('הפסקה לא נמצאה במקור של הפרק');
+    return { srcDoc, srcEl, map, ordinal, range, sourceText, mediaType, before: shown.textContent };
+  }
+
+  // The paragraph's new content in the source's terms: text as typed, elements that survived the editing
+  // with their source attributes, a new line break as <br/>, anything else new unwrapped to its text.
+  function rebuild(target, shown, map, doc) {
+    for (const child of shown.childNodes) {
+      if (child.nodeType === 3) target.append(doc.createTextNode(child.data));
+      else if (child.nodeType === 8) target.append(doc.createComment(child.data));
+      else if (child.nodeType === 1) {
+        const src = map.get(child);
+        if (src) {
+          const copy = src.cloneNode(false);
+          rebuild(copy, child, map, doc);
+          target.append(copy);
+        } else if (child.localName === 'br') target.append(doc.createElementNS(XHTML, 'br'));
+        else rebuild(target, child, map, doc);
+      }
+    }
+  }
+
+  // The content of a serialized element: after its start tag, before its end tag.
+  function innerOf(serialized) {
+    let k = 0;
+    for (; k < serialized.length; k++) {
+      const c = serialized[k];
+      if (c === '"' || c === "'") k = serialized.indexOf(c, k + 1);
+      else if (c === '>') break;
+    }
+    if (serialized[k - 1] === '/') return '';
+    return serialized.slice(k + 1, serialized.lastIndexOf('</'));
+  }
+
+  // The chapter's new source text, checked. Throws EditError when the result would not be the same chapter
+  // with only this paragraph changed.
+  function commit(session, shown) {
+    const { srcDoc, srcEl, map, ordinal, range, sourceText } = session;
+    const fresh = srcEl.cloneNode(false);
+    rebuild(fresh, shown, map, srcDoc);
+    // A detached element is serialized without the namespaces its ancestors declare, so the serializer
+    // declares them again on the elements that use them (epub:type on a note reference): those that the
+    // source already has in scope are dropped.
+    const inner = innerOf(new XMLSerializer().serializeToString(fresh)).replace(/\s+xmlns(?::([\w.-]+))?="([^"]*)"/g,
+      (decl, prefix, uri) => (srcEl.lookupNamespaceURI(prefix || null) === uri ? '' : decl));
+    let text;
+    if (range.open.selfClosing) {
+      const startTag = sourceText.slice(range.open.start, range.open.end).replace(/\s*\/>$/, '>');
+      text = sourceText.slice(0, range.open.start) + startTag + inner + '</' + range.open.name + '>' + sourceText.slice(range.open.end);
+    } else {
+      text = sourceText.slice(0, range.contentStart) + inner + sourceText.slice(range.contentEnd);
+    }
+    verify(session, text, shown.textContent);
+    return text;
+  }
+
+  // After commit: the shown paragraph made the same as the new source - what the editing made in it that the
+  // source did not get (anything new but a line break, which rebuild unwrapped to its text) unwrapped here
+  // too. The shown chapter and its new source then match element for element, as prepare needs for the next
+  // paragraph edited in it.
+  function settle(session, shown) {
+    for (const el of [...shown.querySelectorAll('*')]) {
+      if (!session.map.has(el) && el.localName !== 'br') el.replaceWith(...el.childNodes);
+    }
+  }
+
+  function verify(session, text, expected) {
+    const { srcDoc, srcEl, ordinal } = session;
+    const doc = parse(text, true);
+    if (!doc) throw new EditError('הטקסט החדש שבר את מבנה הפרק');
+    const all = [...doc.querySelectorAll('*')];
+    const el = all[ordinal];
+    if (!el || el.localName !== srcEl.localName) throw new EditError('הבדיקה נכשלה: הפסקה זזה ממקומה');
+    if (withoutScripts(el).textContent !== expected) throw new EditError('הבדיקה נכשלה: הטקסט שנשמר אינו הטקסט שנכתב');
+    // everything outside the paragraph: the same elements and the same text
+    const outside = (d, k) => {
+      const root = d.documentElement.cloneNode(true);
+      const target = [root, ...root.querySelectorAll('*')][k];
+      target.replaceChildren();
+      return { count: root.querySelectorAll('*').length, text: root.textContent };
+    };
+    const a = outside(srcDoc, ordinal);
+    const b = outside(doc, ordinal);
+    if (a.count !== b.count || a.text !== b.text) throw new EditError('הבדיקה נכשלה: השינוי נגע גם מחוץ לפסקה');
+  }
+
+  return { BLOCKS, paragraphOf, prepare, commit, settle, scanTags, elementRange, EditError };
+})();

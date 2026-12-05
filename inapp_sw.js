@@ -1,0 +1,45 @@
+const VERSION = "0212ac88d90a50ee";
+const FILES = ["book.js", "bookcard.js", "claude_translate.js", "coverart.js", "edit.js", "icons/icon-192.png", "icons/icon-512.png", "icons/icon-maskable-512.png", "icons/icon.svg", "inapp.css", "inapp.js", "index.html", "library.js", "look.js", "manifest.webmanifest", "metadata.js", "pages.js", "reader.js", "summaries.js", "sync.js", "vendor/assistant.pack.js", "vendor/foliate.js"];
+
+// The service worker of the reader on a phone or a tablet (inapp.js), on its site.
+//
+// build_mobile.py puts two constants before this file: VERSION, a hash of every file of the site, and FILES,
+// their paths from the site's folder. The worker keeps a copy of all of them and answers the page from it,
+// so the app opens and works without the network. A new build is a new VERSION, so a new worker: the
+// browser checks the worker's file when the app opens, installs the new one, which keeps the new files and
+// drops the old copy - and the app shows them from its next start.
+/* global VERSION, FILES */
+'use strict';
+
+const PREFIX = 'epub-viewer-mobile-';
+const CACHE = PREFIX + VERSION;
+const BASE = new URL('./', self.location.href);   // the site's folder (a project's site is under a path)
+
+self.addEventListener('install', (event) => {
+  event.waitUntil((async () => {
+    const cache = await caches.open(CACHE);
+    await cache.addAll(FILES.map((path) => new Request(new URL(path, BASE), { cache: 'no-store' })));
+    await self.skipWaiting();
+  })());
+});
+
+self.addEventListener('activate', (event) => {
+  event.waitUntil((async () => {
+    for (const key of await caches.keys()) {
+      if (key.startsWith(PREFIX) && key !== CACHE) await caches.delete(key);
+    }
+    await self.clients.claim();
+  })());
+});
+
+self.addEventListener('fetch', (event) => {
+  const request = event.request;
+  const url = new URL(request.url);
+  if (request.method !== 'GET' || url.origin !== BASE.origin || !url.pathname.startsWith(BASE.pathname)) return;
+  // The page under any address of its own (?recent=, ?library=) is the one page; a file, by its path alone.
+  const page = request.mode === 'navigate' || url.pathname === BASE.pathname;
+  const key = page ? new URL('index.html', BASE).href : url.origin + url.pathname;
+  event.respondWith(caches.open(CACHE)
+    .then((cache) => cache.match(key))
+    .then((kept) => kept || fetch(request)));
+});
