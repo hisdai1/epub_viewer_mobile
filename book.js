@@ -28,11 +28,12 @@ window.epvBook = (() => {
     // A file of the book, read from the file as it was when opened. Changed on the disk since (built again, or
     // its pages edited in another tab), the browser no longer lets it be read - every part not read yet would
     // be missing (pages of pictures coming blank): the reader is told (source.onChanged), and opens it again.
+    // (Safari, of a book kept on the phone and written since: NotFoundError - the file it was is gone.)
     const read = (name, writer) => {
       const entry = zip.map.get(name);
       if (!entry) return null;
       return entry.getData(writer).catch((e) => {
-        if (e?.name === 'NotReadableError') source.onChanged?.(e);
+        if (e?.name === 'NotReadableError' || e?.name === 'NotFoundError') source.onChanged?.(e);
         throw e;
       });
     };
