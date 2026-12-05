@@ -62,22 +62,37 @@ html.inapp body.has-book .nav { display: none; }
   html.inapp #btnFile::before { content: "⋯"; font-size: 24px; line-height: 1; color: var(--text-muted); }
   html.inapp #btnLook .look-dot { width: 18px; height: 18px; }
 
-  /* the library: its name with the reader's buttons, and under them the search and how the books are shown */
-  html.inapp body.on-shelf .toolbar { column-gap: 2px; row-gap: 8px; }
+  /* the library, as Readest's: one row over the books - the search (the count of the books in its words), how
+     they are shown, and the reader's buttons (inapp.js: shelfRow). Its name only inside a group, where it says
+     where; covers or rows, in the view's menu. */
+  html.inapp body.on-shelf .toolbar { column-gap: 2px; }
   html.inapp body.on-shelf :is(.bar-end, #shelfTools) { display: contents; }
-  html.inapp body.on-shelf .bar-start { order: 1; flex: 1 1 0; min-width: 0; }
+  html.inapp body.on-shelf .bar-start { order: 1; flex: 0 1 auto; min-width: 0; max-width: 45%; }
+  html.inapp body.on-shelf #shelfHead:not(:has(#shelfCrumbs > *)) { display: none; }
   html.inapp #shelfFolder:disabled { max-width: none; }
-  html.inapp #shelfCount { font-size: 13px; color: var(--text-muted); }
-  html.inapp body.on-shelf #inappAdd { order: 2; color: var(--primary-strong); }
-  html.inapp body.on-shelf #btnFile { order: 3; }
-  html.inapp body.on-shelf #btnLook { order: 4; }
-  html.inapp body.on-shelf .toolbar::after { content: ""; order: 5; flex-basis: 100%; height: 0; }
-  html.inapp body.on-shelf #shelfTools .shelf-search { order: 6; flex: 1 1 0; min-width: 0; }
-  html.inapp body.on-shelf #shelfModes { order: 7; }
-  html.inapp body.on-shelf #shelfViewBtn { order: 8; padding-inline: 8px; }
-  html.inapp body.on-shelf #shelfViewBtn > span, html.inapp #shelfSizeRow, html.inapp #shelfModes [data-value="table"] { display: none; }
+  html.inapp #shelfCount { display: none; }
+  html.inapp body.on-shelf #shelfTools .shelf-search { order: 2; flex: 1 1 0; min-width: 0; }
+  html.inapp body.on-shelf #shelfViewBtn { order: 3; width: 38px; height: 38px; padding: 0; justify-content: center; }
+  html.inapp body.on-shelf #inappAdd { order: 4; color: var(--primary-strong); }
+  html.inapp body.on-shelf #btnFile { order: 5; }
+  html.inapp body.on-shelf #btnLook { order: 6; }
+  html.inapp body.on-shelf #shelfViewBtn > :not(.inapp-sort), html.inapp #shelfSizeRow, html.inapp #shelfModes [data-value="table"] { display: none; }
   html.inapp body.on-shelf .inapp-sort { display: block; }
   html.inapp .shelf-search input { font-size: 16px; }   /* smaller, and Safari zooms into the page on typing */
+  html.inapp .inapp-modes { padding: 2px 10px 8px; }
+
+  /* three covers to a row: the size chosen (or pinched) at most a third of it - and under each, its name only,
+     and how far in it is read or that it was (not "חדש" on every one, nor the author its cover shows). The
+     card: a long press, "פרטי הספר". */
+  html.inapp .shelf.grid {
+    padding: 12px 12px 40px;
+    grid-template-columns: repeat(auto-fill, minmax(min(var(--tile, 140px), calc((100% - 24px) / 3)), 1fr));
+    gap: 18px 12px;
+  }
+  html.inapp .shelf.grid > .shelf-book { contain-intrinsic-size: auto 210px; }
+  html.inapp .shelf.grid .shelf-title { margin-top: 6px; font-size: 12px; }
+  html.inapp .shelf.grid :is(.shelf-author, .shelf-lib, .shelf-info) { display: none; }
+  html.inapp .shelf.grid .shelf-meta:has(> .shelf-badge.unread) { display: none; }
 
   /* a book: its name, and the buttons it needs */
   html.inapp body.has-book .toolbar { gap: 2px; }

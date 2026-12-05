@@ -808,7 +808,9 @@ window.epvLibrary = (() => {
     $('shelfListLook').hidden = p.view !== 'list';
     $('shelfFitLook').hidden = p.view === 'table';
     if (sizeNow === null) $('shelfSize').value = String(p.size);
-    fill($('shelfUnder'), [['full', 'שם, מחבר ומצב הקריאה'], ['names', 'שם ומחבר'], ['none', 'רק הכריכה']], p.under, 'under');
+    // on a phone the author is not under the cover - its cover shows it (inapp.css)
+    fill($('shelfUnder'), window.epvInApp ? [['full', 'שם ומצב הקריאה'], ['names', 'שם'], ['none', 'רק הכריכה']]
+      : [['full', 'שם, מחבר ומצב הקריאה'], ['names', 'שם ומחבר'], ['none', 'רק הכריכה']], p.under, 'under');
     fill($('shelfDensity'), [['roomy', 'מרווחת'], ['compact', 'צפופה']], p.density, 'density');
     fill($('shelfFit'), [['crop', 'גובה אחיד'], ['whole', 'כריכה שלמה']], p.fit, 'fit');
     // in "כל הספרים", the groups by folder start with the libraries

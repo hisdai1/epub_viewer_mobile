@@ -570,6 +570,75 @@ window.epvInApp = (() => {
     $('shelfViewBtn').insertAdjacentHTML('afterbegin', '<svg class="ico inapp-sort" viewBox="0 0 24 24"><path d="M4 7h10M4 12h7M4 17h4M17 5v14M14 16l3 3 3-3"/></svg>');
   }
 
+  // The library in one row over the books, as Readest's: the search, the view, and the reader's buttons
+  // (inapp.css). Covers or rows go into the view's menu, and the count of the books into the search's words -
+  // the library's name and count, over it, are gone: on the device there is one library.
+  function shelfRow() {
+    const modes = $('shelfModes');
+    $('shelfViewMenu').prepend(el('div', { className: 'inapp-modes' }, el('div', { className: 'menu-label', textContent: 'תצוגה' }), modes));
+    const count = $('shelfCount');
+    const search = $('shelfSearch');
+    const say = () => {
+      const n = count.textContent.trim();
+      const words = n ? 'חיפוש ב' + (/^\d/.test(n) ? '־' : '') + n : '';
+      if (words && search.placeholder !== words) {
+        search.placeholder = words;
+        search.setAttribute('aria-label', words);
+      }
+    };
+    new MutationObserver(say).observe(count, { childList: true, characterData: true, subtree: true });
+    new MutationObserver(say).observe(search, { attributes: true, attributeFilter: ['placeholder'] });
+    say();
+  }
+
+  // A colour as the page's style gives it - the palette's oklch(), or rgb() - as #rrggbb, for theme-color.
+  // (By the numbers, not through a canvas: in a private tab Safari adds noise to what a canvas gives back.)
+  function plainColour(css) {
+    let m = /^oklch\(\s*([\d.]+)(%?)\s+([\d.]+)\s+([\d.]+)/.exec(css);
+    let rgb;
+    if (m) {
+      const L = Number(m[1]) / (m[2] ? 100 : 1);
+      const C = Number(m[3]);
+      const h = (Number(m[4]) * Math.PI) / 180;
+      const a = C * Math.cos(h);
+      const b = C * Math.sin(h);
+      const l = (L + 0.3963377774 * a + 0.2158037573 * b) ** 3;
+      const k = (L - 0.1055613458 * a - 0.0638541728 * b) ** 3;
+      const s = (L - 0.0894841775 * a - 1.291485548 * b) ** 3;
+      rgb = [4.0767416621 * l - 3.3077115913 * k + 0.2309699292 * s,
+        -1.2684380046 * l + 2.6097574011 * k - 0.3413193965 * s,
+        -0.0041960863 * l - 0.7034186147 * k + 1.707614701 * s]
+        .map((x) => Math.min(1, Math.max(0, x)))
+        .map((x) => Math.round(255 * (x <= 0.0031308 ? 12.92 * x : 1.055 * x ** (1 / 2.4) - 0.055)));
+    } else if ((m = /^rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)/.exec(css))) {
+      rgb = [m[1], m[2], m[3]].map((v) => Math.round(Number(v)));
+    } else return null;
+    return '#' + rgb.map((v) => v.toString(16).padStart(2, '0')).join('');
+  }
+
+  // The bar of the clock and the battery in the colour of what is under it - the toolbar, which is the book's
+  // page with a book open (index.html: body.has-book) - not a band of its own. (theme-color: the two in the
+  // page's head are for its first moment, by the system's light or dark.)
+  function statusBar() {
+    const bar = document.querySelector('.toolbar');
+    for (const m of document.querySelectorAll('meta[name="theme-color"]')) m.remove();
+    const meta = el('meta', { name: 'theme-color' });
+    document.head.append(meta);
+    let asked = 0;
+    const paint = () => {
+      asked = 0;
+      const hex = plainColour(getComputedStyle(bar).backgroundColor);
+      if (hex && meta.content !== hex) meta.content = hex;
+    };
+    const ask = () => { if (!asked) asked = requestAnimationFrame(paint); };
+    // a book opened or closed, the palette, light or dark (look.js: the root's attributes and #paletteCss)
+    new MutationObserver(ask).observe(document.documentElement, { attributes: true });
+    new MutationObserver(ask).observe(document.body, { attributes: true, attributeFilter: ['class'] });
+    new MutationObserver(ask).observe(document.head, { childList: true, characterData: true, subtree: true });
+    matchMedia('(prefers-color-scheme: dark)').addEventListener('change', ask);
+    paint();
+  }
+
   // The screen of a book, for a finger: pages or scrolling is chosen in "מראה" (the toolbar has no room for
   // it), and the book's name opens its details. (The bars show when a book opens and go with the first page
   // turned; a tap in the middle of the page brings them back - reader.js, inapp.css.)
@@ -587,6 +656,8 @@ window.epvInApp = (() => {
     api = reader;
     document.body.append(input);
     words();
+    shelfRow();
+    statusBar();
     bookScreen();
     welcome();
     installNote();
