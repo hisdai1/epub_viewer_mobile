@@ -1047,7 +1047,18 @@ window.epvLibrary = (() => {
   function newLib(dir) {
     return { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), name: dir.name, root: dir, added: Date.now() };
   }
-  // A folder chosen as a library - or, if it is one already or inside one, that library. Its id, or null.
+  // Whether a folder holds a book, anywhere under it: the walk stops at the first.
+  async function hasBook(dir) {
+    for await (const [name, child] of dir.entries()) {
+      if (name.startsWith('.')) continue;
+      if (/\.epub$/i.test(name)) return true;
+      if (child.kind === 'directory' && (await hasBook(child))) return true;
+    }
+    return false;
+  }
+  // A folder chosen as a library - or, if it is one already or inside one, that library: its id, or null. A
+  // folder of folders of books (two or more of them with books) asks which of them are to be libraries, or
+  // all of it one library (chooseIn): then what addMany returns.
   async function add() {
     let dir;
     try {
@@ -1063,6 +1074,14 @@ window.epvLibrary = (() => {
       if (!(await sameEntry(owner.root, dir))) api.toast('„' + dir.name + '” כבר בתוך הספרייה „' + owner.name + '”');
       return owner.id;
     }
+    let subs = 0;
+    try {
+      for await (const [name, child] of dir.entries()) {
+        if (child.kind !== 'directory' || name.startsWith('.') || /\.epub$/i.test(name)) continue;
+        if ((await hasBook(child)) && ++subs > 1) break;
+      }
+    } catch (e) { /* read as one library, as before */ }
+    if (subs > 1) return chooseIn(dir);
     const lib = newLib(dir);
     libs.push(lib);
     await api.idbPut('libraries', libs);
@@ -1096,16 +1115,10 @@ window.epvLibrary = (() => {
   }
 
   // Libraries from the folders in one folder: it is listed, and its folders that hold books are offered, each
-  // with how many - those that are a library already, or inside one, are shown as such. Chosen and added,
-  // they are read in the background. What addMany returns; null when nothing was added.
-  async function pickMany() {
-    let dir;
-    try {
-      dir = await api.pick('showDirectoryPicker', { id: 'epv-library', mode: 'readwrite' });
-    } catch (e) {
-      if (e.name !== 'AbortError') api.toast(api.reason(e), 'error');
-      return null;
-    }
+  // with how many - those that are a library already, or inside one, are shown as such - or the whole folder,
+  // one library. Chosen and added, they are read in the background. What addMany returns; null when nothing
+  // was added.
+  async function chooseIn(dir) {
     const dlg = $('libPick');
     const rows = $('libPickList');
     const note = $('libPickNote');
@@ -1116,6 +1129,7 @@ window.epvLibrary = (() => {
     go.disabled = true;
     go.textContent = 'הוסף';
     $('libPickWhole').hidden = true;
+    $('libPickWhole').textContent = 'הוסף את כל „' + dir.name + '” כספרייה אחת';
     dlg.returnValue = '';
     dlg.showModal();
     const closed = new Promise((resolve) => dlg.addEventListener('close', resolve, { once: true }));
@@ -1156,11 +1170,11 @@ window.epvLibrary = (() => {
     rows.onchange = update;
     update();
     if (!go.disabled) go.focus();   // Enter adds them
+    $('libPickWhole').hidden = !found.length;
     if (!subs.length) {
       note.textContent = 'אין בתיקייה הזו תיקיות שיש בהן ספרים' + (found.length ? '; אפשר להוסיף אותה כספרייה אחת.' : '.');
-      $('libPickWhole').hidden = !found.length;
     } else {
-      note.textContent = loose ? (loose === 1 ? 'ספר אחד יושב' : loose + ' ספרים יושבים') + ' ישירות ב„' + dir.name + '” — הם לא ייכנסו לאף אחת מהספריות.' : '';
+      note.textContent = loose ? (loose === 1 ? 'ספר אחד יושב' : loose + ' ספרים יושבים') + ' ישירות ב„' + dir.name + '” — הם לא ייכנסו לאף אחת מהספריות שמסמנים כאן.' : '';
     }
     await closed;
     if (dlg.returnValue === 'whole') return addMany([dir]);
@@ -2365,7 +2379,7 @@ window.epvLibrary = (() => {
         if (await lostOf(current, true)) { showLost(current); askLost(current); return; }
         await api.sync.pull(current).catch(() => {});
         const n = await scan();
-        api.toast(n ? 'נקראו ' + n + ' ספרים חדשים או שהשתנו' : 'הספרייה מעודכנת');
+        api.toast(!n ? 'הספרייה מעודכנת' : n === 1 ? 'נקרא ספר אחד חדש או שהשתנה' : 'נקראו ' + n + ' ספרים חדשים או שהשתנו');
       }
     });
     // a mark set, or a book read, in another tab
@@ -2373,7 +2387,7 @@ window.epvLibrary = (() => {
     addEventListener('focus', () => render());
   }
 
-  return { ALL, init, list, count, add, addMany, pickMany, pickClick, tiles, showAllow, showAll, enter, remove, show, hide, scan, readMeta, writeMeta, writeCover,
+  return { ALL, init, list, count, add, addMany, pickClick, gone, tiles, showAllow, showAll, enter, remove, show, hide, scan, readMeta, writeMeta, writeCover,
     idOf, cacheOf, checkShared, sharedReady: () => sharedQueue,
     back, forward, up, upName, canBack, canForward, placeName, markBook, navReady, get books() { return books; }, get current() { return current; }, get allShown() { return !$('allLibs').hidden; } };
 })();

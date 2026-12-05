@@ -2223,6 +2223,24 @@
       $('questionsTitle').textContent = 'שאלות מפרוייקט התרגום-לוח הבקרה';
       return;
     }
+    // renamed or moved on the disk: Chrome finds the folder kept no more (library.js: gone) - said, and connected again
+    if (await epvLibrary.gone(root)) {
+      $('questionsTitle').textContent = 'התיקייה של פרוייקט התרגום-לוח הבקרה לא נמצאה';
+      const say = document.createElement('p');
+      say.className = 'q-lost';
+      say.textContent = 'אולי השם שלה שונה, או שהיא הועברה. חבר אותה במקום שבו היא עכשיו, כדי לראות את השאלות שלו ולשמור בו את התיקונים בספרים שלו.';
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'btn';
+      b.textContent = 'חבר שוב את פרוייקט התרגום-לוח הבקרה…';
+      b.addEventListener('click', async () => {
+        if (!(await pickCt())) return;
+        toast('פרוייקט התרגום-לוח הבקרה מחובר שוב');
+        renderQuestions();
+      });
+      list.replaceChildren(say, b);
+      return;
+    }
     let qs = [];
     try { qs = await epvCT.questions(root); } catch (e) { /* the folder moved */ }
     $('questions').hidden = !qs.length;
@@ -4057,6 +4075,8 @@
       state.ct.slug = await epvCT.findSlug(state.ct.root, state.book?.metadata?.identifier);
     } catch (e) {
       state.ct.slug = null;
+      // the folder itself renamed or moved on the disk: to be connected again where it is now
+      if (await epvLibrary.gone(state.ct.root)) state.ct.lost = true;
     }
     state.ct.checked = true;
   }
@@ -4066,8 +4086,12 @@
     note.hidden = !state.generated;
     note.classList.toggle('ok', !!state.ct.slug || (!!state.ct.root && !state.ct.checked));
     button.hidden = true;
+    button.textContent = state.ct.lost ? 'חבר שוב את פרוייקט התרגום-לוח הבקרה' : 'חבר את פרוייקט התרגום-לוח הבקרה';
     if (!state.generated) return;
-    if (state.ct.slug) {
+    if (state.ct.lost) {
+      note.textContent = 'התיקייה של פרוייקט התרגום-לוח הבקרה לא נמצאה — אולי השם שלה שונה, או שהיא הועברה. חבר אותה שוב, אחרת בנייה חדשה של הספר תמחק את התיקונים.';
+      button.hidden = false;
+    } else if (state.ct.slug) {
       note.textContent = 'התיקונים יישמרו גם ברשימת התיקונים של פרוייקט התרגום-לוח הבקרה (' + state.ct.slug + '), כדי שבנייה חדשה של הספר תשמור עליהם.';
     } else if (state.ct.root && state.ct.checked) {
       note.textContent = 'הספר נבנה בפרוייקט התרגום-לוח הבקרה, אבל בתיקייה שחוברה אין ספר עם המזהה שלו: בנייה חדשה שלו תמחק את התיקונים.';
@@ -4093,21 +4117,28 @@
     return state.ct.slug ? { root, slug: state.ct.slug } : null;
   }
   $('ctConnect').addEventListener('mousedown', (e) => e.preventDefault());   // the paragraph keeps the focus
-  $('ctConnect').addEventListener('click', async () => {
+  // claude_translate's folder, chosen and kept - when it is that folder. The folder, or null.
+  async function pickCt() {
     let dir;
     try {
       dir = await pick('showDirectoryPicker', { id: 'epv-ct', mode: 'readwrite' });
     } catch (e) {
       if (e.name !== 'AbortError') toast(reason(e), 'error');
-      state.editing?.active?.para.focus();
-      return;
+      return null;
     }
     if (!(await epvCT.isRoot(dir))) {
       toast('זו לא התיקייה של פרוייקט התרגום-לוח הבקרה: אין בה CLAUDE.md ותיקיית code', 'error');
+      return null;
+    }
+    await idbPut('ctRoot', dir);
+    return dir;
+  }
+  $('ctConnect').addEventListener('click', async () => {
+    const dir = await pickCt();
+    if (!dir) {
       state.editing?.active?.para.focus();
       return;
     }
-    await idbPut('ctRoot', dir);
     state.ct = { root: dir, slug: null, checked: false };
     await ctFindSlug();
     renderCtNote();
@@ -4586,10 +4617,12 @@
   async function addLibrary() {
     $('fileMenu').hidePopover?.();
     if (busy()) return;
-    const id = await epvLibrary.add();
-    if (!id) return;
+    const r = await epvLibrary.add();
+    if (!r) return;
+    // a folder of folders of books: those chosen - one alone is shown, as a library added by itself
+    if (typeof r === 'object') { await librariesAdded(r, true); return; }
     await renderLibs();
-    await libraryAdded(id);
+    await libraryAdded(r);
   }
   // A library just added is shown in this tab, in place of what it shows: a new tab is for opening a file,
   // not for adding to the libraries. A book open here stays: a word says where the library is.
@@ -4604,12 +4637,6 @@
   }
   $('menuLibraryPick').addEventListener('click', addLibrary);
   $('emptyLibAdd').addEventListener('click', addLibrary);
-  // several at once: the folders of one folder, chosen
-  $('menuLibraryMany').addEventListener('click', async () => {
-    $('fileMenu').hidePopover?.();
-    const r = await epvLibrary.pickMany();
-    if (r) await librariesAdded(r, false);
-  });
   // Libraries added several at a time: their squares on the start screen, and a word on what was added and
   // what was not. One folder dropped alone, on the start screen, opens as the button would open it.
   async function librariesAdded({ added, skipped }, single) {
