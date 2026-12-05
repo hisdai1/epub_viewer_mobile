@@ -4525,7 +4525,7 @@
   }
   $('libsList').addEventListener('click', (e) => {
     const b = e.target.closest('.lib-tile');
-    if (b) openLibrary(b.dataset.id);
+    if (b && !epvLibrary.pickClick(e, b)) openLibrary(b.dataset.id);
   });
   // libraries read in the background: their squares fill as they are read (one drawing at a time)
   let libsDrawing = null;

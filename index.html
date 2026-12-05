@@ -568,9 +568,10 @@ body.fixed-book #lookPanel .text-only, body:not(.fixed-book) #lookPanel .fixed-o
 .lib-name { margin: 0 2px; font-weight: 600; color: var(--heading); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .lib-meta { margin: 0 2px; color: var(--text-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
 /* the folders of one folder, to add as libraries */
-#libPick { width: min(520px, 94vw); max-height: 84vh; padding: 22px 24px 18px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface); color: var(--text); box-shadow: var(--shadow); overflow: auto; }
-#libPick::backdrop { background: oklch(.2 .02 var(--h) / .45); }
-#libPick h2 { margin: 0 0 4px; font-size: 19px; color: var(--heading); unicode-bidi: plaintext; }
+#libPick, #lostDialog { width: min(520px, 94vw); max-height: 84vh; padding: 22px 24px 18px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface); color: var(--text); box-shadow: var(--shadow); overflow: auto; }
+:is(#libPick, #lostDialog)::backdrop { background: oklch(.2 .02 var(--h) / .45); }
+:is(#libPick, #lostDialog) h2 { margin: 0 0 4px; font-size: 19px; color: var(--heading); unicode-bidi: plaintext; }
+#lostText { margin: 8px 0 0; line-height: 1.55; }
 .pick-list { display: flex; flex-direction: column; max-height: 46vh; overflow: auto; border: 1px solid var(--border); border-radius: 10px; }
 .pick-list:empty { display: none; }
 .pick-row { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-bottom: 1px solid var(--border); cursor: pointer; }
@@ -631,6 +632,18 @@ body:is(.on-shelf, .on-all) .bar-end { flex: 0 1 auto; flex-wrap: wrap; row-gap:
 .lib-add .lib-collage { display: grid; place-items: center; grid-template: none; border-style: dashed; background: none; color: var(--text-muted); }
 .lib-add .lib-collage .ico { width: 34px; height: 34px; }
 .lib-add:hover .lib-collage { color: var(--primary); }
+/* a library whose folder is gone (renamed or moved on the disk): said under its square (library.js: gone) */
+.lib-tile.lost .lib-collage { opacity: .55; }
+.lib-tile.lost .lib-meta { color: var(--danger); }
+/* libraries marked, to take off the list together (library.js: pickClick): a ring and a check on each, and a bar */
+.lib-tile .lib-collage { position: relative; }
+.lib-tile.picked .lib-collage { border-color: var(--primary); box-shadow: 0 0 0 3px var(--primary); }
+.lib-tile.picked .lib-collage::after { content: "✓"; position: absolute; inset-block-start: 6px; inset-inline-start: 6px; display: grid; place-items: center;
+  width: 22px; height: 22px; border-radius: 50%; background: var(--primary); color: #fff; font-size: 13px; font-weight: 700; }
+.picked-bar { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text); }
+.picked-bar[hidden] { display: none; }
+.picked-bar .btn { font-size: 12.5px; }
+#allLibsPicked { margin: 14px 22px 0; }
 #allLibsStatus { margin: 14px 22px 0; color: var(--text-muted); font-size: 13px; }
 .all-hits { --tile: 130px; }
 #allLibsSearch { width: 260px; }
@@ -1444,6 +1457,7 @@ body:not(.has-book) #btnSide, body:not(.has-book) #btnBookmark, body:not(.has-bo
         </section>
         <section id="libs" hidden>
           <div class="view-label libs-label">ספריות <button class="link-btn" id="libsAll" type="button" title="כל הספרים מכל הספריות, כספרייה אחת">הצג הכול</button>
+            <span class="picked-bar" id="libsPicked" hidden></span>
             <button class="btn primary allow-btn" id="libsAllow" type="button" hidden></button>
             <span class="size-row sq-size"><svg class="ico small" viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="1.5"/></svg><input type="range" id="libsSize" min="0" max="4" step="1" aria-label="גודל ריבועי הספריות"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="17" height="17" rx="2.2"/><path d="M12 3.5v17M3.5 12h17"/></svg></span></div>
           <div class="libs" id="libsList"></div>
@@ -1464,6 +1478,7 @@ body:not(.has-book) #btnSide, body:not(.has-book) #btnBookmark, body:not(.has-bo
         </section>
         <section id="allLibs" hidden aria-labelledby="allLibsTitle">
           <p id="allLibsStatus" role="status" hidden></p>
+          <div class="picked-bar" id="allLibsPicked" hidden></div>
           <div class="all-libs" id="allLibsGrid"></div>
           <div class="shelf grid all-hits" id="allLibsHits" hidden></div>
         </section>
@@ -1741,6 +1756,18 @@ body:not(.has-book) #btnSide, body:not(.has-book) #btnBookmark, body:not(.has-bo
 </dialog>
 
 <!-- the pages of a book of fixed pages: taken out, put in another order (pages.js) -->
+<!-- a library whose folder is gone from where it was: found again where it is now (library.js: askLost) -->
+<dialog id="lostDialog" aria-labelledby="lostTitle">
+  <form method="dialog">
+    <h2 id="lostTitle"></h2>
+    <p id="lostText"></p>
+    <div class="pick-actions">
+      <button class="btn primary" id="lostFind" type="button">מצא את התיקייה…</button>
+      <button class="btn ghost" value="">ביטול</button>
+    </div>
+  </form>
+</dialog>
+
 <dialog id="pagesDialog" aria-labelledby="pagesTitle">
   <div class="pages-head">
     <h2 id="pagesTitle">עריכת עמודים</h2>
