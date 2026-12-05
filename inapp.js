@@ -480,7 +480,7 @@ window.epvInApp = (() => {
   // How to add the page to the home screen, in this browser: books added in a tab of the browser are not
   // there in the app on the home screen (each keeps its own storage), and the browser may clear a tab's.
   function howToInstall() {
-    if (IOS && /CriOS/.test(ua)) return 'בכרום: כפתור השיתוף שמימין לשורת הכתובת, ואז „הוספה למסך הבית” (Add to Home Screen).';
+    if (IOS && /CriOS/.test(ua)) return 'בכרום: כפתור השיתוף שמימין לשורת הכתובת, גוללים את החלון למטה, ואז „הוספה למסך הבית” (Add to Home Screen).';
     if (IOS && /FxiOS|EdgiOS/.test(ua)) return 'בתפריט של הדפדפן: „שיתוף”, ואז „הוספה למסך הבית” (Add to Home Screen).';
     if (IOS) return 'בספארי: כפתור השיתוף (ריבוע עם חץ למעלה), ואז „הוספה למסך הבית” (Add to Home Screen).';
     if (ANDROID) return 'בכרום: התפריט ⋮, ואז „התקנת האפליקציה” או „הוספה למסך הבית”.';

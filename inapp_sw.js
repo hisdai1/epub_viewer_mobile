@@ -1,4 +1,4 @@
-const VERSION = "b9048b6bde211522";
+const VERSION = "cbe985e1b6f6bf93";
 const FILES = ["book.js", "bookcard.js", "claude_translate.js", "coverart.js", "edit.js", "icons/icon-192.png", "icons/icon-512.png", "icons/icon-maskable-512.png", "icons/icon.svg", "inapp.css", "inapp.js", "index.html", "library.js", "look.js", "manifest.webmanifest", "metadata.js", "pages.js", "reader.js", "summaries.js", "sync.js", "vendor/assistant.pack.js", "vendor/foliate.js"];
 
 // The service worker of the reader on a phone or a tablet (inapp.js), on its site.
