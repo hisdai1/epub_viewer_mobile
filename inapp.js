@@ -124,7 +124,10 @@ window.epvInApp = (() => {
           open = false;
           const before = await get(path);
           if (before?.kind !== 'file') throw notFound('הקובץ');
-          const blob = new Blob(parts, { type: blobOf(before).type || (/\.epub$/i.test(path) ? EPUB : '') });
+          // Its bytes, read now: a book written anew is made of pieces of the file it replaces, and Safari keeps
+          // such a file as those pieces - which are gone once it is replaced (the book kept, and empty).
+          const bytes = await new Blob(parts).arrayBuffer();
+          const blob = new Blob([bytes], { type: blobOf(before).type || (/\.epub$/i.test(path) ? EPUB : '') });
           await keepFile(path, blob, Math.max(Date.now(), (before.modified || 0) + 1));
         },
         async abort() { open = false; parts.length = 0; },
