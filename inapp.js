@@ -229,6 +229,19 @@ window.epvInApp = (() => {
   // identifier is that book again - kept in place of the copy here when it changed (a new cover, its summary
   // put in: `updated`), so the place in it and its marks stay (they go by identifier and name); else it is
   // there already (`same`). Another book of a name already here is kept under the name with a number.
+  // The book here and the one given, byte for byte. Not by the time of change: the one a phone's file window
+  // gives may be the time it was chosen - an unchanged book would be kept again, "updated".
+  async function sameBytes(a, b) {
+    if (a.size !== b.size) return false;
+    const STEP = 8 * 1024 * 1024;
+    for (let at = 0; at < a.size; at += STEP) {
+      const [x, y] = await Promise.all([a.slice(at, at + STEP).arrayBuffer(), b.slice(at, at + STEP).arrayBuffer()]);
+      const u = new Uint8Array(x);
+      const v = new Uint8Array(y);
+      for (let i = 0; i < u.length; i++) if (u[i] !== v[i]) return false;
+    }
+    return true;
+  }
   async function add(files) {
     const out = { added: [], updated: [], same: [], failed: [] };
     const taken = new Map((await under('')).filter(([p]) => !p.includes('/')).map(([p, rec]) => [p.toLowerCase(), { path: p, rec }]));
@@ -248,7 +261,7 @@ window.epvInApp = (() => {
           path = name.replace(/(\.epub)$/i, ' (' + n + ')$1');
         }
         const modified = file.lastModified || Date.now();
-        if (have && blobOf(have.rec).size === file.size && (!identifier || have.rec.modified === modified)) { out.same.push(path); continue; }
+        if (have && await sameBytes(blobOf(have.rec), file)) { out.same.push(path); continue; }
         await keepFile(path, file.type ? file : new Blob([file], { type: EPUB }), modified);
         await keepSummary(path, summary);
         taken.set(path.toLowerCase(), { path, rec: { kind: 'file', blob: file, modified } });
