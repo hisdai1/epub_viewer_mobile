@@ -231,7 +231,9 @@
     renderLook();
   });
 
-  // Popovers open under the button that opened them, on its end side.
+  // Popovers open under the button that opened them, on its end side - and inside the window: a button in
+  // the middle of a phone's toolbar would have its menu cut by the screen's edge. (Not open yet, the popover
+  // has no box: its width is the one its style gives.)
   for (const [btn, pop] of [['btnFile', 'fileMenu'], ['btnLook', 'lookPanel']]) {
     $(pop).addEventListener('beforetoggle', (e) => {
       const open = e.newState === 'open';
@@ -239,8 +241,9 @@
       if (!open) return;
       if (pop === 'lookPanel') renderLook();
       const r = $(btn).getBoundingClientRect();
+      const w = Math.min(parseFloat(getComputedStyle($(pop)).width) || 0, innerWidth - 16);
       $(pop).style.top = r.bottom + 6 + 'px';
-      $(pop).style.left = Math.max(8, r.left) + 'px';
+      $(pop).style.left = Math.max(8, Math.min(r.left, innerWidth - w - 8)) + 'px';
     });
   }
 

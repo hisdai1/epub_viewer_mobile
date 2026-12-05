@@ -62,6 +62,11 @@ html.inapp body.has-book .nav { display: none; }
   html.inapp #btnFile::before { content: "⋯"; font-size: 24px; line-height: 1; color: var(--text-muted); }
   html.inapp #btnLook .look-dot { width: 18px; height: 18px; }
 
+  /* the bar under the book: "how long is left" on a line of its own, under the place and the pin - in one
+     line it pushed them out of the screen, and the page grew wider than it (the ⋯ menu was cut) */
+  html.inapp #foot { flex-wrap: wrap; row-gap: 2px; }
+  html.inapp #timeLeft { order: 5; flex: 1 1 100%; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+
   /* the library, as Readest's: one row over the books - the search (the count of the books in its words), how
      they are shown, and the reader's buttons (inapp.js: shelfRow). Its name only inside a group, where it says
      where; covers or rows, in the view's menu. */
