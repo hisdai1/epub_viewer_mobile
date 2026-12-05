@@ -225,20 +225,34 @@ window.epvInApp = (() => {
   // Books chosen in the system's window, kept on the shelf. A book that is there already - the same name and
   // the same size - is not kept twice; another book of the same name gets a number. Returns
   // { added: [paths], same: [paths], failed: [{ name, error }] }.
+  // Books added. A book is known by its name and its identifier: one of a name already here and of the same
+  // identifier is that book again - kept in place of the copy here when it changed (a new cover, its summary
+  // put in: `updated`), so the place in it and its marks stay (they go by identifier and name); else it is
+  // there already (`same`). Another book of a name already here is kept under the name with a number.
   async function add(files) {
-    const out = { added: [], same: [], failed: [] };
-    const taken = new Map((await under('')).filter(([p]) => !p.includes('/')).map(([p, rec]) => [p.toLowerCase(), rec]));
+    const out = { added: [], updated: [], same: [], failed: [] };
+    const taken = new Map((await under('')).filter(([p]) => !p.includes('/')).map(([p, rec]) => [p.toLowerCase(), { path: p, rec }]));
     for (const file of files) {
       const name = (file.name || 'ספר.epub').replace(/[/\\]/g, '_');
       try {
         if (!/\.epub$/i.test(name)) throw new Error('זה לא ספר EPUB');
-        const have = taken.get(name.toLowerCase());
-        if (have?.kind === 'file' && blobOf(have).size === file.size) { out.same.push(name); continue; }
+        const { identifier, summary } = await readBook(file, name);
         let path = name;
-        for (let n = 2; taken.has(path.toLowerCase()); n++) path = name.replace(/(\.epub)$/i, ' (' + n + ')$1');
-        await keepFile(path, file.type ? file : new Blob([file], { type: EPUB }), file.lastModified || Date.now());
-        taken.set(path.toLowerCase(), { kind: 'file', blob: file });
-        out.added.push(path);
+        let have = null;
+        for (let n = 2; taken.has(path.toLowerCase()); n++) {
+          const t = taken.get(path.toLowerCase());
+          // a book whose identifier cannot be read: the same one, by its name and size
+          const same = identifier ? t.rec.kind === 'file' && (await readBook(blobOf(t.rec), t.path)).identifier === identifier
+            : t.rec.kind === 'file' && blobOf(t.rec).size === file.size;
+          if (same) { have = t; path = t.path; break; }
+          path = name.replace(/(\.epub)$/i, ' (' + n + ')$1');
+        }
+        const modified = file.lastModified || Date.now();
+        if (have && blobOf(have.rec).size === file.size && (!identifier || have.rec.modified === modified)) { out.same.push(path); continue; }
+        await keepFile(path, file.type ? file : new Blob([file], { type: EPUB }), modified);
+        await keepSummary(path, summary);
+        taken.set(path.toLowerCase(), { path, rec: { kind: 'file', blob: file, modified } });
+        (have ? out.updated : out.added).push(path);
       } catch (e) {
         out.failed.push({ name, error: e });
       }
@@ -250,26 +264,16 @@ window.epvInApp = (() => {
     let dir = root;
     for (const part of parts.slice(0, -1)) dir = await dir.getDirectoryHandle(part);
     await dir.removeEntry(parts.at(-1), { recursive: true });
+    await keepSummary(path, null);
   }
 
-  // How much the device lets the page keep, and asking that it be kept (a page added to the home screen is
-  // granted that; in a tab of Safari what is not visited for a while may be cleared).
-  async function persist() {
-    try { return (await navigator.storage?.persist?.()) || false; } catch (e) { return false; }
-  }
-  async function room() {
-    try {
-      const e = await navigator.storage?.estimate?.();
-      return e ? { used: e.usage || 0, quota: e.quota || 0 } : null;
-    } catch (e) { return null; }
-  }
-
-  // ---------- the summaries: a file of the user's own, kept on the device only ----------
-  // The site is public, so the personal summaries are not in it (build_mobile.py): they come as one file in
-  // the user's iCloud Drive (summaries.py phone), chosen as a book is, and kept in a database of their own.
-  // One file for every book: a book taken off the device leaves it as it is (its summary is there again if
-  // the book comes back), and a new file takes the place of the one before. The book card reads them as on
-  // the computer (window.epvSummaries, window.epvContents).
+  // ---------- the summaries: inside the books ----------
+  // The site is public, so the personal summaries are not in it (build_mobile.py). They come inside the books
+  // themselves: the copies claude_translate puts in iCloud Drive carry each book's summary (summaries.py
+  // embed: IN_BOOK). Taken from a book when it is added, kept beside it in a database of their own (by its
+  // path), and gone with it; the book card reads them as on the computer (window.epvSummaries,
+  // window.epvContents). Only a summary of the book's own identifier is taken.
+  const IN_BOOK = 'META-INF/epub-viewer-summary.json';
   const SUMS = 'epub_viewer_summaries';
   let sumsOpen = null;
   function sums(mode, fn) {
@@ -282,50 +286,64 @@ window.epvInApp = (() => {
     return sumsOpen.then((d) => new Promise((resolve, reject) => {
       const t = d.transaction('kv', mode);
       const req = fn(t.objectStore('kv'));
-      t.oncomplete = () => resolve(req.result);
-      t.onabort = () => reject(t.error || req.error || new DOMException('השמירה במכשיר נכשלה', 'AbortError'));
+      t.oncomplete = () => resolve(req?.result);
+      t.onabort = () => reject(t.error || req?.error || new DOMException('השמירה במכשיר נכשלה', 'AbortError'));
     }));
   }
-  function showSummaries(kept) {
-    window.epvSummaries = kept?.summaries || {};
-    window.epvContents = { ...(kept?.contents || {}) };
-  }
-  const haveSummaries = () => Object.keys(window.epvSummaries || {}).length > 0;
-  // read at once: the summaries.js of the site (empty) gives way to them, whichever comes first
-  sums('readonly', (os) => os.get('summaries')).then((kept) => { if (kept) showSummaries(kept); }).catch(() => {});
-  const isSummaries = (file) => /\.json$/i.test(file.name || '') || file.type === 'application/json';
-  // The file chosen, kept: what it holds is what summaries.py writes - else it is refused, and what was kept
-  // stays. Its number of books.
-  async function takeSummaries(file) {
-    let d = null;
-    try { d = JSON.parse(await file.text()); } catch (e) { /* not JSON */ }
-    const fit = d?.epvSummaries === 1 && d.summaries && typeof d.summaries === 'object' && d.contents && typeof d.contents === 'object'
-      && Object.values(d.summaries).every((list) => Array.isArray(list) && list.every((e) => typeof e?.title === 'string' && typeof e.summary === 'string'))
-      && Object.values(d.contents).every((c) => Array.isArray(c?.chapters));
-    if (!fit) throw new Error('זה לא קובץ התקצירים של הקורא');
-    const kept = { summaries: d.summaries, contents: d.contents, added: Date.now() };
-    await sums('readwrite', (os) => os.put(kept, 'summaries'));
-    showSummaries(kept);
-    return Object.keys(d.summaries).length;
-  }
-  // "מחק את התקצירים מהמכשיר…" in the file menu - there only while there are summaries on the device
-  function summariesItem() {
-    const del = el('button', { type: 'button', className: 'menu-item danger', id: 'inappSumsDel', hidden: true },
-      el('span', { textContent: 'מחק את התקצירים מהמכשיר…' }));
-    $('menuOpen').after(del);
-    $('fileMenu').addEventListener('beforetoggle', (e) => { if (e.newState === 'open') del.hidden = !haveSummaries(); });
-    del.addEventListener('click', async () => {
-      $('fileMenu').hidePopover();
-      if (!confirm('למחוק את התקצירים מהמכשיר?\nאפשר להוסיף אותם שוב מהקובץ שב־iCloud Drive.')) return;
+  // A book's identifier (as library.js reads it) and the summary inside it - or '' and null
+  async function readBook(blob, name) {
+    try {
+      const source = await epvBook.fromZip(blob instanceof File ? blob : new File([blob], name));
+      const { identifier } = await epvLibrary.readMeta(source);
+      let summary = null;
       try {
-        await sums('readwrite', (os) => os.delete('summaries'));
-      } catch (e) {
-        api.toast('לא ניתן למחוק את התקצירים: ' + api.reason(e), 'error');
-        return;
+        const s = JSON.parse((await source.loadText(IN_BOOK)) || 'null');
+        if (s?.epvSummary === 1 && identifier && s.identifier === identifier && typeof s.title === 'string'
+          && typeof s.summary === 'string' && typeof s.checked === 'string' && /^[0-9a-f]{16}$/.test(s.contents || '')
+          && Array.isArray(s.chapters?.chapters)) {
+          summary = { identifier, title: s.title, summary: s.summary, contents: s.contents, checked: s.checked, chapters: s.chapters };
+        }
+      } catch (e) { /* none, or not one */ }
+      return { identifier: identifier || '', summary };
+    } catch (e) {
+      return { identifier: '', summary: null };
+    }
+  }
+  // the summary of the book at `path` kept (or, null, taken off), and the card's summaries again
+  async function keepSummary(path, summary) {
+    try {
+      await sums('readwrite', (os) => (summary ? os.put(summary, 'book:' + path) : os.delete('book:' + path)));
+    } catch (e) { /* the book is kept all the same */ }
+    await showSummaries();
+  }
+  async function showSummaries() {
+    try {
+      const all = await sums('readonly', (os) => os.getAll());
+      const summaries = {};
+      const contents = {};
+      for (const s of all || []) {
+        if (!s?.identifier) continue;
+        (summaries[s.identifier] ||= []).push({ title: s.title, summary: s.summary, contents: s.contents, checked: s.checked });
+        contents[s.contents] = s.chapters;
       }
-      showSummaries(null);
-      api.toast('התקצירים נמחקו מהמכשיר');
-    });
+      window.epvSummaries = summaries;
+      window.epvContents = contents;
+    } catch (e) { /* none */ }
+  }
+  // at once: the summaries.js of the site (empty) gives way to them, whichever comes first. (A file of all
+  // the summaries, as an earlier version of the phone's reader kept, is not kept any more.)
+  sums('readwrite', (os) => os.delete('summaries')).catch(() => {}).finally(showSummaries);
+
+  // How much the device lets the page keep, and asking that it be kept (a page added to the home screen is
+  // granted that; in a tab of Safari what is not visited for a while may be cleared).
+  async function persist() {
+    try { return (await navigator.storage?.persist?.()) || false; } catch (e) { return false; }
+  }
+  async function room() {
+    try {
+      const e = await navigator.storage?.estimate?.();
+      return e ? { used: e.usage || 0, quota: e.quota || 0 } : null;
+    } catch (e) { return null; }
   }
 
   // ---------- the page on the site: kept for use without the network ----------
@@ -356,8 +374,7 @@ window.epvInApp = (() => {
 
   // The system's window for files: books chosen there come onto the shelf. Opened inside the click itself
   // (Safari opens it only then).
-  // (and the summaries' file: summaries.py phone)
-  const input = el('input', { type: 'file', multiple: true, accept: '.epub,application/epub+zip,.json,application/json', hidden: true });
+  const input = el('input', { type: 'file', multiple: true, accept: '.epub,application/epub+zip', hidden: true });
   input.addEventListener('change', () => {
     const files = [...input.files];
     input.value = '';
@@ -371,40 +388,28 @@ window.epvInApp = (() => {
 
   // Books given to the reader - chosen in the system's window, or handed by the system to the installed app
   // (files or handles): kept on the shelf. One book is opened, as it was chosen to be read; several are shown
-  // on the shelf. The summaries' file, chosen with them or alone, is kept as the summaries.
+  // on the shelf.
   async function receive(items) {
-    const all = [];
+    const files = [];
     for (const x of items) {
-      try { all.push(x instanceof Blob ? x : await x.getFile()); } catch (e) { /* gone meanwhile */ }
+      try { files.push(x instanceof Blob ? x : await x.getFile()); } catch (e) { /* gone meanwhile */ }
     }
-    if (!all.length) return;
-    const files = all.filter((f) => !isSummaries(f));
-    const said = [];
-    const failed = [];
-    for (const f of all.filter(isSummaries)) {
-      api.toast('מוסיף את התקצירים…');
-      const before = haveSummaries();
-      try {
-        const n = await takeSummaries(f);
-        said.push((before ? 'התקצירים עודכנו' : 'התקצירים נוספו') + ': ' + (n === 1 ? 'ספר אחד' : n + ' ספרים'));
-      } catch (e) {
-        failed.push({ name: f.name, error: e });
-      }
-    }
-    const r = files.length ? (api.toast(files.length === 1 ? 'מוסיף את הספר…' : 'מוסיף ' + files.length + ' ספרים…'), await add(files))
-      : { added: [], same: [], failed: [] };
+    if (!files.length) return;
+    api.toast(files.length === 1 ? 'מוסיף את הספר…' : 'מוסיף ' + files.length + ' ספרים…');
+    const r = await add(files);
     persist();
-    r.failed.push(...failed);
+    const said = [];
     if (r.added.length) said.push(r.added.length === 1 ? 'הספר נוסף' : 'נוספו ' + r.added.length + ' ספרים');
+    if (r.updated.length) said.push(r.updated.length === 1 ? 'הספר עודכן' : 'עודכנו ' + r.updated.length + ' ספרים');
     if (r.same.length) said.push(r.same.length === 1 ? (files.length === 1 ? 'הספר כבר כאן' : 'ספר אחד כבר היה כאן') : r.same.length + ' ספרים כבר היו כאן');
     if (r.failed.length) said.push('לא נוסף: ' + r.failed.map((f) => '„' + f.name + '” (' + api.reason(f.error) + ')').join(', '));
     api.toast(said.join(' · '), r.failed.length && said.length === 1 ? 'error' : undefined);
-    const one = files.length === 1 ? (r.added[0] || r.same[0]) : null;
+    const one = files.length === 1 ? (r.added[0] || r.updated[0] || r.same[0]) : null;
     if (one) {
       if (!api.busy()) await api.openHandle(new FileHandle(one));
       return;
     }
-    if (!r.added.length || api.hasBook()) return;
+    if ((!r.added.length && !r.updated.length) || api.hasBook()) return;
     if (epvLibrary.current?.id === LIB_ID) await epvLibrary.scan();
     else await api.showShelf();
   }
@@ -573,7 +578,6 @@ window.epvInApp = (() => {
     welcome();
     installNote();
     deleteItem();
-    summariesItem();
     longPress($('shelfItems'), '.shelf-book');
   }
 

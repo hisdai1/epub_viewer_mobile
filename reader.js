@@ -539,13 +539,26 @@
   const sourceOf = async (handle) => (handle.kind === 'directory'
     ? epvBook.fromFolder(handle) : epvBook.fromZip(await handle.getFile(), handle));
 
+  // Leaving the page - on the phone the shelf is a page of its own, and back from a book loads it. Safari stops
+  // every read still on its way as soon as the page starts to go (NotReadableError): not a changed file to
+  // open again, and not an error to show. The page is leaving from the moment it is asked to go and nothing
+  // holds it (no edit unsaved); one that stays after all - a link that only downloads - is not, a moment later.
+  let leaving = false;
+  addEventListener('beforeunload', () => {
+    if (editDirty()) return;
+    leaving = true;
+    setTimeout(() => { leaving = false; }, 3000);
+  });
+  addEventListener('pagehide', () => { leaving = true; });
+  addEventListener('pageshow', () => { leaving = false; });
+
   // The book's file changed on the disk while it is open (book.js: onChanged) - built again, or its pages
   // edited in another tab: what is not read yet cannot be read from it any more, and the pages to come would
   // be blank. It opens again from the file, at the same place - without the permission to read it now, at the
   // next click on the page.
   let reopening = false;
   async function fileChanged(source) {
-    if (reopening || state.source !== source || !source.handle || state.editing) return;
+    if (leaving || reopening || state.source !== source || !source.handle || state.editing) return;
     reopening = true;
     try {
       if (await granted(source.handle)) {
@@ -742,6 +755,7 @@
     try {
       await open(await makeSource());
     } catch (e) {
+      if (leaving) return;
       console.error(e);
       toast('לא ניתן לפתוח את הספר: ' + reason(e), 'error');
     } finally {
