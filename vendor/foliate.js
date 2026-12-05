@@ -4268,7 +4268,7 @@ body:not(.notesBodyType) > .title, body:not(.notesBodyType) > .epigraph {
   });
 
   // foliate-js/frame.js
-  var BLANK, XHTML, frameSandbox, parse2, disarm, sheetsReady, fillFrame;
+  var BLANK, XHTML, frameSandbox, parse2, runsCode, ADDRESS, disarm, sheetsReady, fillFrame;
   var init_frame = __esm({
     "foliate-js/frame.js"() {
       BLANK = "<!doctype html><html><head></head><body></body></html>";
@@ -4287,14 +4287,14 @@ body:not(.notesBodyType) > .title, body:not(.notesBodyType) > .epigraph {
         }
         return new DOMParser().parseFromString(text, "text/html");
       };
+      runsCode = (value) => /^javascript:/i.test(value.replace(/[\t\n\r]/g, "").replace(/^[\0- ]+/, ""));
+      ADDRESS = /* @__PURE__ */ new Set(["href", "src", "action", "formaction", "data", "poster", "background"]);
       disarm = (doc) => {
         for (const el of doc.querySelectorAll("script")) el.remove();
         for (const el of doc.querySelectorAll("*"))
-          for (const { name } of [...el.attributes])
-            if (/^on/i.test(name)) el.removeAttribute(name);
-        for (const el of doc.querySelectorAll("[href], [src], [action], [formaction]"))
-          for (const name of ["href", "src", "action", "formaction", "xlink:href"])
-            if (/^\s*javascript:/i.test(el.getAttribute(name) ?? "")) el.removeAttribute(name);
+          for (const attr of [...el.attributes])
+            if (/^on/i.test(attr.name) || ADDRESS.has(attr.localName) && runsCode(attr.value))
+              el.removeAttributeNode(attr);
       };
       sheetsReady = (doc) => Promise.race([
         Promise.all([...doc.querySelectorAll('link[rel~="stylesheet" i][href]')].map((link) => link.sheet ? null : new Promise((resolve) => {
