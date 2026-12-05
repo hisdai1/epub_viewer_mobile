@@ -822,6 +822,7 @@
     // its identifier, else its file's name - and both, when its identifier is one several books share
     await epvLibrary.sharedReady();
     state.bookId = epvLibrary.idOf(book.metadata?.identifier, source.name);
+    const lastRead = Number(store.get('epv.read:' + state.bookId)) || 0;   // anywhere: the library takes it from the others
     store.set('epv.read:' + state.bookId, String(Date.now()));   // "תאריך קריאה" in the library
     store.set('epv.title:' + state.bookId, formatName(book.metadata?.title) || source.name);
     ctLookup().then(() => {
@@ -839,6 +840,12 @@
     view.addEventListener('link', onLink);
     watchMarks(view);
     await view.open(book);
+    // "מה היה עד כאן?" at the foot of the page: until a page is turned, or the book is moved in
+    view.renderer.addEventListener('relocate', (e) => {
+      if (!/^(page|scroll|snap|navigation)$/.test(e.detail?.reason || '')) return;
+      hideSoFarNote();
+      sofarAway = 0;
+    });
     // A book that does not say which way its pages turn (many Hebrew books do not) turns them the way its
     // language is written: in Hebrew the left arrow is the next page.
     if (!book.dir) {
@@ -945,6 +952,7 @@
     }
     renderJump();
     takeJump();
+    loadSoFar(book, lastRead ? Date.now() - lastRead : 0);
     // on a phone the bars show as a book opens, until a page is turned (inapp.css) - not the moves of its
     // first laying out
     if (ONE_WINDOW) { footKeep = Date.now() + 1500; footUp(true, true); }
@@ -1023,6 +1031,7 @@
     setSide(open);
     store.set('epv.side', open ? null : 'closed');
     if (open) markToc(state.lastToc);
+    if (open && $('side').dataset.pane === 'sofar') renderSoFar(true);
   });
 
   // ---------- searching the book ----------
@@ -1148,6 +1157,7 @@
     if (!$('progress').matches(':active')) $('progress').value = String(fraction || 0);
     state.lastToc = tocItem?.href;
     markToc(tocItem?.href);
+    if ($('side').dataset.pane === 'sofar' && !$('side').hidden) renderSoFar();
     countReading();
     clearTimeout(saveTimer);
     const id = state.bookId;
@@ -2832,8 +2842,7 @@
     if (text && text.length <= 60) {
       add('חפש בספר: „' + text + '”', () => {
         setSide(true);
-        $('side').dataset.pane = 'toc';
-        for (const x of document.querySelectorAll('.side-tabs button')) x.setAttribute('aria-pressed', String(x.dataset.pane === 'toc'));
+        setPane('toc');
         $('searchInput').value = text;
         runSearch(text);
       });
@@ -3289,13 +3298,162 @@
     state.view?.goTo(b.dataset.cfi);
     if (innerWidth <= 820) setSide(false);
   });
-  for (const b of document.querySelectorAll('.side-tabs button')) {
-    b.addEventListener('click', () => {
-      $('side').dataset.pane = b.dataset.pane;
-      for (const x of document.querySelectorAll('.side-tabs button')) x.setAttribute('aria-pressed', String(x === b));
-      if (b.dataset.pane !== 'toc') renderMarks();
-      if (b.dataset.pane === 'marks') ctRefresh().catch(() => {});
+  function setPane(pane) {
+    $('side').dataset.pane = pane;
+    for (const x of document.querySelectorAll('.side-tabs button')) x.setAttribute('aria-pressed', String(x.dataset.pane === pane));
+    if (pane === 'sofar') renderSoFar(true);
+    else if (pane !== 'toc') renderMarks();
+    if (pane === 'marks') ctRefresh().catch(() => {});
+  }
+  for (const b of document.querySelectorAll('.side-tabs button')) b.addEventListener('click', () => setPane(b.dataset.pane));
+
+  // ---------- "עד כאן": what is written in the book up to the page read ----------
+  // Of a book with a personal summary (bookcard.js: honestOf, contentsOf), its chapters read so far, each with
+  // what is written in it - up to the chapter of the page shown, which is named and not told; nothing past it.
+  // A side tab of its own, only for such a book. After two weeks and more away from the book, a line at the
+  // foot of the page offers it, until a page is turned.
+  const SOFAR_BREAK = 14 * 24 * 3600 * 1000;
+  let sofar = null;        // { book, chapters: [{ ...chapter, index, anchor }] }
+  let sofarDrawn = '';     // the chapters the pane shows, as a key: drawn again only when they change
+  const oneSpace = (s) => s.replace(/\s+/g, ' ');
+  const sofarText = new WeakMap();   // a chapter's document -> its text, spaces as one
+  // Where a chapter starts in its document, in letters of the text before it (spaces as one): its first words
+  // (a part of a long chapter), its anchor, else the document's start. Not found: never reached.
+  function startOf(doc, c) {
+    if (c.find) {
+      if (!sofarText.has(doc)) sofarText.set(doc, oneSpace(doc.body.textContent));
+      const i = sofarText.get(doc).indexOf(oneSpace(c.find).trim());
+      return i < 0 ? Infinity : i;
+    }
+    if (!c.anchor) return 0;
+    let node = null;
+    try { node = c.anchor(doc); } catch (e) { /* none */ }
+    if (node === doc.body) return 0;
+    if (!node?.nodeType || !doc.body.contains(node)) return Infinity;
+    return textBefore(doc, node, null);
+  }
+  function textBefore(doc, node, offset) {
+    const r = doc.createRange();
+    r.setStart(doc.body, 0);
+    if (offset === null) r.setEndBefore(node);
+    else r.setEnd(node, offset);
+    return oneSpace(r.toString()).length;
+  }
+  // the chapters before the page shown, and the one it is in
+  function readSoFar() {
+    const loc = state.view?.lastLocation;
+    const index = loc?.section?.current ?? state.view?.renderer?.index;
+    if (!sofar || sofar.book !== state.book || !(index >= 0)) return null;
+    const range = loc?.range;
+    const doc = range?.startContainer?.ownerDocument;
+    let here = -1;
+    sofar.chapters.forEach((c, k) => {
+      if (c.index < index) here = k;
+      else if (c.index === index) {
+        if (!doc?.body) { if (!c.find && !c.anchor) here = k; return; }   // a page of pictures: its chapter's start
+        let at = 0;
+        try { at = doc.body.contains(range.startContainer) ? textBefore(doc, range.startContainer, range.startOffset) : 0; } catch (e) { /* the page's start */ }
+        if (startOf(doc, c) <= at) here = k;
+      }
     });
+    return { before: here < 0 ? [] : sofar.chapters.slice(0, here), here: sofar.chapters[here] || null };
+  }
+  async function soFarChapters(book) {
+    let meta = {};
+    try { meta = await epvLibrary.readMeta(state.source); } catch (e) { /* the identifier foliate-js reads */ }
+    if (state.book !== book) return [];
+    const entry = epvCard.honestOf({ identifier: meta.identifier || book.metadata?.identifier, bookId: state.bookId, title: meta.title || state.title });
+    const data = entry && await epvCard.contentsOf(entry.contents);
+    const chapters = [];
+    for (const c of data?.chapters || []) {
+      let to = null;
+      try { to = c.href ? book.resolveHref(c.href) : null; } catch (e) { /* not in this book */ }
+      if (to && to.index >= 0) chapters.push({ ...c, index: to.index, anchor: !c.find && c.href.includes('#') ? to.anchor : null });
+    }
+    return chapters;
+  }
+  // `away`: how long since the book was read last, anywhere
+  let sofarAway = 0;   // of the book open, until a page is turned
+  async function loadSoFar(book, away) {
+    sofarAway = away;
+    sofar = null;
+    sofarDrawn = '';
+    $('sofar').replaceChildren();
+    hideSoFarNote();
+    const chapters = await soFarChapters(book);
+    if (state.book !== book) return;
+    $('sofarTab').hidden = !chapters.length;
+    if (!chapters.length) {
+      if ($('side').dataset.pane === 'sofar') setPane('toc');
+      return;
+    }
+    sofar = { book, chapters };
+    if ($('side').dataset.pane === 'sofar') renderSoFar(true);
+    // back after a long while, in the middle of the book: the line at the foot of the page
+    if (away > SOFAR_BREAK && readSoFar()?.before.some((c) => c.summary)) {
+      $('sofarNoteText').textContent = 'עברו ' + awayText(away) + ' מאז שקראת בספר.';
+      $('sofarNote').hidden = false;
+    }
+  }
+  function awayText(ms) {
+    const days = ms / 864e5;
+    if (days < 60) { const w = Math.floor(days / 7); return w === 2 ? 'שבועיים' : w + ' שבועות'; }
+    if (days < 365) { const m = Math.floor(days / 30.4); return m === 2 ? 'חודשיים' : m + ' חודשים'; }
+    const y = Math.floor(days / 365);
+    return y === 1 ? 'שנה' : y === 2 ? 'שנתיים' : y + ' שנים';
+  }
+  function hideSoFarNote() {
+    $('sofarNote').hidden = true;
+  }
+  // on a phone the summaries are read from the device as the app starts - after the book, at times
+  addEventListener('epv-summaries', () => {
+    if (state.book && !sofar) loadSoFar(state.book, sofarAway);
+  });
+  $('sofarNoteHide').addEventListener('click', hideSoFarNote);
+  $('sofarNoteGo').addEventListener('click', () => {
+    hideSoFarNote();
+    setSide(true);
+    setPane('sofar');
+  });
+  // The pane: each chapter read, its title (a click opens it) and what is written in it; then the chapter of
+  // the page, named. Drawn again when the page moves to another chapter; at its latest chapter.
+  function renderSoFar(force) {
+    const box = $('sofar');
+    const at = readSoFar();
+    if (!at) { box.replaceChildren(); sofarDrawn = ''; return; }
+    const key = at.before.length + ':' + (at.here?.title || '');
+    if (!force && key === sofarDrawn) return;
+    sofarDrawn = key;
+    const told = at.before.filter((c) => c.summary).length;
+    const head = Object.assign(document.createElement('h3'), { className: 'sofar-head', textContent: 'מה היה עד כאן' });
+    const sub = Object.assign(document.createElement('p'), { className: 'sofar-sub' });
+    sub.textContent = 'מהתקציר האישי של הספר' + (told ? ' · ' + (told === 1 ? 'פרק אחד' : told + ' פרקים') : '');
+    const list = document.createElement('ol');
+    list.className = 'sofar-list';
+    for (const c of at.before) {
+      const li = document.createElement('li');
+      li.style.setProperty('--depth', String(Math.min(c.depth || 0, 3)));
+      const t = Object.assign(document.createElement('button'), { type: 'button', className: 'sofar-title', textContent: c.title, dir: 'auto' });
+      t.title = 'פתח את הספר בתחילת הפרק';
+      t.addEventListener('click', () => goSoFar(c));
+      li.append(t);
+      if (c.summary) li.append(Object.assign(document.createElement('p'), { className: 'sofar-text', textContent: c.summary, dir: 'auto' }));
+      list.append(li);
+    }
+    const end = Object.assign(document.createElement('p'), { className: 'sofar-here' });
+    if (at.here) {
+      end.append(Object.assign(document.createElement('span'), { textContent: at.here.title, dir: 'auto' }), ' · אתה כאן. מה שאחרי לא מוצג.');
+    } else end.textContent = 'עוד לא הגעת לפרק הראשון שבתקציר.';
+    if (!at.before.length && at.here) end.append(' זה הפרק הראשון: מה שכתוב בו יופיע כאן כשתעבור לפרק הבא.');
+    box.replaceChildren(head, sub, list, end);
+    // at the last chapter read: what was just before is what is wanted after a break
+    const last = list.lastElementChild;
+    box.scrollTop = last ? last.offsetTop - 8 : 0;
+  }
+  async function goSoFar(c) {
+    if (editPause()) return;
+    await state.view?.goTo((c.find && await firstHit(c.find)) || c.href);
+    if (innerWidth <= 820) setSide(false);
   }
   function watchMarks(view) {
     // the marks of a chapter, drawn when it comes into view; their colour; a click on one opens it

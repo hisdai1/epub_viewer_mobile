@@ -874,8 +874,8 @@ body.has-book:not(.foot-pinned) #foot {
 }
 body.has-book:not(.foot-pinned) #foot.up { opacity: 1; pointer-events: auto; }
 /* what floats at the bottom of the page (back after a jump, read aloud) rises over the bar while it is up */
-body.has-book:not(.foot-pinned) #stage:has(#foot.up) :is(#jumpBar, #ttsBar) { bottom: 52px; }
-#jumpBar, #ttsBar { transition: bottom .18s; }
+body.has-book:not(.foot-pinned) #stage:has(#foot.up) :is(#jumpBar, #ttsBar, #sofarNote) { bottom: 52px; }
+#jumpBar, #ttsBar, #sofarNote { transition: bottom .18s; }
 #chapter { flex: 0 1 auto; max-width: 34%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; unicode-bidi: isolate; }
 #progress { flex: 1; accent-color: var(--primary); }
 #timeLeft { flex: none; white-space: nowrap; }
@@ -1163,8 +1163,25 @@ details[open] > .card-ch-head::before { transform: translateY(-1px) rotate(-90de
 .side-tabs button { flex: 1; padding: 4px 6px; border: 0; border-radius: 6px; background: none; color: var(--text-muted); font-size: 12.5px; cursor: pointer; }
 .side-tabs button[aria-pressed="true"] { background: var(--surface); color: var(--text); font-weight: 600; box-shadow: 0 1px 2px oklch(.2 .02 var(--h) / .16); }
 /* three panes, as Readest's: the contents (and the search in the book), the notes and marks, the bookmarks */
-#side:is([data-pane="marks"], [data-pane="bookmarks"]) :is(.side-search, #searchStatus, #searchResults, #toc) { display: none !important; }
+#side:is([data-pane="marks"], [data-pane="bookmarks"], [data-pane="sofar"]) :is(.side-search, #searchStatus, #searchResults, #toc) { display: none !important; }
 #side:not([data-pane="marks"]):not([data-pane="bookmarks"]) :is(#marksList, #marksTools) { display: none; }
+#side:not([data-pane="sofar"]) #sofar { display: none; }
+/* "עד כאן": the chapters read, each with what is written in it (reader.js: renderSoFar) */
+#sofar { position: relative; flex: 1; overflow: auto; padding: 4px 14px 24px; }
+.sofar-head { margin: 8px 0 2px; font-size: 15px; color: var(--heading); }
+.sofar-sub { margin: 0 0 12px; color: var(--text-muted); font-size: 12.5px; }
+.sofar-list { list-style: none; margin: 0; padding: 0; }
+.sofar-list li { margin: 0 0 12px; padding-inline-start: calc(var(--depth, 0) * 10px); }
+.sofar-title { display: block; padding: 0; border: 0; background: none; color: var(--heading); font: inherit; font-size: 13px; font-weight: 600; text-align: start; cursor: pointer; }
+.sofar-title:hover { color: var(--primary-strong); text-decoration: underline; }
+.sofar-text { margin: 2px 0 0; font-size: 13.5px; line-height: 1.55; color: var(--text); }
+.sofar-here { margin: 4px 0 0; padding-top: 8px; border-top: 1px solid var(--border); color: var(--primary-strong); font-size: 13px; font-weight: 600; }
+/* back after a long while: "מה היה עד כאן?" at the foot of the page, until a page is turned */
+#sofarNote { position: absolute; bottom: 14px; inset-inline: 0; margin-inline: auto; width: max-content; max-width: calc(100% - 24px); z-index: 13; display: flex; align-items: center; gap: 6px; padding: 4px; padding-inline: 14px 4px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface); box-shadow: var(--shadow); font-size: 13.5px; }
+#sofarNote[hidden] { display: none; }
+#sofarNote .btn { padding: 3px 10px; font-size: 13.5px; font-weight: 600; color: var(--primary-strong); }
+#sofarNote .bar-icon { width: 24px; height: 24px; font-size: 16px; }
+body.editing #sofarNote, body.clean #sofarNote { display: none; }
 .side-tabs button { white-space: nowrap; }
 #marksTools { display: flex; justify-content: flex-end; margin: 6px 10px 0; }
 #marksTools .btn { font-size: 12px; padding: 3px 8px; }
@@ -1367,6 +1384,7 @@ body:not(.has-book) #btnSide, body:not(.has-book) #btnBookmark, body:not(.has-bo
       <button type="button" data-pane="toc" aria-pressed="true">תוכן העניינים</button>
       <button type="button" data-pane="marks" aria-pressed="false" title="הסימונים וההערות שלך בספר">הערות <span id="marksCount"></span></button>
       <button type="button" data-pane="bookmarks" aria-pressed="false" title="העמודים ששמרת בסימנייה">סימניות <span id="bookmarksCount"></span></button>
+      <button type="button" data-pane="sofar" id="sofarTab" aria-pressed="false" title="מה היה בספר עד העמוד שאתה בו, מהתקציר האישי" hidden>עד כאן</button>
     </div>
     <div class="side-search">
       <svg class="ico" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/></svg>
@@ -1377,6 +1395,7 @@ body:not(.has-book) #btnSide, body:not(.has-book) #btnBookmark, body:not(.has-bo
     <nav id="toc" aria-label="תוכן העניינים"></nav>
     <div id="marksTools"><button class="btn ghost" id="marksExport" type="button" title="שמירת הסימונים, ההערות והסימניות כקובץ Markdown">ייצוא ל־Markdown</button></div>
     <div id="marksList"></div>
+    <div id="sofar"></div>
   </aside>
   <section id="stage">
     <div id="viewHost">
@@ -1440,6 +1459,11 @@ body:not(.has-book) #btnSide, body:not(.has-book) #btnBookmark, body:not(.has-bo
         <button class="btn" id="jumpBack" type="button" title="חזרה למקום שלפני הקפיצה (⌘[)">→ חזרה</button>
         <button class="btn" id="jumpForward" type="button" title="קדימה, למקום שאליו קפצת (⌘])">קדימה ←</button>
         <button class="bar-icon" id="jumpHide" type="button" title="הסתר" aria-label="הסתר">×</button>
+      </div>
+      <div id="sofarNote" role="status" hidden>
+        <span id="sofarNoteText"></span>
+        <button class="btn ghost" id="sofarNoteGo" type="button">מה היה עד כאן?</button>
+        <button class="bar-icon" id="sofarNoteHide" type="button" title="הסתר" aria-label="הסתר">×</button>
       </div>
       <button class="bar-icon" id="cleanExit" type="button" title="יציאה מקריאה נקייה (F או Esc)" aria-label="יציאה מקריאה נקייה">
         <svg class="ico" viewBox="0 0 24 24"><path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/></svg>

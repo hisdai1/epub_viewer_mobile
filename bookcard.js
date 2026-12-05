@@ -815,5 +815,5 @@ window.epvCard = (() => {
     });
   }
 
-  return { init, open, description, tagsOf, allTags, readingTime, get isOpen() { return $('bookCard').open; } };
+  return { init, open, description, tagsOf, allTags, readingTime, honestOf, contentsOf, get isOpen() { return $('bookCard').open; } };
 })();

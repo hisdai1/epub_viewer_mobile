@@ -341,6 +341,7 @@ window.epvInApp = (() => {
       }
       window.epvSummaries = summaries;
       window.epvContents = contents;
+      dispatchEvent(new Event('epv-summaries'));   // the book open may have one now: its "עד כאן" (reader.js)
     } catch (e) { /* none */ }
   }
   // at once: the summaries.js of the site (empty) gives way to them, whichever comes first. (A file of all

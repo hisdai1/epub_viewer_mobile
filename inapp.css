@@ -8,6 +8,8 @@ html.inapp .toolbar {
   padding-inline: max(10px, env(safe-area-inset-left)) max(10px, env(safe-area-inset-right));
 }
 html.inapp #foot { padding-bottom: max(8px, env(safe-area-inset-bottom)); }
+/* "מה היה עד כאן?" (reader.js: loadSoFar): over the bar of the home gesture */
+html.inapp #sofarNote { bottom: calc(14px + env(safe-area-inset-bottom)); }
 html.inapp #shelf, html.inapp #empty { padding-bottom: env(safe-area-inset-bottom); }
 
 /* No folders of a computer, and one library: no way to the start screen or to "כל הספריות", no refreshing
@@ -66,6 +68,8 @@ html.inapp body.has-book .nav { display: none; }
      line it pushed them out of the screen, and the page grew wider than it (the ⋯ menu was cut) */
   html.inapp #foot { flex-wrap: wrap; row-gap: 2px; }
   html.inapp #timeLeft { order: 5; flex: 1 1 100%; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  /* and "מה היה עד כאן?" over that bar of two lines, while it shows */
+  html.inapp body.has-book:not(.foot-pinned) #stage:has(#foot.up) #sofarNote { bottom: calc(66px + env(safe-area-inset-bottom)); }
 
   /* the library, as Readest's: one row over the books - the search (the count of the books in its words), how
      they are shown, and the reader's buttons (inapp.js: shelfRow). Its name only inside a group, where it says
