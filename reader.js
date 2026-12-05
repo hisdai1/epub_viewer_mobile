@@ -1601,9 +1601,13 @@
   // Measured from one move in the book to the next (a page, a scroll, a jump): the time between two moves
   // counts when it is under five minutes - a longer pause is not reading. Kept by day and by book, on this
   // computer: epv.stats { days: { 'YYYY-MM-DD': { t, b: { bookId: seconds } } }, titles: { bookId: title } },
-  // and the book's whole time in epv.time:<bookId>.
+  // and the book's whole time in epv.time:<bookId>. Written also into every library's file (sync.js), at most
+  // every few minutes and when the page is left, and shown with the other computers' (epvSync.allStats).
   const PAUSE = 5 * 60 * 1000;
+  const STATS_EVERY = 3 * 60 * 1000;
   let lastMove = { at: 0, bookId: null };
+  let statsPushed = 0;      // when this computer's time last went to the files
+  let statsDirty = false;   // counted since
   const dayKey = (d) => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
   function readStats() {
     try { const s = JSON.parse(store.get('epv.stats') || 'null'); if (s?.days) return s; } catch (e) { /* none */ }
@@ -1628,14 +1632,25 @@
     for (const k of keys.slice(0, Math.max(0, keys.length - 400))) delete stats.days[k];
     store.set('epv.stats', JSON.stringify(stats));
     store.set('epv.time:' + id, String(Math.round((Number(store.get('epv.time:' + id)) || 0) + seconds)));
-    // the daily goal reached: said once a day
+    statsDirty = true;
+    if (now - statsPushed >= STATS_EVERY) pushStats();
+    // the daily goal reached - on all the computers together: said once a day
     const goal = Number(store.get('epv.goal')) || 0;
-    if (goal && d.t >= goal * 60 && store.get('epv.goalSaid') !== key) {
+    if (goal && (epvSync.allStats().days[key]?.t || 0) >= goal * 60 && store.get('epv.goalSaid') !== key) {
       store.set('epv.goalSaid', key);
       toast('הגעת ליעד היומי: ' + epvCard.readingTime(goal * 60) + ' של קריאה היום');
     }
   }
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState !== 'visible') lastMove.at = 0; });
+  function pushStats() {
+    statsPushed = Date.now();
+    statsDirty = false;
+    epvSync.pushStats();
+  }
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') return;
+    lastMove.at = 0;
+    if (statsDirty) pushStats();
+  });
 
   // The window: a row of figures (today, the last 7 and 30 days, days in a row, all), the minutes of each of
   // the last 14 days as columns - one series, so no legend; each column says its day and minutes on hover
@@ -1649,9 +1664,15 @@
     return stuck;
   }
   const statsBar = topBar($('statsDialog'), $('statsTopbar'), $('statsTitle'));
+  // All the computers' together: this one's at once, the others' as known here - then read again from the
+  // libraries' files, and shown again when they had more.
   function showStats() {
     $('fileMenu').hidePopover?.();
-    const stats = readStats();
+    renderStats();
+    epvSync.pullStats().then((changed) => { if (changed && $('statsDialog').open) renderStats(); }).catch(() => {});
+  }
+  function renderStats() {
+    const stats = epvSync.allStats();
     const today = new Date();
     const back = (n) => { const d = new Date(today); d.setDate(d.getDate() - n); return d; };
     const sum = (n) => { let t = 0; for (let i = 0; i < n; i++) t += stats.days[dayKey(back(i))]?.t || 0; return t; };
@@ -1772,7 +1793,7 @@
       li.append(name, meter, time);
       return li;
     }) : [Object.assign(document.createElement('li'), { className: 'stats-empty', textContent: 'עוד לא נמדד זמן קריאה בשבוע הזה.' })]));
-    $('statsDialog').showModal();
+    if (!$('statsDialog').open) $('statsDialog').showModal();
     statsBar();
   }
   // the minutes of a column, next to it, on hover and on keyboard focus
@@ -1793,7 +1814,7 @@
   $('menuStats').addEventListener('click', showStats);
   $('statsGoal').addEventListener('change', () => {
     store.set('epv.goal', $('statsGoal').value || null);
-    showStats();
+    renderStats();
   });
   $('statsClose').addEventListener('click', () => $('statsDialog').close());
   $('statsDialog').addEventListener('click', (e) => { if (e.target === $('statsDialog')) $('statsDialog').close(); });
@@ -1801,15 +1822,17 @@
   // ---------- "נקה היסטוריה" (the file menu) ----------
   // Two things, each with how much there is, both marked: the books read last - all off the lists, as the × on
   // each takes one: their place, status and marks stay, a book read again is back, and the other tabs and the
-  // other computer follow - and the reading time of each day and each book, on this computer. The daily goal
-  // stays (a choice, not history), and so does the pace that says how long is left.
+  // other computer follow - and the reading time of each day and each book, on every computer (through the
+  // libraries' files, sync.js). The daily goal stays (a choice, not history), and so does the pace that says
+  // how long is left.
   const storeKeys = (prefix) => { try { return Object.keys(localStorage).filter((k) => k.startsWith(prefix)); } catch (e) { return []; } };
   const onLists = async () => (window.showOpenFilePicker || STRIP_PICKS || ONE_WINDOW ? (await recentList()).filter((e) => !offContinue(e.bookId)) : []);
   async function showClear() {
     $('fileMenu').hidePopover?.();
     const books = (await onLists()).length;
-    const seconds = Object.values(readStats().days).reduce((a, d) => a + d.t, 0);
+    const seconds = Object.values(epvSync.allStats().days).reduce((a, d) => a + d.t, 0);
     const timed = seconds > 0 || storeKeys('epv.time:').some((k) => Number(store.get(k)) > 0);
+    const elsewhere = !!store.get('epv.statsOthers');
     const offer = (box, note, has, text) => {
       $(box).disabled = !has;
       $(box).checked = has;
@@ -1819,7 +1842,7 @@
       ? (books === 1 ? 'ספר אחד' : books + ' ספרים') + ', במסך הפתיחה ובתפריט "קובץ". ספר שתפתח שוב יחזור לרשימה.'
       : 'הרשימה ריקה');
     offer('clearStats', 'clearStatsNote', timed, timed
-      ? 'זמן הקריאה של כל יום ושל כל ספר' + (seconds >= 60 ? ' — ' + epvCard.readingTime(seconds) + ' בסך הכל' : '') + ', במחשב הזה'
+      ? 'זמן הקריאה של כל יום ושל כל ספר' + (seconds >= 60 ? ' — ' + epvCard.readingTime(seconds) + ' בסך הכל' : '') + (elsewhere ? ', בכל המחשבים' : ', במחשב הזה')
       : 'עוד לא נמדד זמן קריאה');
     clearChosen();
     $('clearDialog').returnValue = '';
@@ -1840,9 +1863,8 @@
     }
   }
   function clearStats() {
-    store.set('epv.stats', null);
-    store.set('epv.goalSaid', null);
-    for (const k of storeKeys('epv.time:')) store.set(k, null);
+    epvSync.clearStats();
+    statsDirty = false;
   }
   $('menuClear').addEventListener('click', showClear);
   $('clearDialog').addEventListener('close', async () => {

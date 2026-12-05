@@ -560,7 +560,7 @@ window.epvCard = (() => {
       ['הוצאה', info.publisher],
       ['שפה', language(info.language)],
       ['נוסף לספרייה', info.added ? day(info.added) : ''],
-      ['זמן קריאה בספר', readingTime(Number(s.get('epv.time:' + info.bookId)))],
+      ['זמן קריאה בספר', readingTime(api.sync?.timeOf ? api.sync.timeOf(info.bookId) : Number(s.get('epv.time:' + info.bookId)))],
       ['סוג', info.kind === 'folder' ? 'ספר ששמור כתיקייה (EPUB)' : 'קובץ EPUB'],
       ['גודל', size(info.size)],
       [info.path ? 'מיקום בספרייה' : 'קובץ', info.path || info.name],
