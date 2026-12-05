@@ -1154,6 +1154,13 @@
       if (read > 0 && read < 30000 && minutes > 0.03 && minutes < 10) {
         const sample = Math.min(20000, Math.max(300, read / minutes));
         store.set('epv.speed', String(Math.round(readingSpeed() * 0.85 + sample * 0.15)));
+        // and in words, for the statistics: the bytes read turned into words by the chapter's own measure
+        const ratio = wordsPerByte();
+        if (ratio > 0) {
+          const wpm = Math.min(1500, sample * ratio);
+          const kept = Number(store.get('epv.wpm')) || 0;
+          store.set('epv.wpm', String(Math.round(kept ? kept * 0.85 + wpm * 0.15 : wpm)));
+        }
       }
     }
     lastStep = { book: state.book, left, at: now };
@@ -1162,6 +1169,19 @@
     const book = left / speed;
     $('timeLeft').textContent = 'בפרק: ' + duration(chapter) + ' · בספר: ' + duration(book);
     $('timeLeft').title = 'הזמן שנשאר לקרוא, לפי הקצב שלך';
+  }
+  // The words of the chapter on the screen, against the bytes of its file (markup and all, as the bytes of the
+  // pace are counted): how many words a byte is, in this book. Counted once for each chapter shown.
+  const wordRatios = new WeakMap();
+  function wordsPerByte() {
+    const c = state.view?.renderer?.getContents?.()[0];
+    const size = state.view?.book?.sections?.[c?.index]?.size;
+    if (!c?.doc?.body || !(size > 0)) return 0;
+    if (!wordRatios.has(c.doc)) {
+      const words = (c.doc.body.textContent || '').split(/\s+/).filter(Boolean).length;
+      wordRatios.set(c.doc, words >= 50 ? words / size : 0);   // a page of pictures, or a title: no measure
+    }
+    return wordRatios.get(c.doc);
   }
   function duration(minutes) {
     const m = Math.round(minutes);
@@ -1796,9 +1816,79 @@
       li.append(name, meter, time);
       return li;
     }) : [Object.assign(document.createElement('li'), { className: 'stats-empty', textContent: 'עוד לא נמדד זמן קריאה בשבוע הזה.' })]));
+    renderCalendar(stats, today);
+    const wpm = Number(store.get('epv.wpm')) || 0;
+    $('statsPace').replaceChildren(Object.assign(document.createElement('b'), { textContent: 'הקצב שלך: ' }),
+      wpm ? 'כ־' + Math.round(wpm / 5) * 5 + ' מילים בדקה' : 'עוד לא נמדד');
     if (!$('statsDialog').open) $('statsDialog').showModal();
     statsBar();
   }
+  // A month of reading: a square to each day, darker as more was read - from the first minutes to an hour and
+  // more - and today framed. The month shown is this one when the window opens; the arrows go back as far as
+  // the days are kept (a year and a little), and forward to this month. Each square says its day, its minutes
+  // and its books, on hover and on keyboard focus.
+  let calMonth = null;   // the first day of the month shown
+  let calStats = null;
+  const LEVELS = [15, 30, 60];   // minutes: under each - 1, 2, 3; an hour and more - 4
+  function renderCalendar(stats, today) {
+    calStats = stats;
+    const now = today || new Date();
+    if (!calMonth || !$('statsDialog').open) calMonth = new Date(now.getFullYear(), now.getMonth(), 1);
+    const y = calMonth.getFullYear();
+    const m = calMonth.getMonth();
+    $('calTitle').textContent = calMonth.toLocaleDateString('he-IL', { month: 'long', year: 'numeric' });
+    $('calNext').disabled = y === now.getFullYear() && m === now.getMonth();
+    const oldest = Object.keys(stats.days).sort()[0];
+    $('calPrev').disabled = !oldest || oldest >= dayKey(calMonth);
+    $('statsCal').setAttribute('aria-label', 'דקות קריאה בכל יום של ' + $('calTitle').textContent);
+    const cells = [];
+    for (const w of ['א׳', 'ב׳', 'ג׳', 'ד׳', 'ה׳', 'ו׳', 'ש׳']) cells.push(Object.assign(document.createElement('div'), { className: 'cal-wd', textContent: w }));
+    for (let i = 0; i < calMonth.getDay(); i++) cells.push(document.createElement('div'));
+    const days = new Date(y, m + 1, 0).getDate();
+    for (let n = 1; n <= days; n++) {
+      const d = new Date(y, m, n);
+      const key = dayKey(d);
+      const day = stats.days[key];
+      const min = Math.round((day?.t || 0) / 60);
+      const c = document.createElement('div');
+      c.className = 'cal-day' + (key === dayKey(now) ? ' today' : '') + (d > now ? ' later' : '');
+      c.textContent = String(n);
+      c.dataset.l = !min ? '0' : String(1 + LEVELS.filter((x) => min >= x).length);
+      c.dataset.key = key;
+      if (d <= now) {
+        c.tabIndex = 0;
+        const said = d.toLocaleDateString('he-IL', { weekday: 'long', day: 'numeric', month: 'long' }) + ': '
+          + (min ? (min === 1 ? 'דקה' : min + ' דקות') : 'לא קראת');
+        c.setAttribute('aria-label', said);
+      }
+      cells.push(c);
+    }
+    $('statsCal').replaceChildren(...cells);
+  }
+  function calStep(by) {
+    calMonth = new Date(calMonth.getFullYear(), calMonth.getMonth() + by, 1);
+    renderCalendar(calStats);
+  }
+  $('calPrev').addEventListener('click', () => calStep(-1));
+  $('calNext').addEventListener('click', () => calStep(1));
+  // a day's square: its day, its minutes, and the books read in it
+  function calTip(e) {
+    const c = e.target.closest?.('.cal-day[tabindex]');
+    const tip = $('statsTip');
+    if (!c) { tip.hidden = true; return; }
+    const books = Object.entries(calStats?.days[c.dataset.key]?.b || {}).filter(([, t]) => t >= 60).sort((a, b) => b[1] - a[1])
+      .map(([id, t]) => (calStats.titles[id] || id) + ' — ' + minutesText(t));
+    tip.textContent = [c.getAttribute('aria-label'), ...books.slice(0, 4)].join(' · ');
+    tip.hidden = false;
+    const r = c.getBoundingClientRect();
+    tip.style.left = r.left + r.width / 2 + 'px';
+    tip.style.top = r.top - 6 + 'px';
+  }
+  $('statsCal').addEventListener('pointerover', calTip);
+  $('statsCal').addEventListener('focusin', calTip);
+  $('statsCal').addEventListener('pointerleave', () => { $('statsTip').hidden = true; });
+  $('statsCal').addEventListener('focusout', () => { $('statsTip').hidden = true; });
+
   // the minutes of a column, next to it, on hover and on keyboard focus
   function statsTip(e) {
     const col = e.target.closest?.('.chart-col');

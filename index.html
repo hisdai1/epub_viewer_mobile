@@ -1133,6 +1133,23 @@ details[open] > .card-ch-head::before { transform: translateY(-1px) rotate(-90de
 .stats-table summary { cursor: pointer; color: var(--primary-strong); }
 .stats-table table { margin-top: 8px; border-collapse: collapse; }
 .stats-table th, .stats-table td { padding: 3px 12px; border-bottom: 1px solid var(--border); text-align: start; font-variant-numeric: tabular-nums; }
+/* a month of reading: a square to each day, darker as more was read (reader.js: renderCalendar) */
+.cal-head { display: flex; align-items: center; justify-content: center; gap: 14px; margin-bottom: 8px; }
+.cal-head h3 { margin: 0; min-width: 9em; text-align: center; font-size: 14px; color: var(--heading); }
+.cal-head .bar-icon:disabled { visibility: hidden; }
+.cal { display: grid; grid-template-columns: repeat(7, 1fr); gap: 5px; max-width: 380px; margin: 0 auto; }
+.cal-wd { text-align: center; font-size: 11.5px; color: var(--text-muted); padding-bottom: 2px; }
+.cal-day { aspect-ratio: 1; display: grid; place-items: center; border: 1px solid var(--border); border-radius: 6px; font-size: 12px; font-variant-numeric: tabular-nums; cursor: default; }
+.cal-day:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.cal-day.today { border-color: var(--primary); border-width: 2px; font-weight: 600; }
+.cal-day.later { border-color: transparent; color: var(--text-muted); opacity: .55; }
+.cal-day[data-l="1"], .cal-legend i[data-l="1"] { background: color-mix(in oklch, var(--primary) 18%, var(--surface)); }
+.cal-day[data-l="2"], .cal-legend i[data-l="2"] { background: color-mix(in oklch, var(--primary) 40%, var(--surface)); }
+.cal-day[data-l="3"], .cal-legend i[data-l="3"] { background: color-mix(in oklch, var(--primary) 68%, var(--surface)); color: var(--on-primary); }
+.cal-day[data-l="4"], .cal-legend i[data-l="4"] { background: var(--primary-strong); color: var(--on-primary); }
+.cal-legend { display: flex; align-items: center; justify-content: center; gap: 5px; margin-top: 10px; font-size: 11.5px; color: var(--text-muted); }
+.cal-legend i { width: 13px; height: 13px; border-radius: 3px; border: 1px solid var(--border); }
+.cal-pace { margin: 12px 0 0; text-align: center; font-size: 14px; }
 .stats-books { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 8px; }
 .stats-books li { display: grid; grid-template-columns: minmax(0, 1fr) 160px auto; align-items: center; gap: 12px; font-size: 14px; }
 .stats-books .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -1735,6 +1752,18 @@ body:not(.has-book) #btnSide, body:not(.has-book) #btnBookmark, body:not(.has-bo
     <div class="chart" id="statsChart" role="img"></div>
     <div class="chart-tip" id="statsTip" hidden></div>
     <details class="stats-table"><summary>הצג כטבלה</summary><table id="statsTable"><thead><tr><th>יום</th><th>דקות קריאה</th></tr></thead><tbody></tbody></table></details>
+  </section>
+  <section class="card-sec">
+    <div class="cal-head">
+      <button class="bar-icon" id="calPrev" type="button" aria-label="החודש הקודם" title="החודש הקודם">
+        <svg class="ico" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></button>
+      <h3 id="calTitle"></h3>
+      <button class="bar-icon" id="calNext" type="button" aria-label="החודש הבא" title="החודש הבא">
+        <svg class="ico" viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg></button>
+    </div>
+    <div class="cal" id="statsCal" role="group"></div>
+    <div class="cal-legend" aria-hidden="true">פחות<i data-l="0"></i><i data-l="1"></i><i data-l="2"></i><i data-l="3"></i><i data-l="4"></i>יותר</div>
+    <p class="cal-pace" id="statsPace" title="נמדד בין דפדוף לדפדוף, במחשב הזה"></p>
   </section>
   <section class="card-sec">
     <h3>הספרים שקראת ב־7 הימים האחרונים</h3>
