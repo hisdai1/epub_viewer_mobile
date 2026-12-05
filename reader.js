@@ -21,7 +21,7 @@
   const settings = () => ({
     flow: store.get('epv.flow') === 'scrolled' ? 'scrolled' : 'paginated',
     size: Math.min(200, Math.max(70, Number(store.get('epv.size')) || 100)),
-    font: store.get('epv.font') === 'assistant' ? 'assistant' : 'book',
+    font: ['assistant', 'frank', 'david'].includes(store.get('epv.font')) ? store.get('epv.font') : 'book',
     columns: store.get('epv.columns') === '1' ? 1 : 2,
     // typography: '' is the book's own
     lineHeight: ['1.6', '1.85', '2.1'].includes(store.get('epv.lh')) ? store.get('epv.lh') : '',
@@ -56,6 +56,27 @@
     faces.id = 'fontFaces';
     faces.textContent = window.MDV_FONT_CSS;
     document.head.append(faces);
+  }
+  // The two Hebrew fonts with serifs (vendor/hebrew-serif.pack.js: EPV_SERIF_FONTS) are loaded only when one is
+  // chosen, or "מראה" opens - where their buttons are written in them. Loaded, the book's pages are styled again.
+  let serifLoading = null;
+  function loadSerifFonts() {
+    if (window.EPV_SERIF_FONTS) return Promise.resolve();
+    serifLoading ||= new Promise((resolve) => {
+      const sc = document.createElement('script');
+      sc.src = 'vendor/hebrew-serif.pack.js';
+      sc.onload = () => {
+        const faces = document.createElement('style');
+        faces.id = 'serifFaces';
+        faces.textContent = Object.values(window.EPV_SERIF_FONTS || {}).map((f) => f.css).join('\n');
+        document.head.append(faces);
+        resolve();
+        applyBookStyles();
+      };
+      sc.onerror = () => { serifLoading = null; resolve(); };
+      document.head.append(sc);
+    });
+    return serifLoading;
   }
 
   // ---------- messages ----------
@@ -116,6 +137,11 @@
       out.push(window.MDV_FONT_CSS,
         `html, body, body *:not(code):not(pre):not(pre *):not(kbd):not(samp):not(svg):not(svg *) { font-family: 'Assistant', sans-serif !important; }`);
     }
+    const serif = window.EPV_SERIF_FONTS?.[state.font];
+    if (serif) {
+      out.push(serif.css,
+        `html, body, body *:not(code):not(pre):not(pre *):not(kbd):not(samp):not(svg):not(svg *) { font-family: '${serif.family}', serif !important; }`);
+    } else if (state.font === 'frank' || state.font === 'david') loadSerifFonts();   // styled again once loaded
     // a block of code (pre): a frame of its own, the dark theme's included (this rule comes after the dark one and
     // is as specific, so it wins; a paragraph read aloud or edited still shows as one), left to right in a Hebrew
     // book, its lines and indentation as they are, a long line wrapped inside the column, the frame drawn again on
@@ -239,7 +265,7 @@
       const open = e.newState === 'open';
       $(btn).setAttribute('aria-expanded', String(open));
       if (!open) return;
-      if (pop === 'lookPanel') renderLook();
+      if (pop === 'lookPanel') { renderLook(); loadSerifFonts(); }
       const r = $(btn).getBoundingClientRect();
       const w = Math.min(parseFloat(getComputedStyle($(pop)).width) || 0, innerWidth - 16);
       $(pop).style.top = r.bottom + 6 + 'px';

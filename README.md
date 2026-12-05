@@ -22,3 +22,4 @@
 
 - [foliate-js](https://github.com/johnfactotum/foliate-js) — MIT (`vendor/foliate.LICENSE`)
 - הגופן Assistant — SIL Open Font License 1.1 (`vendor/assistant.LICENSE`)
+- הגופנים Frank Ruhl Libre ו־David Libre — SIL Open Font License 1.1 (`vendor/frankruhllibre.LICENSE`, `vendor/davidlibre.LICENSE`)
