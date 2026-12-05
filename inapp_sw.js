@@ -1,5 +1,5 @@
-const VERSION = "13ffbe1f1de1b544";
-const FILES = ["book.js", "bookcard.js", "claude_translate.js", "coverart.js", "edit.js", "icons/icon-192.png", "icons/icon-512.png", "icons/icon-maskable-512.png", "icons/icon.svg", "inapp.css", "inapp.js", "index.html", "library.js", "look.js", "manifest.webmanifest", "metadata.js", "pages.js", "reader.js", "summaries.js", "sync.js", "vendor/assistant.pack.js", "vendor/foliate.js", "vendor/hebrew-serif.pack.js"];
+const VERSION = "487d28437e383c64";
+const FILES = ["book.js", "bookcard.js", "claude_translate.js", "coverart.js", "edit.js", "handoff.js", "icons/icon-192.png", "icons/icon-512.png", "icons/icon-maskable-512.png", "icons/icon.svg", "inapp.css", "inapp.js", "index.html", "library.js", "look.js", "manifest.webmanifest", "metadata.js", "pages.js", "reader.js", "summaries.js", "sync.js", "vendor/assistant.pack.js", "vendor/foliate.js", "vendor/hebrew-serif.pack.js", "vendor/jsQR.js", "vendor/qrcode.js"];
 
 // The service worker of the reader on a phone or a tablet (inapp.js), on its site.
 //

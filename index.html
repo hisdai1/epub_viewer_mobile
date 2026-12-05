@@ -479,6 +479,26 @@ body.fixed-book #lookPanel .text-only, body:not(.fixed-book) #lookPanel .fixed-o
 #picBar .pic-step { min-width: 32px; font-size: 17px; line-height: 1; }
 #picZoom { min-width: 52px; text-align: center; font-variant-numeric: tabular-nums; color: var(--text-muted); font-size: 13px; }
 /* "נקה היסטוריה": what can be cleared, each with how much there is */
+/* the place read, to the other device: its code (handoff.js) */
+#handoffDialog, #scanDialog { width: min(400px, 94vw); padding: 22px 24px 18px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface); color: var(--text); box-shadow: var(--shadow); text-align: center; }
+:is(#handoffDialog, #scanDialog)::backdrop { background: oklch(.2 .02 var(--h) / .45); }
+:is(#handoffDialog, #scanDialog) h2 { margin: 0 0 4px; font-size: 19px; color: var(--heading); }
+#handoffWhere { margin: 0 0 14px; color: var(--text-muted); font-size: 14px; }
+#handoffCode { display: grid; place-items: center; width: 240px; height: 240px; margin: 0 auto 14px; border-radius: 8px; background: #fff; }
+#handoffCode canvas { width: 240px; height: 240px; image-rendering: pixelated; border-radius: 8px; }
+#handoffHow, #scanHow { margin: 0; font-size: 14px; line-height: 1.6; }
+.handoff-note { margin: 8px 0 0; color: var(--text-muted); font-size: 12.5px; }
+.handoff-error { margin: 0; padding: 12px; color: var(--danger); font-size: 13px; }
+:is(#handoffDialog, #scanDialog) .pick-actions { justify-content: center; }
+#scanFrame { width: min(300px, 76vw); aspect-ratio: 1; margin: 10px auto 14px; overflow: hidden; border: 3px solid var(--text); border-radius: 18px; background: #111; }
+#scanFrame[hidden] { display: none; }
+#scanVideo { width: 100%; height: 100%; object-fit: cover; }
+#scanVideo.mirror { transform: scaleX(-1); }
+#scanSay { margin: 8px 0 0; min-height: 1em; color: var(--danger); font-size: 13.5px; }
+#scanSay:empty { display: none; }
+#scanMissing { margin-top: 12px; }
+#scanMissing[hidden] { display: none; }
+#scanMissingText { margin: 0 0 12px; font-size: 15px; line-height: 1.55; }
 #clearDialog { width: min(440px, 94vw); padding: 22px 24px 18px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface); color: var(--text); box-shadow: var(--shadow); }
 #clearDialog::backdrop { background: oklch(.2 .02 var(--h) / .45); }
 #clearDialog h2 { margin: 0 0 14px; font-size: 19px; color: var(--heading); }
@@ -1514,6 +1534,10 @@ body:not(.has-book) #btnSide, body:not(.has-book) #btnBookmark, body:not(.has-bo
   <button class="menu-item" id="menuOpen" type="button">
     <svg class="ico" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
     <span>פתח ספר…</span><kbd>⌘O</kbd></button>
+  <!-- the place read on the other device: its code, read by the camera (handoff.js) -->
+  <button class="menu-item" id="menuScan" type="button">
+    <svg class="ico" viewBox="0 0 24 24"><path d="M4 8V5.5A1.5 1.5 0 0 1 5.5 4H8M16 4h2.5A1.5 1.5 0 0 1 20 5.5V8M20 16v2.5a1.5 1.5 0 0 1-1.5 1.5H16M8 20H5.5A1.5 1.5 0 0 1 4 18.5V16M4 12h16"/></svg>
+    <span id="menuScanLabel">סרוק מהטלפון</span></button>
   <hr>
   <button class="menu-item" id="menuPages" type="button" hidden title="מחיקת עמודים ושינוי הסדר שלהם, בספר בעמודים קבועים">
     <svg class="ico" viewBox="0 0 24 24"><rect x="3.5" y="4" width="7" height="9" rx="1"/><rect x="13.5" y="4" width="7" height="9" rx="1"/><path d="M5 17h14M15.5 14.5 18 17l-2.5 2.5"/></svg>
@@ -1521,6 +1545,10 @@ body:not(.has-book) #btnSide, body:not(.has-book) #btnBookmark, body:not(.has-bo
   <button class="menu-item" id="menuEditBook" type="button" hidden title="תיקון הטקסט של הספר: כמה פסקאות שרוצים, ושמירה אחת בסוף">
     <svg class="ico" viewBox="0 0 24 24"><path d="M4 5h11M4 9h11M4 13h6"/><path d="M17.5 10.5l2.5 2.5-6.5 6.5H11V17z"/></svg>
     <span id="menuEditBookLabel">עריכת ספר</span></button>
+  <button class="menu-item" id="menuHandoff" type="button" hidden>
+    <svg class="ico ico-phone" viewBox="0 0 24 24"><rect x="7" y="2.5" width="10" height="19" rx="2"/><path d="M11 18.5h2"/></svg>
+    <svg class="ico ico-computer" viewBox="0 0 24 24" style="display: none"><rect x="4" y="5" width="16" height="11" rx="1.5"/><path d="M2 19.5h20"/></svg>
+    <span id="menuHandoffLabel">המשך בטלפון…</span></button>
   <hr id="menuPagesSep" hidden>
   <!-- the libraries: a menu of their own beside this one, so that this one keeps its height however many they
        are (reader.js: showLibsMenu) - inside it, so that opening it leaves this one open -->
@@ -1740,6 +1768,27 @@ body:not(.has-book) #btnSide, body:not(.has-book) #btnBookmark, body:not(.has-bo
     <button type="button" class="btn ghost pic-step" id="picClose" title="סגור (Esc)" aria-label="סגור">×</button>
   </div>
 </dialog>
+<!-- the place read, to the other device and from it (handoff.js) -->
+<dialog id="handoffDialog" aria-labelledby="handoffTitle">
+  <h2 id="handoffTitle">המשך בטלפון</h2>
+  <p id="handoffWhere"></p>
+  <div id="handoffCode"></div>
+  <p id="handoffHow"></p>
+  <p class="handoff-note">בקוד רק המזהה של הספר והמקום בו. שום דבר לא יוצא לרשת.</p>
+  <div class="pick-actions"><button class="btn" id="handoffClose" type="button">סגור</button></div>
+</dialog>
+<dialog id="scanDialog" aria-labelledby="scanTitle">
+  <h2 id="scanTitle">סרוק מהטלפון</h2>
+  <div id="scanFrame"><video id="scanVideo" playsinline muted autoplay></video></div>
+  <p id="scanHow"></p>
+  <p id="scanSay" role="status"></p>
+  <div id="scanMissing" hidden>
+    <p id="scanMissingText"></p>
+    <button class="btn primary" id="scanAdd" type="button">הוסף ספרים</button>
+  </div>
+  <div class="pick-actions"><button class="btn" id="scanCancel" type="button">ביטול</button></div>
+</dialog>
+
 <dialog id="clearDialog" aria-labelledby="clearTitle">
   <form method="dialog">
     <h2 id="clearTitle">נקה היסטוריה</h2>
@@ -1977,6 +2026,7 @@ body:not(.has-book) #btnSide, body:not(.has-book) #btnBookmark, body:not(.has-bo
 <script src="coverart.js"></script>
 <script src="bookcard.js"></script>
 <script src="pages.js"></script>
+<script src="handoff.js"></script>
 <script src="library.js"></script>
 <script src="reader.js"></script>
 </body>

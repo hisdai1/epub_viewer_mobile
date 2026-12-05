@@ -2010,16 +2010,24 @@
   // there. The place waits in localStorage (epv.jump: { bookId, cfi, at }) for the book - in this tab, in a
   // tab of its own, or in the tab that has it open already, which hears of it by the storage event.
   // a place is a CFI, or words to find (the first place they are in the book)
-  function setJump(bookId, cfi, query) {
-    store.set('epv.jump', JSON.stringify({ bookId, cfi, query, at: Date.now() }));
+  // `wait`: how long it waits for its book (a place read from a code: until the book is added); `frac`: how far
+  // in, when the place does not fit this copy of the book
+  function setJump(bookId, cfi, query, wait, frac) {
+    store.set('epv.jump', JSON.stringify({ bookId, cfi, query, at: Date.now(), ...(wait ? { wait } : {}), ...(frac != null ? { frac } : {}) }));
   }
   async function takeJump() {
     let j = null;
     try { j = JSON.parse(store.get('epv.jump') || 'null'); } catch (e) { /* none */ }
-    if (!j || !state.book || j.bookId !== state.bookId || Date.now() - j.at > 120000) return;
+    if (!j || !state.book || j.bookId !== state.bookId || Date.now() - j.at > (Number(j.wait) || 120000)) return;
     store.set('epv.jump', null);
-    const cfi = j.cfi || (j.query ? await firstHit(j.query) : null);
+    let cfi = j.cfi || (j.query ? await firstHit(j.query) : null);
+    if (cfi && j.frac != null) {
+      let index = -1;
+      try { index = state.view.resolveNavigation(cfi)?.index ?? -1; } catch (e) { /* not a place in this copy */ }
+      if (!(index >= 0 && index < state.book.sections.length)) cfi = null;
+    }
     if (cfi) state.view.goTo(cfi);
+    else if (j.frac >= 0 && j.frac <= 1) state.view.goToFraction(j.frac);
     else if (j.query) toast('המילים לא נמצאו בספר', 'error');
   }
   async function firstHit(query) {
@@ -2034,9 +2042,9 @@
   // the start screen (no book, no library), in this very tab. The permission to read the book is asked for
   // first, while the click that asked for the book still counts: the tab that opens it then has it, and does
   // not stop at "לפתוח את „…”?" - one click, not two.
-  async function openAt(handle, info, cfi, query) {
+  async function openAt(handle, info, cfi, query, frac) {
     if (!(await allowRead(handle))) { toast('לא ניתנה הרשאה לקרוא את הספר', 'error'); return; }
-    if (cfi || query) setJump(info.bookId, cfi, query);
+    if (cfi || query || frac != null) setJump(info.bookId, cfi, query, 0, frac);
     if (state.book && (await sameEntry(handle, state.source?.handle))) { takeJump(); return; }
     if (inShell || state.book) {
       const here = !state.book && !epvLibrary.current && !epvLibrary.allShown;
@@ -4626,9 +4634,46 @@
     const pages = book && !!state.view.isFixedLayout;
     $('menuPages').hidden = !pages;
     $('menuEditBook').hidden = !book || pages;
+    $('menuHandoff').hidden = !book || !state.bookId;
     $('menuPagesSep').hidden = !book;
     // while editing, the same item ends it - as "סגור" does
     $('menuEditBookLabel').textContent = state.editing ? 'סיום עריכת הספר' : 'עריכת ספר';
+  });
+  // ---------- the place read, to the other device and from it (handoff.js) ----------
+  epvHandoff.init({
+    phone: ONE_WINDOW,
+    place: () => (state.book && state.view?.lastLocation?.cfi ? {
+      bookId: state.bookId, cfi: state.view.lastLocation.cfi, fraction: state.view.lastLocation.fraction,
+      title: state.title, chapter: $('chapter').textContent.trim(),
+    } : null),
+    // a place read from the other's code: this book's, else its book's from the recent books or a library -
+    // else (false) kept for the book a while, to open there once it is added. A book that needs a click to
+    // open - the permission to read it asked for, or a tab of its own opened - comes back as what the click does.
+    arrive: async (p) => {
+      if (state.book && p.bookId === state.bookId) {
+        setJump(p.bookId, p.cfi, null, 0, p.fraction);
+        await takeJump();
+        return true;
+      }
+      const found = await handleOf(p.bookId);
+      if (!found) { setJump(p.bookId, p.cfi, null, 15 * 60 * 1000, p.fraction); return false; }
+      if (busy()) throw new Error('קודם לסיים את מה שנעשה בספר הפתוח');
+      let granted = ONE_WINDOW;
+      try { granted = (await found.handle.queryPermission({ mode: 'read' })) === 'granted'; } catch (e) { /* as the device keeps it */ }
+      const go = () => openAt(found.handle, found.info, p.cfi, null, p.fraction);
+      if (granted && (inShell || ONE_WINDOW || !state.book)) { await go(); return true; }
+      return go;
+    },
+    pick: pickFile,
+    reason,
+  });
+  $('menuHandoff').addEventListener('click', () => {
+    $('fileMenu').hidePopover();
+    epvHandoff.show();
+  });
+  $('menuScan').addEventListener('click', () => {
+    $('fileMenu').hidePopover();
+    epvHandoff.scan();
   });
   $('menuEditBook').addEventListener('click', () => {
     $('fileMenu').hidePopover();

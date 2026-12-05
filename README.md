@@ -23,3 +23,4 @@
 - [foliate-js](https://github.com/johnfactotum/foliate-js) — MIT (`vendor/foliate.LICENSE`)
 - הגופן Assistant — SIL Open Font License 1.1 (`vendor/assistant.LICENSE`)
 - הגופנים Frank Ruhl Libre ו־David Libre — SIL Open Font License 1.1 (`vendor/frankruhllibre.LICENSE`, `vendor/davidlibre.LICENSE`)
+- [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator) — MIT (`vendor/qrcode.LICENSE`); [jsQR](https://github.com/cozmo/jsQR) — Apache 2.0 (`vendor/jsQR.LICENSE`)

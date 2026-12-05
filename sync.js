@@ -267,7 +267,8 @@ window.epvSync = (() => {
       try {
         await writeFile(lib.root, data);
       } catch (e) {
-        console.error(e);
+        // Safari stops a write still on its way when the page goes (NotReadableError): the next push carries it
+        if (e?.name !== 'NotReadableError') console.error(e);
       }
     }
   }
