@@ -10,7 +10,8 @@
 //
 // A handle kept in IndexedDB (a library's folder, a book of the recent list) comes back from it as a plain
 // copy of its fields - { kind, name, inapp: its path } - and reader.js's idbGet turns it back into a handle
-// (revive). Each record of the shelf: its path -> { kind: 'file', blob, modified } or { kind: 'directory' }.
+// (revive). Each record of the shelf: its path -> { kind: 'file', blob, modified } or { kind: 'directory' } - or,
+// where Safari will not keep a file as such (in a private tab), { kind: 'file', bytes, type, modified }.
 //
 // Also here: the page's frame on a phone - the class `inapp` on <html> (inapp.css), the books chosen in the
 // system's window ("הוסף ספרים"), a long press on a book for its menu (Safari on the iPhone has no right
@@ -44,14 +45,28 @@ window.epvInApp = (() => {
     const d = await db();
     return new Promise((resolve, reject) => {
       const t = d.transaction(STORE, mode);
-      let out;
+      let out, failed = null;
       try { out = fn(t.objectStore(STORE)); } catch (e) { t.abort(); reject(e); return; }
       t.oncomplete = () => resolve(typeof out === 'function' ? out() : out);
-      t.onerror = t.onabort = () => reject(t.error || new DOMException('השמירה במכשיר נכשלה', 'AbortError'));
+      // the error is the request's (Safari leaves the transaction's empty)
+      t.onerror = (e) => { failed ||= e.target?.error || null; };
+      t.onabort = () => reject(t.error || failed || new DOMException('השמירה במכשיר נכשלה', 'AbortError'));
     });
   }
   const get = (path) => run('readonly', (os) => { const r = os.get(path); return () => r.result; });
   const put = (path, rec) => run('readwrite', (os) => { os.put(rec, path); });
+  // A file kept: as a file - else, where Safari refuses that (a private tab), its bytes. Only a file small
+  // enough to be held in the memory at once can be kept so.
+  const BYTES_MAX = 512 * 1024 * 1024;
+  async function keepFile(path, blob, modified) {
+    try {
+      await put(path, { kind: 'file', blob, modified });
+    } catch (e) {
+      if (blob.size > BYTES_MAX) throw e;
+      await put(path, { kind: 'file', bytes: await blob.arrayBuffer(), type: blob.type, modified });
+    }
+  }
+  const blobOf = (rec) => rec.blob || new Blob([rec.bytes || new ArrayBuffer(0)], { type: rec.type || '' });
   // the records under a folder (all of them, at every depth): [[path, record]]
   const under = (path) => run('readonly', (os) => {
     const range = path ? IDBKeyRange.bound(path + '/', path + '/￿') : null;
@@ -84,14 +99,15 @@ window.epvInApp = (() => {
     async getFile() {
       const rec = await get(this.inapp);
       if (rec?.kind !== 'file') throw notFound('הקובץ „' + this.name + '”');
-      const type = rec.blob.type || (/\.epub$/i.test(this.name) ? EPUB : '');
-      return new File([rec.blob], this.name, { type, lastModified: rec.modified });
+      const blob = blobOf(rec);
+      const type = blob.type || (/\.epub$/i.test(this.name) ? EPUB : '');
+      return new File([blob], this.name, { type, lastModified: rec.modified });
     }
     // Writes the whole file at close, as the browser's own does: what is written before is not kept.
     async createWritable({ keepExistingData = false } = {}) {
       const rec = await get(this.inapp);
       if (rec?.kind !== 'file') throw notFound('הקובץ „' + this.name + '”');
-      const parts = keepExistingData ? [rec.blob] : [];
+      const parts = keepExistingData ? [blobOf(rec)] : [];
       const path = this.inapp;
       let open = true;
       return {
@@ -108,8 +124,8 @@ window.epvInApp = (() => {
           open = false;
           const before = await get(path);
           if (before?.kind !== 'file') throw notFound('הקובץ');
-          const blob = new Blob(parts, { type: before.blob.type || (/\.epub$/i.test(path) ? EPUB : '') });
-          await put(path, { kind: 'file', blob, modified: Math.max(Date.now(), (before.modified || 0) + 1) });
+          const blob = new Blob(parts, { type: blobOf(before).type || (/\.epub$/i.test(path) ? EPUB : '') });
+          await keepFile(path, blob, Math.max(Date.now(), (before.modified || 0) + 1));
         },
         async abort() { open = false; parts.length = 0; },
       };
@@ -135,7 +151,7 @@ window.epvInApp = (() => {
       if (rec?.kind === 'directory') throw new DOMException('„' + name + '” היא תיקייה', 'TypeMismatchError');
       if (!rec) {
         if (!create) throw notFound('הקובץ „' + name + '”');
-        await put(path, { kind: 'file', blob: new Blob([]), modified: Date.now() });
+        await keepFile(path, new Blob([]), Date.now());
       }
       return new FileHandle(path);
     }
@@ -214,19 +230,11 @@ window.epvInApp = (() => {
       try {
         if (!/\.epub$/i.test(name)) throw new Error('זה לא ספר EPUB');
         const have = taken.get(name.toLowerCase());
-        if (have?.kind === 'file' && have.blob?.size === file.size) { out.same.push(name); continue; }
+        if (have?.kind === 'file' && blobOf(have).size === file.size) { out.same.push(name); continue; }
         let path = name;
         for (let n = 2; taken.has(path.toLowerCase()); n++) path = name.replace(/(\.epub)$/i, ' (' + n + ')$1');
-        const rec = { kind: 'file', blob: file, modified: file.lastModified || Date.now() };
-        try {
-          await put(path, rec);
-        } catch (e) {
-          // Safari has refused to keep a file straight from the system's window: its bytes, as a new blob
-          if (file.size > 512 * 1024 * 1024) throw e;
-          rec.blob = new Blob([await file.arrayBuffer()], { type: EPUB });
-          await put(path, rec);
-        }
-        taken.set(path.toLowerCase(), rec);
+        await keepFile(path, file.type ? file : new Blob([file], { type: EPUB }), file.lastModified || Date.now());
+        taken.set(path.toLowerCase(), { kind: 'file', blob: file });
         out.added.push(path);
       } catch (e) {
         out.failed.push({ name, error: e });
