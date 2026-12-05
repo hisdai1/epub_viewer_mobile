@@ -2385,10 +2385,12 @@
   // Finder. In a book: back and forward go through its jumps; back past the first of them, and up, go to the
   // library the book is in, with the book marked there - in the tab that shows it (in the strip), else in
   // this tab when it has no book, else in a new one. ⌘[ ⌘] ⌘↑, the arrows in the toolbar, the mouse's side
-  // buttons, and two fingers across the trackpad.
+  // buttons, and two fingers across the trackpad. On the phone the arrow of a book is the way out of it, to
+  // the shelf, at the place read: back to before a jump is the bar at the bottom ("חזרה", #jumpBar).
+  const jumpsBack = () => !ONE_WINDOW && !!state.view?.history?.canGoBack;
   function navBack() {
     if (!state.book) { epvLibrary.back(); return; }
-    if (state.view?.history?.canGoBack) jump(-1);
+    if (jumpsBack()) jump(-1);
     else upFromBook();
   }
   function navForward() {
@@ -2400,7 +2402,7 @@
     else epvLibrary.up();
   }
   function upFromBook() {
-    const at = state.bookLib;
+    const at = state.bookLib || (ONE_WINDOW ? { lib: { id: epvInApp.LIB_ID } } : null);   // the phone has one shelf
     if (!at) { toast(state.syncLib === null ? 'הספר הזה לא נמצא באף ספרייה' : 'עוד לא ידוע באיזו ספרייה הספר'); return; }
     openLibrary(at.lib.id, at.path);
   }
@@ -2408,8 +2410,8 @@
     const h = state.view?.history;
     const lib = state.bookLib?.lib.name;
     if (state.book) {
-      $('navBack').disabled = !(h?.canGoBack || state.bookLib);
-      $('navBack').title = h?.canGoBack ? 'חזרה למקום שלפני הקפיצה (⌘[)' : lib ? 'לספרייה „' + lib + '” (⌘[ או ⌘↑)' : 'חזרה (⌘[)';
+      $('navBack').disabled = !(jumpsBack() || state.bookLib || ONE_WINDOW);
+      $('navBack').title = jumpsBack() ? 'חזרה למקום שלפני הקפיצה (⌘[)' : lib ? 'לספרייה „' + lib + '” (⌘[ או ⌘↑)' : 'חזרה (⌘[)';
       $('navForward').disabled = !h?.canGoForward;
       $('navForward').title = 'קדימה, למקום שאחרי הקפיצה (⌘])';
       return;

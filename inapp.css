@@ -100,7 +100,11 @@ html.inapp body.has-book .nav { display: none; }
   }
   html.inapp .shelf.grid > .shelf-book { contain-intrinsic-size: auto 210px; }
   html.inapp .shelf.grid .shelf-title { margin-top: 6px; font-size: 12px; }
-  html.inapp .shelf.grid :is(.shelf-author, .shelf-lib, .shelf-info) { display: none; }
+  html.inapp .shelf.grid :is(.shelf-author, .shelf-lib) { display: none; }
+  /* the "i" of a book (its details) always on its cover: a finger has no hover to bring it, as the mouse does;
+     the finger's reach around it is wider than it looks */
+  html.inapp .shelf.grid .shelf-info { opacity: 1; }
+  html.inapp .shelf.grid .shelf-info::after { content: ""; position: absolute; inset: -9px; }
   html.inapp .shelf.grid .shelf-meta:has(> .shelf-badge.unread) { display: none; }
 
   /* a book: its name, and the buttons it needs */
