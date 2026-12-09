@@ -131,6 +131,13 @@
     // reading in private: the headings take no room and show nothing - but they keep a box where they stand, so a
     // jump to one (the contents, a link) still finds its place, and a chapter that starts a page still does
     if (state.discreet) out.push(`html body :is(${HEADS}) { visibility: hidden !important; height: 0 !important; min-height: 0 !important; margin-block: 0 !important; padding-block: 0 !important; border-block-width: 0 !important; overflow: hidden !important; }`);
+    // and the pictures of a book of text are not there at all - no box in their place; a figure goes whole,
+    // with its caption. Hidden from the first moment, so none shows for an instant; a small sign in a line
+    // (an image smaller than 48 pixels each way, as a picture is told from a sign: picturesFromBook) comes back
+    // once it has loaded (markSigns). Not in a book of fixed pages: its pages are pictures.
+    if (state.discreet && !state.view?.isFixedLayout) {
+      out.push('html body :is(img:not([data-epv-sign]), svg, video, picture, object, embed), html body figure:has(img:not([data-epv-sign]), svg, video) { display: none !important; }');
+    }
     const text = 'p, li, blockquote, dd';
     if (state.lineHeight) out.push(`${text} { line-height: ${state.lineHeight} !important; }`);
     if (state.align) out.push(`${text} { text-align: ${state.align} !important; }`);
@@ -240,10 +247,10 @@
   typo('discreetChoice', 'discreet', (v) => { state.discreet = v === '1'; store.set('epv.discreet', v || null); discreetChanged(); });
 
   // ---------- reading in private ----------
-  // So that the people around do not see what is read: the headings of the text are hidden (bookCss), and the
-  // screen names no book - "קורא ספרים" in the bar, the window's name and the tab's, no author, no library and
-  // folders, no chapter at the foot. The contents, with the cover and the chapters' names, do not open by
-  // themselves (they open on a click, as always). Every tab of the strip follows at once (the storage event).
+  // So that the people around do not see what is read: the headings of the text and its pictures are hidden
+  // (bookCss), and the screen names no book - "קורא ספרים" in the bar, the window's name and the tab's, no
+  // author, no library and folders, no chapter at the foot, no cover beside the contents. The contents, with
+  // the chapters' names, do not open by themselves (they open on a click, as always). Every tab of the strip follows at once (the storage event).
   // The headings: h1-h6, and those a book does not mark as headings (markHeads).
   const HEADS = 'h1, h2, h3, h4, h5, h6, [role~="heading"], [role~="doc-subtitle"], [data-epv-head]';
   const NEUTRAL_TITLE = 'קורא ספרים';
@@ -291,6 +298,28 @@
       let size = sizeOf(el);
       for (const inner of el.querySelectorAll('*')) if (inner.textContent.trim() === text) size = Math.max(size, sizeOf(inner));
       if (size >= base * 1.25) el.setAttribute('data-epv-head', '');
+    }
+  }
+
+  // The small signs in a line among a chapter's images - smaller than 48 pixels each way on the page, as a
+  // picture is told from a sign (picturesFromBook) - marked (data-epv-sign, on the page shown only: an edit is
+  // saved from the source), so that reading in private keeps them. Measured as they stand on the page, also
+  // where reading in private hides them: shown for the measure and hidden again at once, never painted. An
+  // image not loaded yet is measured once it is.
+  function markSigns(doc) {
+    for (const img of doc?.body?.querySelectorAll('img') || []) {
+      const mark = () => {
+        if (!img.isConnected) return;
+        const had = img.getAttribute('style');
+        img.style.setProperty('display', 'inline', 'important');
+        img.style.setProperty('visibility', 'hidden', 'important');
+        const r = img.getBoundingClientRect();
+        if (had === null) img.removeAttribute('style');
+        else img.setAttribute('style', had);
+        if (r.width && r.height && r.width < 48 && r.height < 48) img.setAttribute('data-epv-sign', '');
+      };
+      if (img.complete) mark();
+      else img.addEventListener('load', mark, { once: true });
     }
   }
 
@@ -1628,6 +1657,7 @@
     state.docs.set(doc, index);
     noBlankStart(doc);
     if (state.discreet) markHeads(doc);
+    markSigns(doc);
     doc.addEventListener('contextmenu', onBookMenu);
     annotateParallel(doc).catch(() => {});
     // a click in the book closes the small windows over it (they close by themselves only on clicks outside

@@ -934,8 +934,8 @@ body.has-book:not(.foot-pinned) #stage:has(#foot.up) :is(#jumpBar, #ttsBar, #sof
 #jumpBar, #ttsBar, #sofarNote { transition: bottom .18s; }
 #chapter { flex: 0 1 auto; max-width: 34%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; unicode-bidi: isolate; }
 /* reading in private ("מראה" ← "קריאה פרטית"): nothing names the book - "קורא ספרים" in its place (reader.js:
-   shownTitle), and no author, no library and folders, no chapter at the foot */
-body.discreet :is(#bookAuthor, #bookLib) { display: none !important; }
+   shownTitle), and no author, no library and folders, no chapter at the foot, no cover beside the contents */
+body.discreet :is(#bookAuthor, #bookLib, #cover) { display: none !important; }
 body.discreet #chapter { visibility: hidden; }
 #progress { flex: 1; accent-color: var(--primary); }
 #timeLeft { flex: none; white-space: nowrap; }
@@ -1783,7 +1783,7 @@ body:not(.has-book) #btnEditBook, body:not(.has-book) #btnHandoff { display: non
       <button type="button" data-discreet="">לא</button>
       <button type="button" data-discreet="1">כן</button>
     </div>
-    <p class="view-note">כדי שמי שלידך לא יראה מה אתה קורא: כותרות הפרקים לא מוצגות בטקסט, ובמקום שם הספר כתוב „קורא ספרים” — בלי הסופר והפרק. תוכן העניינים לא נפתח מעצמו.</p>
+    <p class="view-note">כדי שמי שלידך לא יראה מה אתה קורא: כותרות הפרקים והתמונות לא מוצגות בטקסט, ובמקום שם הספר כתוב „קורא ספרים” — בלי הסופר, הפרק והכריכה. תוכן העניינים לא נפתח מעצמו.</p>
   </div>
 </div>
 
