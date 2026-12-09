@@ -726,12 +726,27 @@ window.epvInApp = (() => {
     new ResizeObserver(() => document.documentElement.style.setProperty('--bar-h', bar.offsetHeight + 'px')).observe(bar);
   }
 
+  // The page is the screen, and does not move up. Safari moves it to show a field the keyboard would cover, and in
+  // an app on the home screen (iOS 26 on) it may stay moved once the keyboard is gone - its top hidden under the
+  // band of the clock (inapp.css: the page as tall as what shows). Not while the keyboard is up, nor zoomed in.
+  function stayPut() {
+    const vv = window.visualViewport;
+    if (!vv) return;
+    const put = () => {
+      if (!(scrollX || scrollY) || vv.scale > 1.01 || vv.height < innerHeight * 0.85) return;
+      scrollTo(0, 0);
+    };
+    vv.addEventListener('resize', put);
+    addEventListener('scroll', put, { passive: true });
+  }
+
   // reader.js: { toast, reason, busy, hasBook, openHandle, showShelf, dropRecent }
   function attach(reader) {
     api = reader;
     document.body.append(input);
     words();
     shelfRow();
+    stayPut();
     statusBar();
     bookScreen();
     welcome();

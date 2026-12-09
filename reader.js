@@ -1260,11 +1260,18 @@
   let saveTimer = 0;
   let footKeep = 0;   // until then the bar stays up (a book just opened, on a phone) - or until the reader touches the page
   document.addEventListener('pointerdown', () => { footKeep = 0; }, true);
+  let lastPlace = '';   // the place of the page shown, as last told
   function onRelocate(e) {
     const { fraction, tocItem, cfi, time } = e.detail;
-    hideBubble();
-    hideNote();
-    if (!footHeld() && Date.now() > footKeep) footUp(false);   // the bar under the book goes with the next page
+    // A finger's tap ends with the page put back where it was (foliate-js: snap) - the same place, not the next
+    // page: what the tap just brought up (the bars, a mark's note, the bar over chosen words) stays.
+    const samePlace = !!cfi && cfi === lastPlace;
+    lastPlace = cfi || '';
+    if (!samePlace) {
+      hideBubble();
+      hideNote();
+      if (!footHeld() && Date.now() > footKeep) footUp(false);   // the bar under the book goes with the next page
+    }
     showTimeLeft(time);
     $('chapter').textContent = (tocItem?.label || '').trim();
     $('percent').textContent = Math.round((fraction || 0) * 100) + '%';
@@ -1636,6 +1643,7 @@
     if (state.editing) editLoaded(doc, index);
     doc.addEventListener('keydown', onKey);
     doc.addEventListener('mouseup', onMouseNav);
+    tapsFromBook(doc);
     picturesFromBook(doc);
     footFromBook(doc);
     let pending = 0;
@@ -2682,6 +2690,54 @@
       }
       footUp(!foot.classList.contains('up'), true);
     });
+  }
+
+  // ---------- a finger's tap on the page: a click ----------
+  // Safari on an iPhone sends a click only to what it takes to be clickable - a link, a button - never to the
+  // words of a page, so the clicks the page listens for (its middle brings the bars, a side turns the page, a
+  // picture opens larger, a mark shows its note) did not come there at all. A short tap that did not move is
+  // made a click here, at its end, on every touch screen alike; the browser's own click after it, where one
+  // comes, is dropped. Links, buttons and fields keep the browser's own.
+  const TAP_MOVE = 10;    // px: a finger that moved more swipes or selects
+  const TAP_TIME = 500;   // ms: held longer, it chooses words
+  const TAP_OWN = 'a[href], button, input, select, textarea, label, summary, audio, video, [contenteditable]';
+  function tapsFromBook(doc) {
+    const win = doc.defaultView;
+    if (!win) return;
+    let down = null;   // the finger on the page: where and when
+    let made = null;   // the click made from the last tap: where and when
+    doc.addEventListener('touchstart', (e) => {
+      const t = e.touches.length === 1 ? e.touches[0] : null;
+      down = t && { x: t.clientX, y: t.clientY, at: e.timeStamp };
+    }, { passive: true });
+    doc.addEventListener('touchmove', (e) => {
+      const t = e.touches[0];
+      if (down && (e.touches.length > 1 || !t || Math.hypot(t.clientX - down.x, t.clientY - down.y) > TAP_MOVE)) down = null;
+    }, { passive: true });
+    doc.addEventListener('touchcancel', () => { down = null; }, { passive: true });
+    doc.addEventListener('touchend', (e) => {
+      const d = down;
+      down = null;
+      const t = e.changedTouches[0];
+      if (!d || !t || e.touches.length || e.defaultPrevented || e.timeStamp - d.at > TAP_TIME) return;
+      if (Math.hypot(t.clientX - d.x, t.clientY - d.y) > TAP_MOVE) return;
+      const target = e.target;
+      if (!target?.dispatchEvent || target.closest?.(TAP_OWN)) return;
+      made = { x: t.clientX, y: t.clientY, at: Date.now() };
+      target.dispatchEvent(new MouseEvent('click', {
+        bubbles: true, cancelable: true, composed: true, detail: 1, button: 0,
+        clientX: t.clientX, clientY: t.clientY, screenX: t.screenX, screenY: t.screenY,
+      }));
+    }, { passive: true });
+    // the browser's own click of that tap (Chrome, Android - and Safari, on what it takes to be clickable)
+    win.addEventListener('click', (e) => {
+      const m = made;
+      if (!e.isTrusted || !m) return;
+      made = null;
+      if (Date.now() - m.at > 800 || Math.hypot(e.clientX - m.x, e.clientY - m.y) > 30) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+    }, true);
   }
 
   // ---------- a picture of the book, larger: over the page ----------
