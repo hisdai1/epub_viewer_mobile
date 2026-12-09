@@ -2665,8 +2665,9 @@
   }
   document.addEventListener('mousemove', (e) => footNear(e.clientY));
   foot.addEventListener('focusin', (e) => { if (e.target.matches(':focus-visible')) footUp(true, true); });
-  // a click in the middle third of the page - not on a link, not the end of a selection, not one that closed a
-  // small window over the page - brings the bar up, or sends it away
+  // A click on the page - not on a link, not the end of a selection, not one that closed a small window over the
+  // page: beside the text it turns the page, in pages (turnSideAt); in the middle third it brings the bar up, or
+  // sends it away; anywhere else on the text it does nothing, so that a touch by mistake changes nothing.
   let footClickOff = false;   // the press closed a small window: its click does nothing more
   function footFromBook(doc) {
     const frameTop = () => doc.defaultView?.frameElement?.getBoundingClientRect() || null;
@@ -2679,22 +2680,65 @@
       footClickOff = !!document.querySelector('[popover]:popover-open');
     }, true);
     doc.addEventListener('click', (e) => {
-      if (footPinned() || e.button !== 0 || footClickOff || state.editing) return;
+      if (e.button !== 0 || footClickOff || state.editing) return;
       if (e.target?.closest?.('a[href], [contenteditable]') || !doc.getSelection()?.isCollapsed) return;
-      const r = frameTop();
+      const x = (frameTop()?.left || 0) + e.clientX;
+      if (placed(e) && turnAt(x)) return;
       const s = $('stage').getBoundingClientRect();
-      const x = (r ? r.left : 0) + e.clientX;
-      if (x < s.left + s.width / 3 || x > s.right - s.width / 3) {
-        // on a phone (inapp.js) a tap on a side of the page turns it, as in a reading app - in pages, and not
-        // on a picture (it opens larger)
-        if (ONE_WINDOW && settings().flow === 'paginated' && !e.target?.closest?.('img, svg, video, audio') && !editPause()) {
-          if (x < s.left + s.width / 2) state.view?.goLeft(); else state.view?.goRight();
-        }
-        return;
-      }
-      footUp(!foot.classList.contains('up'), true);
+      if (!footPinned() && x >= s.left + s.width / 3 && x <= s.right - s.width / 3) footUp(!foot.classList.contains('up'), true);
     });
   }
+
+  // ---------- turning the page by a click beside the text ----------
+  // Where there is room beside the text - a computer's window, a tablet on its side - a click in that room turns
+  // the page: left of the text, the page that is on the left (the next one in a book in Hebrew), right of it the
+  // other; on the text itself, never. Where there is hardly any (a phone), a band at each edge of the screen as
+  // wide as a finger needs - 44 points, the least that Apple asks for a target - and the text in the middle
+  // stays the reader's. In pages only; a swipe turns the page anywhere, as before. The text is where the
+  // chapter's body stands on the screen: a box for each of its columns (getClientRects), those wholly in view.
+  const TURN_BAND = 44;
+  function textSpan() {
+    const s = $('stage').getBoundingClientRect();
+    let lo = Infinity;
+    let hi = -Infinity;
+    for (const { doc } of state.view?.renderer?.getContents?.() || []) {
+      const fr = doc?.defaultView?.frameElement?.getBoundingClientRect();
+      if (!fr || !doc.body) continue;
+      for (const r of doc.body.getClientRects()) {
+        const left = fr.left + r.left;
+        const right = fr.left + r.right;
+        if (r.width < 2 || r.height < 2 || left < s.left - 1 || right > s.right + 1) continue;
+        lo = Math.min(lo, left);
+        hi = Math.max(hi, right);
+      }
+    }
+    return lo < hi ? { lo, hi } : null;
+  }
+  // the side of the page a click at x (in this page) turns to - 'left', 'right' - or null
+  function turnSideAt(x) {
+    if (!state.view || state.flow !== 'paginated') return null;
+    const s = $('stage').getBoundingClientRect();
+    const t = textSpan();
+    if (x < s.left + Math.max(TURN_BAND, t ? t.lo - s.left : 0)) return 'left';
+    if (x > s.right - Math.max(TURN_BAND, t ? s.right - t.hi : 0)) return 'right';
+    return null;
+  }
+  // a click that has a place on the screen - not one made by a script or a key (element.click(): 0, 0)
+  const placed = (e) => !!(e.clientX || e.clientY || e.screenX || e.screenY);
+  function turnAt(x) {
+    const side = turnSideAt(x);
+    if (side === 'left') state.view.goLeft();
+    else if (side === 'right') state.view.goRight();
+    return !!side;
+  }
+  // the room beside the text that is outside the chapter's frame (the renderer's own margins): its clicks come to
+  // the book's element here, not into the chapter
+  let stageClickOff = false;
+  $('stage').addEventListener('pointerdown', () => { stageClickOff = !!document.querySelector('[popover]:popover-open'); }, true);
+  $('stage').addEventListener('click', (e) => {
+    if (!state.view || e.target !== state.view || e.button !== 0 || stageClickOff || state.editing || !placed(e)) return;
+    turnAt(e.clientX);
+  });
 
   // ---------- a finger's tap on the page: a click ----------
   // Safari on an iPhone sends a click only to what it takes to be clickable - a link, a button - never to the
@@ -2706,13 +2750,16 @@
   const TAP_TIME = 500;   // ms: held longer, it chooses words
   const TAP_OWN = 'a[href], button, input, select, textarea, label, summary, audio, video, [contenteditable]';
   function tapsFromBook(doc) {
-    const win = doc.defaultView;
+    tapsFrom(doc, doc.defaultView);
+  }
+  // A tap made a click on what it touched - or, given act, handed to it (act says whether it took it).
+  function tapsFrom(doc, win, act = null) {
     if (!win) return;
     let down = null;   // the finger on the page: where and when
     let made = null;   // the click made from the last tap: where and when
     doc.addEventListener('touchstart', (e) => {
       const t = e.touches.length === 1 ? e.touches[0] : null;
-      down = t && { x: t.clientX, y: t.clientY, at: e.timeStamp };
+      down = t && { x: t.clientX, y: t.clientY, at: e.timeStamp, off: !!document.querySelector('[popover]:popover-open, dialog[open]') };
     }, { passive: true });
     doc.addEventListener('touchmove', (e) => {
       const t = e.touches[0];
@@ -2726,6 +2773,10 @@
       if (!d || !t || e.touches.length || e.defaultPrevented || e.timeStamp - d.at > TAP_TIME) return;
       if (Math.hypot(t.clientX - d.x, t.clientY - d.y) > TAP_MOVE) return;
       const target = e.target;
+      if (act) {
+        if (!d.off && act(target, t)) made = { x: t.clientX, y: t.clientY, at: Date.now() };
+        return;
+      }
       if (!target?.dispatchEvent || target.closest?.(TAP_OWN)) return;
       made = { x: t.clientX, y: t.clientY, at: Date.now() };
       target.dispatchEvent(new MouseEvent('click', {
@@ -2743,6 +2794,15 @@
       e.stopImmediatePropagation();
     }, true);
   }
+  // The renderer's own margins, outside the chapter's frame: a tap there comes to this page - on the book's
+  // element, or (Chrome on a touch screen, where the chapter's frame runs on under the margin, clipped) on the
+  // page itself - and turns the page as a click there does (turnAt).
+  tapsFrom(document, window, (target, t) => {
+    if (!state.view || state.editing || ![state.view, document.documentElement, document.body].includes(target)) return false;
+    const s = $('stage').getBoundingClientRect();
+    if (t.clientX < s.left || t.clientX > s.right || t.clientY < s.top || t.clientY > s.bottom) return false;
+    return turnAt(t.clientX);
+  });
 
   // ---------- a picture of the book, larger: over the page ----------
   // A click on a picture in a book of text (not a link, not a small sign in a line), or a double click on a
@@ -2873,6 +2933,8 @@
       if (!el || el.closest('a[href]') || !doc.getSelection()?.isCollapsed) return;
       const r = el.getBoundingClientRect();
       if (r.width < 48 && r.height < 48) return;   // a small sign in a line, not a picture
+      // at the edge of the screen the click turns the page, also on a picture (footFromBook)
+      if (placed(e) && turnSideAt((doc.defaultView?.frameElement?.getBoundingClientRect().left || 0) + e.clientX)) return;
       if (!openPicture(el)) return;
       e.preventDefault();
       e.stopImmediatePropagation();   // not also the bar under the book
@@ -2880,6 +2942,7 @@
     // a book of fixed pages: a double click on a page - its picture (the largest, when the click is beside it)
     doc.addEventListener('dblclick', (e) => {
       if (!state.view?.isFixedLayout) return;
+      if (placed(e) && turnSideAt((doc.defaultView?.frameElement?.getBoundingClientRect().left || 0) + e.clientX)) return;   // two turns, not a picture
       const all = [...doc.querySelectorAll('img, image')];
       const area = (x) => { const r = x.getBoundingClientRect(); return r.width * r.height; };
       const el = e.target?.closest?.('img, image') || all.sort((a, b) => area(b) - area(a))[0];
