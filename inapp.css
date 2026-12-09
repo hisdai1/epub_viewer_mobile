@@ -20,11 +20,15 @@ html.inapp, html.inapp body { height: 100dvh; }
 html.inapp body.has-book #viewHost { padding-left: env(safe-area-inset-left); padding-right: env(safe-area-inset-right); }
 html.inapp body.has-book:not(.foot-pinned) #viewHost { padding-top: max(0px, calc(env(safe-area-inset-top) - 20px)); }
 
-/* No folders of a computer, and one library: no way to the start screen or to "כל הספריות", no refreshing
-   from a folder, no taking the library off the list */
-html.inapp :is(#shelfClose, #shelfClose + .shelf-sep, #shelfUp, #shelfUp + .shelf-sep, #shelfRefresh,
-  #emptyLibAdd, #menuLibsOpen, #libsMenu, #allLibsClose, #questions) { display: none !important; }
-html.inapp #shelfForget, html.inapp #shelfForget + hr, html.inapp hr:has(+ #shelfForget) { display: none !important; }
+/* On a phone or a tablet no folders of a computer, and one library: no way to the start screen or to "כל
+   הספריות", no refreshing from a folder, no taking the library off the list. On a computer whose browser opens
+   folders (.folders, inapp.js) all of these are there, as in the reader on the computer - but for "הספרים
+   שלי", which has no folder and stays on the list (library.js: renderView). The questions of the translation
+   project, nowhere. */
+html.inapp:not(.folders) :is(#shelfClose, #shelfClose + .shelf-sep, #shelfUp, #shelfUp + .shelf-sep, #shelfRefresh,
+  #emptyLibAdd, #menuLibsOpen, #libsMenu, #allLibsClose) { display: none !important; }
+html.inapp #questions { display: none !important; }
+html.inapp:not(.folders) :is(#shelfForget, #shelfForget + hr, hr:has(+ #shelfForget)) { display: none !important; }
 
 /* a press on a book is the reader's: no system menu for its picture, no selected words */
 html.inapp :is(#shelfItems, .toolbar, #foot) {

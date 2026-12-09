@@ -823,9 +823,15 @@ window.epvLibrary = (() => {
     $('shelfViewBtn').querySelector('span').textContent = groupNames.find((g) => g[0] === p.group)[1] + ' · ' + sortName;
     $('shelfSortNow').textContent = '· ' + sortName + (p.asc ? ' ↑' : ' ↓');
     $('shelfThenNow').textContent = p.then === 'none' ? '' : '· ' + sorts().find((s) => s[0] === p.then)[1];
-    // what is said of one library, and is not so of all of them
-    $('shelfForget').hidden = virtual();
-    $('shelfForget').previousElementSibling.hidden = virtual();
+    // what is said of one library, and is not so of all of them - nor of "הספרים שלי" of the site (inapp.js):
+    // kept in the browser, it has no folder to refresh from, and it is never taken off the list
+    const mine = !!window.epvInApp && current?.id === epvInApp.LIB_ID;
+    $('shelfForget').hidden = virtual() || mine;
+    $('shelfForget').previousElementSibling.hidden = virtual() || mine;
+    $('shelfRefresh').hidden = mine;
+    // and its "+" (inapp.js), which adds books to it: on its shelf alone - on a computer there are others
+    const plus = document.getElementById('inappAdd');
+    if (plus) plus.hidden = !mine;
     $('shelfSearch').placeholder = virtual() ? 'חיפוש בכל הספרים' : 'חיפוש בספרייה';
     $('shelfSearch').setAttribute('aria-label', $('shelfSearch').placeholder);
     $('shelfDeep').title = virtual() ? 'חיפוש המילים בתוך הטקסט של כל הספרים, בכל הספריות' : 'חיפוש המילים בתוך הטקסט של כל הספרים בספרייה';
@@ -2387,7 +2393,7 @@ window.epvLibrary = (() => {
     addEventListener('focus', () => render());
   }
 
-  return { ALL, init, list, count, add, addMany, pickClick, gone, tiles, showAllow, showAll, enter, remove, show, hide, scan, readMeta, writeMeta, writeCover,
+  return { ALL, init, list, count, add, addMany, pickClick, gone, tiles, showAllow, showAll, enter, remove, show, hide, scan, scanQuietly, readMeta, writeMeta, writeCover,
     idOf, cacheOf, checkShared, sharedReady: () => sharedQueue,
     back, forward, up, upName, canBack, canForward, placeName, markBook, navReady, get books() { return books; }, get current() { return current; }, get allShown() { return !$('allLibs').hidden; } };
 })();

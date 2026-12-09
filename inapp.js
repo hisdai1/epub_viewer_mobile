@@ -24,6 +24,12 @@ window.epvInApp = (() => {
   const LIB_NAME = 'הספרים שלי';
   const EPUB = 'application/epub+zip';
   document.documentElement.classList.add('inapp');
+  // A computer's browser that opens the computer's folders (Chrome, Edge - on Windows, the Mac, Linux): there the
+  // libraries are folders too, as in the reader on the computer - beside "הספרים שלי", which stays - and the
+  // start screen is theirs (the class `folders` on <html>, inapp.css; reader.js: SHELF_HOME). Not a phone or a
+  // tablet: Android's Chrome may have the folder window, but its screen is a phone's, with one library.
+  const folders = typeof window.showDirectoryPicker === 'function' && !/Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+  if (folders) document.documentElement.classList.add('folders');
 
   // ---------- the storage ----------
   let dbOpen = null;
@@ -421,6 +427,8 @@ window.epvInApp = (() => {
     const one = files.length === 1 ? (r.added[0] || r.updated[0] || r.same[0]) : null;
     if (one) {
       if (!api.busy()) await api.openHandle(new FileHandle(one));
+      // the shelf, read again behind the book: its square on a computer's start screen counts it (folders)
+      if (r.added.length || r.updated.length) epvLibrary.scanQuietly(LIB_ID);
       return;
     }
     if ((!r.added.length && !r.updated.length) || api.hasBook()) return;
@@ -756,5 +764,5 @@ window.epvInApp = (() => {
     longPress($('shelfItems'), '.shelf-book');
   }
 
-  return { LIB_ID, LIB_NAME, root, revive, isMine, withShelf, add, remove, persist, room, standalone, attach, choose, receive };
+  return { LIB_ID, LIB_NAME, folders, root, revive, isMine, withShelf, add, remove, persist, room, standalone, attach, choose, receive };
 })();

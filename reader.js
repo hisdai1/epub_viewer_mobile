@@ -396,6 +396,9 @@
   // On a phone or a tablet (inapp.js) the page is one window with no tabs: what opens a tab here goes there
   // in this very page.
   const ONE_WINDOW = !!window.epvInApp;
+  // ...and its shelf is the start screen: it has no other library - but on a computer whose browser opens folders,
+  // where the libraries are folders too (inapp.js: folders), and the start screen is theirs
+  const SHELF_HOME = ONE_WINDOW && !epvInApp.folders;
   function openTab(query) {
     if (ONE_WINDOW) location.assign(location.pathname + query);
     else window.open(location.pathname + query, '_blank');
@@ -3119,7 +3122,7 @@
       { label: upTo ? 'רמה למעלה — ' + upTo : 'רמה למעלה', run: navUp, hint: '⌘↑', disabled: !upTo },
     ];
     if (epvLibrary.current && !$('shelf').hidden) {
-      items.push(null, { label: epvLibrary.current.virtual ? 'רענון כל הספריות' : 'רענון הספרייה מהתיקייה', run: () => $('shelfRefresh').click() });
+      if ($('shelfRefresh').getClientRects().length) items.push(null, { label: epvLibrary.current.virtual ? 'רענון כל הספריות' : 'רענון הספרייה מהתיקייה', run: () => $('shelfRefresh').click() });
     } else if (epvLibrary.allShown) {
       items.push(null, { label: 'רענון כל הספריות', run: () => $('allLibsRefresh').click() });
     }
@@ -4419,11 +4422,12 @@
   async function start() {
     if (ONE_WINDOW) {
       // the shelf of the books kept in the browser is a library from the first start; the app opens at the
-      // book read last, else at the shelf - the start screen of a phone (it has no other library)
+      // book read last, else at the shelf - the start screen of a phone (it has no other library) - or, on a
+      // computer with libraries of folders, at the start screen
       await epvLibrary.list();
       const last = store.get('epv.inapp.last');
       if (!location.search && last) history.replaceState(null, '', location.pathname + last);
-      if (!location.search) {
+      if (!location.search && SHELF_HOME) {
         await showLibraryHere(epvInApp.LIB_ID);
         return;
       }
@@ -4448,7 +4452,7 @@
     const entry = (await recentList()).find((e) => e.id === id);
     if (!entry) {
       setAddress(null);
-      if (ONE_WINDOW) { await showLibraryHere(epvInApp.LIB_ID); return; }
+      if (SHELF_HOME) { await showLibraryHere(epvInApp.LIB_ID); return; }
       await renderLibs();
       renderQuestions().catch(() => {});
       toast('הספר כבר לא ברשימת הספרים האחרונים', 'error');
@@ -4742,7 +4746,7 @@
   $('menuAllBooks').addEventListener('click', () => openLibrary(epvLibrary.ALL));
   $('libsPopBooks').addEventListener('click', () => openLibrary(epvLibrary.ALL));
   async function closeLibrary() {
-    if (ONE_WINDOW) { await showLibraryHere(epvInApp.LIB_ID); return; }   // the shelf is the start screen there
+    if (SHELF_HOME) { await showLibraryHere(epvInApp.LIB_ID); return; }   // the shelf is the start screen there
     epvLibrary.hide();
     setAddress(null);
     document.title = 'קורא ספרים';
