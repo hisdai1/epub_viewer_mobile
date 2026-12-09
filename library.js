@@ -2060,6 +2060,7 @@ window.epvLibrary = (() => {
     const lib = libOf(b);
     epvCard.open(cardOf(b, lib), {
       onRead: () => openKey(key), onReadAt: (href, find) => openKey(key, href, find), syncLib: lib, onChange: render,
+      onDelete: () => deleteBook(key), deleteWords: deleteWords(b),
       onSave: (edits) => saveInto(key, (source) => writeMeta(source, edits)),
       onSaveCover: async (blob, extra) => {
         const card = await saveInto(key, (source) => writeCover(source, blob, extra));
@@ -2144,6 +2145,46 @@ window.epvLibrary = (() => {
     return cardOf(b, lib);
   }
 
+  // ---------- a book deleted ----------
+  // From its menu (a right click, a long press) or its card. A book of "הספרים שלי" of the site (inapp.js) goes
+  // off the device - asked first, unless the reader said not to ask. A book of a folder: its file (or its folder,
+  // a book kept as one) goes off the disk for good - the browser has no way to the recycle bin - so it is asked
+  // always. What the reader kept of it (its place, marks, status) stays, and is there if the book comes back.
+  const inAppLib = (lib) => !!window.epvInApp && lib?.id === epvInApp.LIB_ID;
+  const deleteWords = (b) => (inAppLib(libOf(b)) ? 'מחק מהמכשיר…' : 'מחק את הספר…');
+  async function deleteBook(key) {
+    const b = bookAt(key);
+    const lib = b && libOf(b);
+    if (!b || !lib) return false;
+    const title = b.title || b.path.split('/').pop().replace(/\.epub$/i, '');
+    const mine = inAppLib(lib);
+    try {
+      if (mine) {
+        if (!(await epvInApp.deleteBook(b.path, title))) return false;
+      } else {
+        if (!confirm('למחוק את „' + title + '”?\n\nהספר יימחק לצמיתות מהתיקייה של הספרייה „' + lib.name
+          + '” — הדפדפן לא יכול להעביר אותו לסל המחזור. המקום בספר, הסימונים וההערות נשמרים.')) return false;
+        if (!(await api.allowRead(lib.root, 'readwrite'))) { api.toast('לא ניתנה הרשאה לכתוב בתיקיית הספרייה', 'error'); return false; }
+        const parts = b.path.split('/');
+        let dir = lib.root;
+        for (const part of parts.slice(0, -1)) dir = await dir.getDirectoryHandle(part);
+        const handle = await handleIn(lib.root, b.path);
+        await api.dropRecent(handle);   // off the list of the books read last
+        await dir.removeEntry(parts.at(-1), { recursive: true });
+      }
+    } catch (e) {
+      api.toast('לא ניתן למחוק את הספר: ' + api.reason(e), 'error');
+      return false;
+    }
+    // off the shelf, and off what is kept of its library
+    books = books.filter((x) => x !== b);
+    const cache = await cacheOf(lib.id);
+    if (Array.isArray(cache?.books)) await api.idbPut('libCache:' + lib.id, { root: cache.root ?? lib.root.name, books: cache.books.filter((x) => x.path !== b.path) });
+    render();
+    api.toast('„' + title + '” נמחק ' + (mine ? 'מהמכשיר' : 'מהתיקייה של „' + lib.name + '”'));
+    return true;
+  }
+
   // ---------- the reader's marks: finished, on hold, unread ----------
   function markMenu(key, x, y) {
     const b = bookAt(key);
@@ -2152,6 +2193,7 @@ window.epvLibrary = (() => {
     menu.dataset.key = key;
     for (const item of menu.querySelectorAll('[data-mark]')) item.setAttribute('aria-pressed', String((markOf(b) || '') === item.dataset.mark));
     menu.querySelector('[data-contoff]').hidden = !((readAt(b) || progressOf(b)) && !offContinue(b));   // a book begun, still on the lists
+    menu.querySelector('[data-delete] span').textContent = deleteWords(b);
     menu.showPopover();
     menu.style.left = Math.min(x, innerWidth - menu.offsetWidth - 8) + 'px';
     menu.style.top = Math.min(y, innerHeight - menu.offsetHeight - 8) + 'px';
@@ -2205,6 +2247,11 @@ window.epvLibrary = (() => {
         $('shelfMark').hidePopover();
         const b = bookAt($('shelfMark').dataset.key);
         if (b) takeOffRecent(b);
+        return;
+      }
+      if (e.target.closest('[data-delete]')) {
+        $('shelfMark').hidePopover();
+        deleteBook($('shelfMark').dataset.key);
         return;
       }
       const item = e.target.closest('[data-mark]');

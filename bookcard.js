@@ -484,6 +484,8 @@ window.epvCard = (() => {
     $('cardLookup').hidden = !opts.onSave;
     $('cardLookupSec').hidden = true;
     $('cardArt').hidden = !opts.onSaveCover;
+    $('cardDelete').hidden = !opts.onDelete;
+    $('cardDelete').textContent = opts.deleteWords || 'מחק…';
     hideArt();
     $('bookCard').classList.remove('editing');
     $('cardForm').hidden = true;
@@ -619,6 +621,11 @@ window.epvCard = (() => {
     };
     $('cardRead').addEventListener('click', read);
     $('cardTopRead').addEventListener('click', read);
+    // the book deleted (library.js: deleteBook), asked first: once it is gone, its card closes
+    $('cardDelete').addEventListener('click', async () => {
+      const run = now?.opts.onDelete;
+      if (run && (await run())) $('bookCard').close();
+    });
     $('bookCard').addEventListener('scroll', stuck, { passive: true });
     // the chapters: "לפרק" opens the book there (and does not open or close the chapter); "פתח הכול" opens
     // what is written in every chapter, and closes them again

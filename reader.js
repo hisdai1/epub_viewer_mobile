@@ -355,7 +355,8 @@
     return Math.max(...mids) - Math.min(...mids) <= 6;
   }
   function fitBar() {
-    if (document.documentElement.classList.contains('inapp')) return;
+    const html = document.documentElement.classList;
+    if (html.contains('inapp') && !html.contains('folders')) return;   // a phone's bar is its own (the site on a computer - as a computer)
     const was = toolbar.classList.contains('fold');
     toolbar.classList.remove('fold');
     let fold = false;
@@ -4624,6 +4625,12 @@
     },
     closeLibrary,
     openAt,
+    // a book deleted (library.js: deleteBook): off the list of the books read last - its place and marks stay
+    dropRecent: (handle) => underRecentLock(async () => {
+      const list = await recentList();
+      const same = await Promise.all(list.map((e) => sameEntry(e.handle, handle)));
+      if (same.some(Boolean)) await idbPut('recent', list.filter((e, i) => !same[i]));
+    }),
     showLibrary: showLibraryHere,
     addLibrary,
     allShown,
@@ -4863,7 +4870,7 @@
     // the pages of a book of fixed pages - where text cannot be marked and edited; the text of a book of text.
     // Out of a phone these are buttons of the bar, beside the book's other buttons (renderBookBtns) - and so is
     // the word on correcting a sentence (the editing button's tooltip).
-    const phone = document.documentElement.classList.contains('inapp');
+    const phone = SHELF_HOME;   // a phone - not the site on a computer, whose bar has them
     const book = phone && !!state.book && !!state.view;
     const pages = book && !!state.view.isFixedLayout;
     $('menuPages').hidden = !pages;
@@ -4876,7 +4883,7 @@
   });
   // ---------- the place read, to the other device and from it (handoff.js) ----------
   epvHandoff.init({
-    phone: ONE_WINDOW,
+    phone: SHELF_HOME,   // the site on a computer is a computer: "המשך בטלפון", "סרוק מהטלפון"
     place: () => (state.book && state.view?.lastLocation?.cfi ? {
       bookId: state.bookId, cfi: state.view.lastLocation.cfi, fraction: state.view.lastLocation.fraction,
       title: state.title, chapter: $('chapter').textContent.trim(),

@@ -130,8 +130,6 @@ html.inapp body.has-book .nav { display: none; }
   html.inapp body.has-book #bookTitle { font-size: 15px; cursor: pointer; }
 }
 
-/* the danger of a menu: taking a book off the device */
-.menu-item.danger, .menu-item.danger .ico { color: var(--danger); }
 
 /* the shelf with no books */
 #inappWelcome {

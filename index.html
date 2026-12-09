@@ -198,22 +198,22 @@ button { font: inherit; color: inherit; }
 .bar-word[aria-pressed="true"] { background: var(--primary-soft); color: var(--primary-strong); }
 /* The toolbar in the palette's colour, as md_viewer's: its icons, and its quiet buttons with a word ("מראה").
    Pressed, or with its menu open: a soft background, so a pressed icon still stands out among the others.
-   (A phone's bar stays as it was: inapp.css.) */
-html:not(.inapp) .toolbar :is(.bar-icon, .btn.ghost) { color: var(--primary); }
-html:not(.inapp) .toolbar :is(.bar-icon, .btn.ghost):is(:hover:not(:disabled), [aria-expanded="true"]),
-html:not(.inapp) .toolbar .bar-icon[aria-pressed="true"] { background: var(--primary-soft); color: var(--primary-strong); }
+   (A phone's bar stays as it was: inapp.css. The site on a computer - .folders, inapp.js - has the computer's.) */
+:is(html:not(.inapp), html.folders) .toolbar :is(.bar-icon, .btn.ghost) { color: var(--primary); }
+:is(html:not(.inapp), html.folders) .toolbar :is(.bar-icon, .btn.ghost):is(:hover:not(:disabled), [aria-expanded="true"]),
+:is(html:not(.inapp), html.folders) .toolbar .bar-icon[aria-pressed="true"] { background: var(--primary-soft); color: var(--primary-strong); }
 /* the reader's own actions, where the file menu stood (barApp); a line between them and a book's own buttons */
 .bar-app { display: flex; align-items: center; gap: 4px; flex: none; }
 .bar-sep { flex: none; width: 1px; height: 20px; margin-inline: 4px; background: var(--border-strong); }
 body:not(.has-book) .bar-sep { display: none; }
 /* Out of a phone the file menu is "⋯", and only in a bar with no room for the actions' buttons (reader.js:
    fitBar) - in its place, with the same items but a book's own (those are in the bar). On a phone - "⋯" or
-   "קובץ" as it was, and no buttons (inapp.css). */
-html:not(.inapp) .toolbar:not(.fold) #btnFile, .toolbar.fold #barApp, html.inapp #barApp, html.inapp #barSep,
-html.inapp #btnEditBook, html.inapp #btnHandoff { display: none; }
-html:not(.inapp) #btnFile { width: 34px; height: 32px; padding: 0; justify-content: center; font-size: 0; gap: 0; }
-html:not(.inapp) #btnFile .ico { display: none; }
-html:not(.inapp) #btnFile::before { content: "⋯"; font-size: 22px; line-height: 1; }
+   "קובץ" as it was, and no buttons (inapp.css). The site on a computer (.folders, inapp.js) - as a computer. */
+:is(html:not(.inapp), html.folders) .toolbar:not(.fold) #btnFile, .toolbar.fold #barApp,
+html.inapp:not(.folders) :is(#barApp, #barSep, #btnEditBook, #btnHandoff) { display: none; }
+:is(html:not(.inapp), html.folders) #btnFile { width: 34px; height: 32px; padding: 0; justify-content: center; font-size: 0; gap: 0; }
+:is(html:not(.inapp), html.folders) #btnFile .ico { display: none; }
+:is(html:not(.inapp), html.folders) #btnFile::before { content: "⋯"; font-size: 22px; line-height: 1; }
 /* measuring whether they fit: every button at its own width, none squeezed (reader.js: fitBar) */
 .toolbar.measure .bar-end > * { flex-shrink: 0; }
 /* the editing button: a book of text - its text corrected; a book of fixed pages - its pages put in order */
@@ -1083,7 +1083,12 @@ body.discreet #chapter { visibility: hidden; }
 .card-progress { display: flex; align-items: center; gap: 10px; margin: 6px 0 14px; color: var(--text-muted); font-size: 13px; }
 .card-bar { flex: none; width: 110px; height: 5px; border-radius: 3px; background: linear-gradient(to left, var(--primary) calc(var(--f) * 100%), var(--border) 0); }
 .card-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+/* an item of a menu that deletes */
+.menu-item.danger, .menu-item.danger .ico { color: var(--danger); }
 .card-actions .btn { padding: 7px 16px; font-size: 14px; }
+/* deleting the book: apart, at the far end of the row, in the colour of danger */
+.card-actions #cardDelete { margin-inline-start: auto; color: var(--danger); }
+.card-actions #cardDelete:hover { background: var(--danger-light); border-color: var(--danger); }
 .card-status .view-label { display: block; }
 .card-status .choice { max-width: 420px; }
 .card-sec { margin-top: 22px; padding-top: 16px; border-top: 1px solid var(--border); }
@@ -1805,6 +1810,11 @@ body:not(.has-book) #btnEditBook, body:not(.has-book) #btnHandoff { display: non
   <button class="menu-item" type="button" data-mark="unread"><span>לא נקרא</span></button>
   <hr>
   <button class="menu-item" type="button" data-mark=""><span>בלי סימון (לפי ההתקדמות)</span></button>
+  <hr>
+  <!-- the book deleted (library.js: deleteBook) - asked first; its words say from where -->
+  <button class="menu-item danger" type="button" data-delete>
+    <svg class="ico" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4.5h6V7M6.5 7l1 13h9l1-13M10 11v5M14 11v5"/></svg>
+    <span>מחק…</span></button>
 </div>
 
 <div id="notePop" popover>
@@ -2004,6 +2014,8 @@ body:not(.has-book) #btnEditBook, body:not(.has-book) #btnHandoff { display: non
         <button class="btn" id="cardEditBtn" type="button" aria-pressed="false">ערוך פרטים</button>
         <button class="btn" id="cardLookup" type="button">כריכה ופרטים מהרשת</button>
         <button class="btn" id="cardArt" type="button" aria-expanded="false" aria-controls="cardArtSec">כריכה מצוירת</button>
+        <!-- in a library: the book deleted (library.js: deleteBook) - asked first -->
+        <button class="btn" id="cardDelete" type="button" hidden>מחק…</button>
       </div>
       <div class="card-status">
         <span class="view-label">מצב קריאה</span>

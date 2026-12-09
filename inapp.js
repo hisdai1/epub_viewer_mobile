@@ -534,16 +534,16 @@ window.epvInApp = (() => {
     }, { once: true }));
   }
 
-  // A book of the shelf taken off the device - from its menu. What the reader kept of it (the place, the
-  // marks, the status) stays, and is there again if the book is added again.
+  // A book of the shelf taken off the device - from its menu or its card (library.js: deleteBook), asked first
+  // unless the reader said not to ask. What the reader kept of it (the place, the marks, the status) stays, and
+  // is there again if the book is added again. True when it is gone; a failure is thrown.
+  async function deleteBook(path, title) {
+    if (!(await ask(title))) return false;
+    await remove(path);
+    await api.dropRecent(path);
+    return true;
+  }
   function deleteItem() {
-    const menu = $('shelfMark');
-    const sep = el('hr');
-    const del = el('button', { type: 'button', className: 'menu-item danger' }, el('span', { textContent: 'מחק מהמכשיר…' }));
-    menu.append(sep, del);
-    menu.addEventListener('beforetoggle', (e) => {
-      if (e.newState === 'open') sep.hidden = del.hidden = epvLibrary.current?.id !== LIB_ID;
-    });
     // in the menu ⋯: whether to ask (a ✓ when it does)
     askItem = el('button', { type: 'button', className: 'menu-item', id: 'menuAskDelete',
       title: 'לפני שספר נמחק מהמכשיר, לשאול אם למחוק' });
@@ -553,23 +553,6 @@ window.epvInApp = (() => {
     askItem.addEventListener('click', () => {
       setAsking(!asking());
       api.toast(asking() ? 'לפני מחיקת ספר תופיע שאלה' : 'ספרים יימחקו בלי לשאול');
-    });
-    del.addEventListener('click', async () => {
-      menu.hidePopover();
-      const path = menu.dataset.key;
-      const b = epvLibrary.books.find((x) => x.path === path);
-      if (!b) return;
-      const title = b.title || path.replace(/\.epub$/i, '');
-      if (!await ask(title)) return;
-      try {
-        await remove(path);
-      } catch (e) {
-        api.toast('לא ניתן למחוק את הספר: ' + api.reason(e), 'error');
-        return;
-      }
-      await api.dropRecent(path);
-      await epvLibrary.scan();
-      api.toast('„' + title + '” נמחק מהמכשיר');
     });
   }
 
@@ -643,6 +626,9 @@ window.epvInApp = (() => {
     const open = $('menuOpen');
     open.querySelector('span').textContent = 'הוסף ספרים…';
     open.querySelector('kbd')?.remove();
+    // and its button, in a computer's bar (folders)
+    $('btnOpen').title = 'הוסף ספרים ל„' + LIB_NAME + '”';
+    $('btnOpen').setAttribute('aria-label', 'הוסף ספרים');
     // a button for adding, among the shelf's tools
     const plus = el('button', { type: 'button', className: 'bar-icon', id: 'inappAdd', title: 'הוסף ספרים מהמכשיר' });
     plus.setAttribute('aria-label', 'הוסף ספרים');
@@ -764,5 +750,5 @@ window.epvInApp = (() => {
     longPress($('shelfItems'), '.shelf-book');
   }
 
-  return { LIB_ID, LIB_NAME, folders, root, revive, isMine, withShelf, add, remove, persist, room, standalone, attach, choose, receive };
+  return { LIB_ID, LIB_NAME, folders, root, revive, deleteBook, isMine, withShelf, add, remove, persist, room, standalone, attach, choose, receive };
 })();
