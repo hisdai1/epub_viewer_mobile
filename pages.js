@@ -213,6 +213,49 @@ window.epvPages = (() => {
     return { files, removed: [...gone], place, near };
   }
 
+  // ---------- pictures taken out of the text ----------
+  // Pictures deleted in the editing of the text (reader.js): each { base: the chapter, ref: as its source
+  // wrote it }. The picture file leaves the book - off the manifest, and out of the archive - only when no other
+  // file of the book still names it, and never the cover. A file counts as named when its name appears
+  // anywhere in the text of another file of the book (a chapter, a style sheet, the contents), as is or
+  // encoded: a picture kept for nothing costs nothing, a picture taken out while still shown breaks the book.
+  // `texts`: path -> the text of a file as it is about to be written (the chapters changed). When a file of the
+  // book cannot be read, every picture stays. Back: null, or the package to write and the files to take out.
+  async function unusedPictures(source, cuts, texts) {
+    const paths = new Set();
+    for (const { base, ref } of cuts) {
+      if (!ref || external(ref) || ref.startsWith('#')) continue;
+      try { paths.add(resolve(base, ref)); } catch (e) { /* a reference that is not a path */ }
+    }
+    if (!paths.size) return null;
+    const pkg = await readPackage(source);
+    const all = [...pkg.items.values()];
+    const isCover = (it) => it === pkg.cover || it.id === pkg.coverMeta || it.properties.includes('cover-image');
+    const doomed = all.filter((it) => paths.has(it.path) && /^image\//.test(it.type) && !isCover(it) && source.has(it.path));
+    if (!doomed.length) return null;
+    const readers = all.filter((it) => !doomed.includes(it) && /html|xml|css|svg|ncx|text/.test(it.type) && (texts.has(it.path) || source.has(it.path)));
+    const bodies = await Promise.all(readers.map((it) => (texts.has(it.path) ? texts.get(it.path)
+      : Promise.resolve().then(() => source.loadText(it.path)).catch(() => null))));
+    if (bodies.some((t) => typeof t !== 'string')) return null;
+    const named = (it) => {
+      const name = it.path.split('/').pop();
+      const forms = new Set([name, encodeURIComponent(name), encodeURI(name)]);
+      return bodies.some((t) => [...forms].some((f) => t.includes(f)));
+    };
+    const gone = doomed.filter((it) => !named(it));
+    if (!gone.length) return null;
+    const goneIds = new Set(gone.map((it) => it.id));
+    const opf = pkg.opf.replace(/(<manifest\b[^>]*>)([\s\S]*?)(<\/manifest>)/, (all, open, inner, close) =>
+      open + inner.replace(/\n?[ \t]*<item\b[^>]*?(?:\/>|>\s*<\/item>)/g, (tag) => (goneIds.has(attrOf(tag, 'id')) ? '' : tag)) + close);
+    const itemsOf = (text) => [...new DOMParser().parseFromString(text, 'application/xml').getElementsByTagNameNS('*', 'item')];
+    const left = new DOMParser().parseFromString(opf, 'application/xml');
+    const ids = itemsOf(opf).map((el) => el.getAttribute('id'));
+    if (left.querySelector('parsererror') || ids.length !== itemsOf(pkg.opf).length - gone.length || ids.some((id) => goneIds.has(id))) {
+      throw new Error('הבדיקה של קובץ ההגדרות נכשלה');
+    }
+    return { files: [{ name: pkg.opfPath, data: opf }], removed: gone.map((it) => it.path) };
+  }
+
   // ---------- the window ----------
   const ed = { pkg: null, order: [], sel: new Set(), anchor: null, focus: null, undo: [], tiles: new Map(), urls: [], saving: false, seen: null };
   const changed = () => !!ed.pkg && (ed.order.length !== ed.pkg.pages.length || ed.order.some((i, k) => i !== k));
@@ -494,5 +537,5 @@ window.epvPages = (() => {
     });
   }
 
-  return { init, open, close, rewrite, readPackage, isOpen: () => $('pagesDialog').open, dirty: () => $('pagesDialog').open && changed() };
+  return { init, open, close, rewrite, readPackage, unusedPictures, isOpen: () => $('pagesDialog').open, dirty: () => $('pagesDialog').open && changed() };
 })();

@@ -127,6 +127,8 @@
       `[contenteditable] { outline: 2px solid ${v('--primary')} !important; outline-offset: 4px; border-radius: 2px; background-color: ${v('--primary-soft')} !important; caret-color: ${v('--primary')}; }`,
       // editing the book: a paragraph changed and not saved yet (the attribute is on the page shown only)
       `[data-epv-fix]:not([contenteditable]) { background-color: color-mix(in oklch, ${v('--warning')} 16%, transparent) !important; box-shadow: 0 0 0 4px color-mix(in oklch, ${v('--warning')} 16%, transparent); border-radius: 2px; }`,
+      // and a picture marked, to be deleted
+      `[data-epv-picked] { outline: 3px solid ${v('--danger')} !important; outline-offset: 3px; border-radius: 2px; }`,
     ];
     // reading in private: the headings take no room and show nothing - but they keep a box where they stand, so a
     // jump to one (the contents, a link) still finds its place, and a chapter that starts a page still does
@@ -1296,6 +1298,7 @@
   let lastPlace = '';   // the place of the page shown, as last told
   function onRelocate(e) {
     const { fraction, tocItem, cfi, time } = e.detail;
+    if (state.editing?.picked) placePicDelete();   // the button with its picture, or gone with it
     // A finger's tap ends with the page put back where it was (foliate-js: snap) - the same place, not the next
     // page: what the tap just brought up (the bars, a mark's note, the bar over chosen words) stays.
     const samePlace = !!cfi && cfi === lastPlace;
@@ -1400,7 +1403,7 @@
   function onLink(e) {
     const { a, href } = e.detail;
     // editing the book: a click on a link in a paragraph puts the caret there, it does not go anywhere
-    if (state.editing && a?.closest?.('[contenteditable]')) { e.preventDefault(); return; }
+    if (state.editing && (a?.closest?.('[contenteditable]') || a?.querySelector?.('img, svg, picture'))) { e.preventDefault(); return; }
     if (!isNoteRef(a)) return;
     e.preventDefault();
     showNote(a, href).catch(() => { hideNote(); state.view?.goTo(href); });
@@ -4016,7 +4019,8 @@
   // source of a chapter changed, orig: href -> its source before, fixes: [{ id, href, before, after }] - a
   // paragraph changed, its words before and now, active: the paragraph open now, touched / origNodes: the
   // paragraphs changed on the page shown and what they held before, fromPending: chapters shown from the
-  // edits, saving, told: whether the tab was told of changes not saved }
+  // edits, saving, told: whether the tab was told of changes not saved, picked: the picture marked { doc, unit },
+  // cuts: how many pictures were deleted, cutPics: their references { base: the chapter, ref } }
   const hrefOfDoc = (doc) => state.book?.sections[state.docs.get(doc)]?.id ?? null;
   const paraChanged = (a) => !!a?.session && (a.para.textContent !== a.session.before || a.para.childNodes.length !== a.snapshot.length);
   function editDirty() {
@@ -4032,6 +4036,7 @@
     state.editing = {
       source: state.source, texts: new Map(), pending: new Map(), orig: new Map(), fixes: [], nextId: 1,
       active: null, touched: new Set(), origNodes: new Map(), fromPending: new WeakSet(), saving: false, told: false,
+      picked: null, cuts: 0, cutPics: [],
     };
     for (const c of state.view.renderer?.getContents?.() || []) chapterText(hrefOfDoc(c.doc)).catch(() => {});
     renderCtNote();
@@ -4142,7 +4147,10 @@
 
   // moving inside the book while editing: the paragraph open is finished first, its change kept
   function editPause() {
-    if (state.editing && !state.editing.saving) leavePara(true);
+    if (state.editing && !state.editing.saving) {
+      leavePara(true);
+      unpickPicture();
+    }
     return false;
   }
 
@@ -4151,6 +4159,16 @@
     const ed = state.editing;
     if (!ed || ed.saving || e.button !== 0) return;
     const doc = e.target.ownerDocument;
+    // a picture: marked, to be deleted (and its chapter's source read meanwhile)
+    const found = pictureUnit(e.target);
+    if (found) {
+      e.preventDefault();
+      leavePara(true);
+      pickPicture(doc, found);
+      chapterText(hrefOfDoc(doc)).catch(() => {});
+      return;
+    }
+    unpickPicture();
     const para = epvEdit.paragraphOf(e.target);
     const target = para && para.textContent.trim() ? para : null;
     if (target && ed.active?.para === target) return;
@@ -4170,6 +4188,101 @@
       }
     }).catch((err) => toast('אי אפשר לערוך כאן: ' + reason(err), 'error'));
   }
+
+  // ----- a picture deleted -----
+  // A press on a picture while editing marks it (a frame), with "מחק תמונה" over it - Delete does the same, Esc
+  // or a press anywhere else lets it go. Deleted, the picture leaves the page at once with its frame: each parent
+  // that holds nothing but it (and, in a figure, its caption) - no empty box is left, and no caption without
+  // its picture. Its chapter's new source, in the memory, has it no more (edit.js: cut - checked as a paragraph
+  // is), and the save writes it with the paragraphs changed; the picture's file leaves the book too when no
+  // other file of the book names it, never the cover (pages.js: unusedPictures). A small sign in a line (under
+  // 48 pixels each way, as picturesFromBook tells them) is part of its paragraph, not a picture.
+  const UNIT_STOP = /^(html|body|section|article|main|aside|nav|header|footer)$/;
+  // the picture at a press, and what goes with it: { pic, unit }
+  function pictureUnit(target) {
+    let el = target?.closest?.('picture') || target?.closest?.('img');
+    if (!el) {
+      el = target?.closest?.('svg');
+      while (el?.parentElement?.closest('svg')) el = el.parentElement.closest('svg');
+    }
+    if (!el) return null;
+    const r = el.getBoundingClientRect();
+    if (r.width < 48 && r.height < 48) return null;
+    let unit = el;
+    for (let p = unit.parentElement; p && !UNIT_STOP.test(p.localName); p = p.parentElement) {
+      const alone = [...p.childNodes].every((n) => n === unit || n.nodeType === 8 || (n.nodeType === 3 && !n.data.trim())
+        || (n.nodeType === 1 && (n.localName === 'br' || (n.localName === 'figcaption' && p.localName === 'figure'))));
+      if (!alone) break;
+      unit = p;
+    }
+    return { pic: el, unit };
+  }
+  // marked: the picture in its frame - a figure whole, with the caption that goes with it
+  function pickPicture(doc, { pic, unit }) {
+    const ed = state.editing;
+    unpickPicture();
+    const mark = unit.querySelector('figcaption') ? unit : pic;
+    ed.picked = { doc, pic, unit, mark };
+    mark.dataset.epvPicked = '';
+    placePicDelete();
+    renderEditBar();
+  }
+  function unpickPicture() {
+    const ed = state.editing;
+    const p = ed?.picked;
+    if (!p) return;
+    ed.picked = null;
+    p.mark.removeAttribute('data-epv-picked');
+    $('picDelete').hidden = true;
+    renderEditBar();
+  }
+  // "מחק תמונה" at the top of the picture marked, in its middle, kept on the book's stage; a picture the
+  // page turned away from is let go
+  function placePicDelete() {
+    const p = state.editing?.picked;
+    const b = $('picDelete');
+    if (!p) { b.hidden = true; return; }
+    const f = p.doc.defaultView?.frameElement?.getBoundingClientRect();
+    const r = p.pic.getBoundingClientRect();
+    const s = $('stage').getBoundingClientRect();
+    const left = (f?.left || 0) + r.left;
+    const top = (f?.top || 0) + r.top;
+    if (!p.unit.isConnected || !f || left + r.width <= s.left || left >= s.right || top + r.height <= s.top || top >= s.bottom) {
+      unpickPicture();
+      return;
+    }
+    b.hidden = false;
+    const mid = (Math.max(left, s.left) + Math.min(left + r.width, s.right)) / 2;
+    b.style.left = Math.min(Math.max(mid - b.offsetWidth / 2, s.left + 8), s.right - b.offsetWidth - 8) + 'px';
+    b.style.top = Math.min(Math.max(top + 10, s.top + 8), s.bottom - b.offsetHeight - 8) + 'px';
+  }
+  async function deletePicked() {
+    const ed = state.editing;
+    const p = ed?.picked;
+    if (!p || ed.saving) return;
+    const href = hrefOfDoc(p.doc);
+    const item = state.book.resources?.manifest?.find((m) => m.href === href);
+    let out;
+    try {
+      const text = await chapterText(href);
+      if (state.editing !== ed || ed.picked !== p) return;
+      if (typeof text !== 'string') throw new epvEdit.EditError('המקור של הפרק לא נמצא בספר');
+      out = epvEdit.cut(p.unit, text, item?.mediaType || 'application/xhtml+xml');
+    } catch (e) {
+      toast(e instanceof epvEdit.EditError ? reason(e) : 'התמונה לא נמחקה: ' + reason(e), 'error');
+      return;
+    }
+    unpickPicture();
+    if (!ed.orig.has(href)) ed.orig.set(href, ed.texts.get(href));
+    ed.texts.set(href, out.text);
+    ed.pending.set(href, out.text);
+    ed.fromPending.add(p.doc);   // "סגור" brings it back: the chapter read again from the book
+    for (const ref of out.refs) ed.cutPics.push({ base: href, ref });
+    ed.cuts++;
+    p.unit.remove();
+    editChanged();
+  }
+  $('picDelete').addEventListener('click', deletePicked);
 
   // "ערוך" at words selected: the book in editing, with this paragraph open and the words still selected,
   // so that typing replaces them
@@ -4197,10 +4310,12 @@
     const ed = state.editing;
     if (!ed) return;
     const open = !!ed.active;
-    $('editHintIdle').hidden = open;
+    $('editHintIdle').hidden = open || !!ed.picked;
     $('editHintPara').hidden = !open;
+    $('editHintPic').hidden = open || !ed.picked;
     const n = ed.fixes.length + (paraChanged(ed.active) && !ed.active.para.dataset.epvFix ? 1 : 0);
-    $('editCount').textContent = !n ? '' : n === 1 ? 'פסקה אחת שונתה' : n + ' פסקאות שונו';
+    $('editCount').textContent = [!n ? '' : n === 1 ? 'פסקה אחת שונתה' : n + ' פסקאות שונו',
+      !ed.cuts ? '' : ed.cuts === 1 ? 'תמונה אחת נמחקה' : ed.cuts + ' תמונות נמחקו'].filter(Boolean).join(' · ');
     $('editSave').disabled = ed.saving || !editDirty();
   }
   // after every change: the bar, and the tab's mark of changes not saved
@@ -4229,7 +4344,13 @@
     if (e.key === 'Escape') {
       e.preventDefault();
       e.stopPropagation();
-      if (ed.active) leavePara(false); else closeEdit();
+      if (ed.active) leavePara(false); else if (ed.picked) unpickPicture(); else closeEdit();
+      return;
+    }
+    if (ed.picked && !ed.active && (e.key === 'Delete' || e.key === 'Backspace')) {
+      e.preventDefault();
+      e.stopPropagation();
+      deletePicked();
       return;
     }
     if (!ed.active?.para.contains(e.target) || (inShell && keyOfStrip(e))) return;
@@ -4244,10 +4365,15 @@
     const ed = state.editing;
     if (!ed) return;
     if ((e.metaKey || e.ctrlKey) && e.code === 'KeyS') { e.preventDefault(); saveEdit(); return; }
-    if (e.key !== 'Escape' || e.defaultPrevented || document.querySelector('[popover]:popover-open, dialog[open]')
-      || e.target?.closest?.('input, textarea, select')) return;
+    if (e.defaultPrevented || document.querySelector('[popover]:popover-open, dialog[open]') || e.target?.closest?.('input, textarea, select')) return;
+    if (ed.picked && !ed.active && (e.key === 'Delete' || e.key === 'Backspace')) {
+      e.preventDefault();
+      deletePicked();
+      return;
+    }
+    if (e.key !== 'Escape') return;
     e.preventDefault();
-    if (ed.active) leavePara(false); else closeEdit();
+    if (ed.active) leavePara(false); else if (ed.picked) unpickPicture(); else closeEdit();
   });
 
   // The editing over: the page shown as it stands (saved, or put back), nothing open, nothing marked.
@@ -4259,6 +4385,8 @@
       ed.active.para.removeAttribute('spellcheck');
       ed.active.doc.getSelection()?.removeAllRanges();
     }
+    ed.picked?.mark.removeAttribute('data-epv-picked');
+    $('picDelete').hidden = true;
     for (const c of state.view?.renderer?.getContents?.() || []) {
       for (const el of c.doc.querySelectorAll('[data-epv-fix]')) el.removeAttribute('data-epv-fix');
     }
@@ -4274,7 +4402,7 @@
   async function closeEdit() {
     const ed = state.editing;
     if (!ed || ed.saving) return;
-    if (editDirty() && !confirm('התיקונים בטקסט של הספר לא נשמרו. לסגור בלי לשמור?')) return;
+    if (editDirty() && !confirm((ed.cuts ? 'השינויים בספר לא נשמרו' : 'התיקונים בטקסט של הספר לא נשמרו') + '. לסגור בלי לשמור?')) return;
     leavePara(false);
     // A chapter shown from the edits is read again from the book: the book opens again, at the same place.
     // Otherwise each paragraph changed on the page gets back what it held.
@@ -4304,20 +4432,35 @@
     renderEditBar();
     $('editSave').textContent = 'שומר…';
     const n = ed.fixes.length;
+    const cuts = ed.cuts;
     const what = n > 1 ? n + ' תיקונים נשמרו' : n === 1 ? 'התיקון נשמר' : 'השינוי נשמר';
+    const gone = cuts > 1 ? cuts + ' תמונות נמחקו' : 'התמונה נמחקה';
     try {
       // claude_translate's folder is asked for writing first, while the key press still counts as the reader's
       const ct = state.generated && n ? await ctWritable() : null;
-      const how = await epvBook.writeFiles(state.source, [...ed.pending].map(([name, data]) => ({ name, data })));
+      let files = [...ed.pending].map(([name, data]) => ({ name, data }));
+      let removed = [];
+      if (ed.cutPics.length) {
+        // the book's own permission too, before the whole book is read for the pictures no file names now
+        if (state.source.handle && !(await epvBook.canWrite(state.source.handle))) throw new Error('לא ניתנה הרשאה לכתוב לספר.');
+        const out = await epvPages.unusedPictures(state.source, ed.cutPics, ed.pending).catch((e) => { console.error(e); return null; });
+        if (out) {
+          files = files.concat(out.files);
+          removed = out.removed;
+        }
+      }
+      const how = await epvBook.writeFiles(state.source, files, removed);
       const fixes = ed.fixes.map(({ before, after }) => ({ before, after }));
       ed.saving = false;
       endEdit();
       if (how !== 'file') {
-        toast('אין גישה לכתוב לקובץ: הספר עם ' + (n > 1 ? 'התיקונים' : 'התיקון') + ' ירד לתיקיית ההורדות', 'error');
+        toast('אין גישה לכתוב לקובץ: הספר עם ' + (n + cuts > 1 ? 'השינויים' : n ? 'התיקון' : 'השינוי') + ' ירד לתיקיית ההורדות', 'error');
         return;
       }
+      // a book claude_translate builds: its list of fixes holds words, not pictures - a new build brings them back
+      const back = cuts && state.generated ? '. בנייה חדשה של הספר בפרוייקט התרגום תחזיר ' + (cuts > 1 ? 'אותן' : 'אותה') : '';
       if (!ct) {
-        toast(what + ' בספר');
+        toast((n ? what + ' בספר' + (cuts ? ' ו' + (cuts > 1 ? '־' : '') + gone : '') : cuts ? gone + ' מהספר' : what + ' בספר') + back);
         return;
       }
       const failed = [];
@@ -4329,7 +4472,7 @@
           failed.push(reason(e));
         }
       }
-      if (!failed.length) toast(what + ' בספר וברשימת התיקונים של פרוייקט התרגום-לוח הבקרה');
+      if (!failed.length) toast(what + ' בספר וברשימת התיקונים של פרוייקט התרגום-לוח הבקרה' + (cuts ? '. ' + gone + back.replace(/^\./, ',') : ''));
       else {
         const which = n === 1 ? 'הוא לא נרשם' : failed.length === n ? 'הם לא נרשמו' : failed.length + ' מהם לא נרשמו';
         toast(what + ' בספר. בפרוייקט התרגום-לוח הבקרה ' + which + ': ' + failed[0], 'error');
@@ -4339,7 +4482,7 @@
       ed.saving = false;
       $('editSave').textContent = 'שמור בספר';
       renderEditBar();
-      toast((n > 1 ? 'התיקונים לא נשמרו: ' : 'התיקון לא נשמר: ') + reason(e), 'error');
+      toast((n + cuts > 1 ? 'השינויים לא נשמרו: ' : n ? 'התיקון לא נשמר: ' : 'המחיקה לא נשמרה: ') + reason(e), 'error');
     }
   }
   $('editSave').addEventListener('click', saveEdit);

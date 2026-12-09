@@ -1320,6 +1320,15 @@ body:not(.has-book) #btnEditBook, body:not(.has-book) #btnHandoff { display: non
 #editCount:empty { display: none; }
 #editWarn { max-width: 330px; color: var(--warning); font-size: 12px; line-height: 1.35; }
 #editWarn.ok { color: var(--text-muted); }
+/* a narrow screen: the hint in lines, and once something changed - only how much; a touch screen has no
+   Delete and no Esc - the button on the picture says it */
+@media (max-width: 600px) {
+  .edit-card .hint { white-space: normal; }
+  .edit-card:has(#editCount:not(:empty)) .hint { display: none; }
+}
+@media (hover: none) { #editHintPic { display: none; } }
+#picDelete { position: fixed; z-index: 16; box-shadow: var(--shadow); background: var(--surface); }
+#picDelete[hidden] { display: none; }
 
 #toast {
   position: fixed;
@@ -1578,11 +1587,14 @@ body:not(.has-book) #btnEditBook, body:not(.has-book) #btnHandoff { display: non
           <button class="btn" id="ttsStop" type="button">עצור</button>
         </div>
       </div>
+      <!-- over the picture marked in the editing (reader.js: placePicDelete) -->
+      <button class="btn danger" id="picDelete" type="button" hidden>מחק תמונה</button>
       <div id="editBar" hidden>
         <!-- editing the book (reader.js: beginEdit): a paragraph at a time, as many as wanted, one save -->
         <div class="edit-card">
-          <span class="hint" id="editHintIdle">עריכת הספר · לוחצים על פסקה ומקלידים</span>
+          <span class="hint" id="editHintIdle">עריכת הספר · לוחצים על פסקה ומקלידים, או על תמונה כדי למחוק אותה</span>
           <span class="hint" id="editHintPara" hidden>עריכת הספר · <kbd>Enter</kbd> סיום הפסקה · <kbd>Esc</kbd> ביטול השינוי בה</span>
+          <span class="hint" id="editHintPic" hidden>התמונה מסומנת · <kbd>Delete</kbd> מחיקה · <kbd>Esc</kbd> ביטול הסימון</span>
           <span id="editCount"></span>
           <span id="editWarn" hidden></span>
           <button class="btn" id="ctConnect" type="button" hidden>חבר את פרוייקט התרגום-לוח הבקרה</button>

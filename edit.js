@@ -229,5 +229,37 @@ window.epvEdit = (() => {
     if (a.count !== b.count || a.text !== b.text) throw new EditError('הבדיקה נכשלה: השינוי נגע גם מחוץ לפסקה');
   }
 
-  return { BLOCKS, paragraphOf, prepare, commit, settle, scanTags, elementRange, EditError };
+  // Taking an element out of a chapter - a picture, with its frame when the frame holds nothing else (reader.js:
+  // pictureUnit). The shown element is matched to the source as a paragraph is (prepare), and the source text
+  // from its start tag to the end of its end tag is cut out: every other character stays. The result is parsed
+  // and compared before it may be written - the same chapter without that element and what is in it. Back: the
+  // new text, and the references to pictures the element held (src, href), as the source writes them.
+  function cut(shown, sourceText, mediaType) {
+    const srcDoc = parse(sourceText, /xml/.test(mediaType || ''));
+    if (!srcDoc) throw new EditError('עריכה אפשרית רק בפרקים שכתובים ב־XHTML תקין');
+    const shownAll = [...shown.ownerDocument.body.querySelectorAll('*')];
+    const srcAll = [...srcDoc.body.querySelectorAll('*')].filter((e) => e.localName !== 'script');
+    if (shownAll.length !== srcAll.length || shownAll.some((e, i) => e.localName !== srcAll[i].localName)) {
+      throw new EditError('הפרק המוצג אינו תואם למקור שלו');
+    }
+    const srcEl = srcAll[shownAll.indexOf(shown)];
+    if (!srcEl || withoutScripts(srcEl).textContent !== shown.textContent) throw new EditError('התמונה לא נמצאה במקור של הפרק');
+    const ordinal = [...srcDoc.querySelectorAll('*')].indexOf(srcEl);
+    const range = elementRange(sourceText, ordinal, false);
+    if (range.open.local !== srcEl.localName) throw new EditError('התמונה לא נמצאה במקור של הפרק');
+    const text = sourceText.slice(0, range.open.start) + sourceText.slice(range.closeEnd);
+    const doc = parse(text, true);
+    if (!doc) throw new EditError('המחיקה שברה את מבנה הפרק');
+    const root = srcDoc.documentElement.cloneNode(true);
+    [root, ...root.querySelectorAll('*')][ordinal].remove();
+    if (doc.querySelectorAll('*').length !== root.querySelectorAll('*').length + 1 || doc.documentElement.textContent !== root.textContent) {
+      throw new EditError('הבדיקה נכשלה: המחיקה נגעה גם במה שמסביב לתמונה');
+    }
+    const refs = [srcEl, ...srcEl.querySelectorAll('*')].filter((e) => e.localName === 'img' || e.localName === 'image')
+      .map((e) => e.getAttribute('src') ?? e.getAttributeNS('http://www.w3.org/1999/xlink', 'href') ?? e.getAttribute('href'))
+      .filter(Boolean);
+    return { text, refs };
+  }
+
+  return { BLOCKS, paragraphOf, prepare, commit, settle, cut, scanTags, elementRange, EditError };
 })();
