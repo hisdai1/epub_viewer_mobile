@@ -21,8 +21,8 @@
 <!-- the look chosen last (theme, palette), before anything is drawn: the same file as md_viewer's -->
 <script src="look.js"></script>
 <style>
-/* Colours, as in md_viewer: a palette is three numbers (--h, --c, --t, from look.js) and every colour is an
-   OKLCH of them, in the light theme and in the dark one. */
+/* Colours: a palette is three numbers (--h, --c, --t, from look.js) that the reader's own colours are an OKLCH
+   of, in the light theme and in the dark one - and the colours of the book's page and its text (--page-l ...). */
 :root {
   --bg: oklch(.972 var(--t) var(--h));
   --surface: oklch(.995 calc(var(--t) * .5) var(--h));
@@ -44,13 +44,14 @@
   --danger-light: #fbe8e5;
   --shadow: 0 8px 28px oklch(.25 .03 var(--h) / .2);
   --radius: 6px;
-  /* the book's page and its text: the palette's own colour, as in Readest's reading themes (look.js: --p, --pl) */
-  --paper: oklch(var(--pl) var(--p) var(--h));
-  --paper-2: oklch(calc(var(--pl) - .035) calc(var(--p) * 1.15) var(--h));
-  --paper-line: oklch(calc(var(--pl) - .08) calc(var(--p) * 1.3) var(--h));
-  --paper-line-strong: oklch(calc(var(--pl) - .17) calc(var(--p) * 1.4) var(--h));
-  --ink: oklch(.32 calc(var(--p) * 1.3) var(--h));
-  --ink-muted: oklch(.5 calc(var(--p) * 1.2) var(--h));
+  /* the book's page and its text: Readest's reading themes, their own colours (look.js: --page-l, --text-l);
+     the other shades are the page mixed with its text, as Readest darkens its page for them */
+  --paper: var(--page-l);
+  --paper-2: color-mix(in oklch, var(--page-l) 95%, var(--text-l));
+  --paper-line: color-mix(in oklch, var(--page-l) 86%, var(--text-l));
+  --paper-line-strong: color-mix(in oklch, var(--page-l) 70%, var(--text-l));
+  --ink: var(--text-l);
+  --ink-muted: color-mix(in oklch, var(--text-l) 66%, var(--page-l));
   color-scheme: light;
 }
 @media (prefers-color-scheme: dark) {
@@ -74,12 +75,12 @@
     --danger: #ef7462;
     --danger-light: #3d1f1b;
     --shadow: 0 8px 28px rgba(0, 0, 0, .5);
-    --paper: oklch(.31 calc(var(--p) * .8) var(--h));
-    --paper-2: oklch(.35 calc(var(--p) * .8) var(--h));
-    --paper-line: oklch(.4 calc(var(--p) * .85) var(--h));
-    --paper-line-strong: oklch(.5 calc(var(--p) * .9) var(--h));
-    --ink: oklch(.87 calc(var(--p) * 1.2) var(--h));
-    --ink-muted: oklch(.7 calc(var(--p) * 1.1) var(--h));
+    --paper: var(--page-d);
+    --paper-2: color-mix(in oklch, var(--page-d) 93%, var(--text-d));
+    --paper-line: color-mix(in oklch, var(--page-d) 84%, var(--text-d));
+    --paper-line-strong: color-mix(in oklch, var(--page-d) 66%, var(--text-d));
+    --ink: var(--text-d);
+    --ink-muted: color-mix(in oklch, var(--text-d) 68%, var(--page-d));
     color-scheme: dark;
   }
 }
@@ -103,12 +104,12 @@
   --danger: #ef7462;
   --danger-light: #3d1f1b;
   --shadow: 0 8px 28px rgba(0, 0, 0, .5);
-  --paper: oklch(.31 calc(var(--p) * .8) var(--h));
-  --paper-2: oklch(.35 calc(var(--p) * .8) var(--h));
-  --paper-line: oklch(.4 calc(var(--p) * .85) var(--h));
-  --paper-line-strong: oklch(.5 calc(var(--p) * .9) var(--h));
-  --ink: oklch(.87 calc(var(--p) * 1.2) var(--h));
-  --ink-muted: oklch(.7 calc(var(--p) * 1.1) var(--h));
+  --paper: var(--page-d);
+  --paper-2: color-mix(in oklch, var(--page-d) 93%, var(--text-d));
+  --paper-line: color-mix(in oklch, var(--page-d) 84%, var(--text-d));
+  --paper-line-strong: color-mix(in oklch, var(--page-d) 66%, var(--text-d));
+  --ink: var(--text-d);
+  --ink-muted: color-mix(in oklch, var(--text-d) 68%, var(--page-d));
   color-scheme: dark;
 }
 
@@ -196,11 +197,9 @@ button { font: inherit; color: inherit; }
 /* a toolbar button with a word, that stays pressed (the source under each paragraph) */
 .bar-word { display: inline-flex; align-items: center; gap: 5px; }
 .bar-word[aria-pressed="true"] { background: var(--primary-soft); color: var(--primary-strong); }
-/* The toolbar in the palette's colour, as md_viewer's: its icons, and its quiet buttons with a word ("מראה").
-   Pressed, or with its menu open: a soft background, so a pressed icon still stands out among the others.
-   (A phone's bar stays as it was: inapp.css. The site on a computer - .folders, inapp.js - has the computer's.) */
-:is(html:not(.inapp), html.folders) .toolbar :is(.bar-icon, .btn.ghost) { color: var(--primary); }
-:is(html:not(.inapp), html.folders) .toolbar :is(.bar-icon, .btn.ghost):is(:hover:not(:disabled), [aria-expanded="true"]),
+/* The toolbar's icons in the colour of the text, as Readest's: the accent only for what is on now - a pressed
+   icon, on a soft background, so it stands out among the others. (The site on a computer - .folders, inapp.js -
+   has the computer's bar; a phone's is inapp.css's.) */
 :is(html:not(.inapp), html.folders) .toolbar .bar-icon[aria-pressed="true"] { background: var(--primary-soft); color: var(--primary-strong); }
 /* the reader's own actions, where the file menu stood (barApp); a line between them and a book's own buttons */
 .bar-app { display: flex; align-items: center; gap: 4px; flex: none; }
@@ -326,7 +325,7 @@ body:not(.has-book) #flowSeg { visibility: hidden; }
   width: 26px;
   height: 26px;
   border-radius: 50%;
-  background: conic-gradient(from 200deg, oklch(.6 var(--c) var(--h)) 0 50%, oklch(var(--pl) var(--p) var(--h)) 0);
+  background: conic-gradient(from 200deg, var(--text-l) 0 50%, var(--page-l) 0);
   box-shadow: 0 0 0 1px var(--border-strong);
 }
 .swatch[aria-pressed="true"] { color: var(--text); font-weight: 600; }
