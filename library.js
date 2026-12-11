@@ -1,4 +1,4 @@
-// A library: every book (.epub, and a folder that is an unpacked .epub) in a folder the reader added and in
+// A library: every book (.epub, a folder that is an unpacked .epub, and .pdf) in a folder the reader added and in
 // all the folders under it, shown as Readest shows its library - a grid of covers or a list, grouped by the
 // options Readest offers, sorted by its keys - or a table, a row to a book, sorted by its column heads. Each
 // library keeps its own way of being shown: the view, the size of the covers, the density of the rows,
@@ -17,6 +17,12 @@
 // with choices of its own. Each book stays its library's: it is opened from that library's folder, its
 // details are written into that library's kept list, and its marks into that library's file (sync.js).
 // Grouped by folders, the libraries are the first level; in the table, a column says the library.
+//
+// PDF files are books of the library too (pdfbook.js reads their details and draws their covers), but a
+// library shows the EPUB books alone unless asked ("סוג הקבצים" in the view menu: EPUB, PDF or both, kept for
+// each library): a folder of books made from PDFs keeps the PDFs beside them, and every book would be there
+// twice. The choice is there only in a library that has both kinds; one of PDFs alone shows them. "הספרים
+// שלי" of the site (inapp.js) shows both: what is there was put there one book at a time.
 'use strict';
 window.epvLibrary = (() => {
   let api = null;          // what reader.js gives: see init
@@ -55,7 +61,24 @@ window.epvLibrary = (() => {
   const NAMED = ['title', 'author', 'series', 'library'];   // sorted from א; the others, from the most
   const STATUS = { unread: 'לא נקרא', reading: 'בקריאה', finished: 'נקרא', abandoned: 'בהמתנה' };
   const SIZE = { min: 90, max: 240, normal: 140, tiny: 100 };   // the width of a cover, in pixels; tiny: covers only
-  const DEFAULTS = { view: 'grid', size: String(SIZE.normal), density: 'roomy', under: 'full', fit: 'crop', group: 'none', sort: 'read', asc: 'false', then: 'none', thenAsc: 'true' };
+  const DEFAULTS = { view: 'grid', size: String(SIZE.normal), density: 'roomy', under: 'full', fit: 'crop', group: 'none', sort: 'read', asc: 'false', then: 'none', thenAsc: 'true', types: 'epub' };
+  // the kinds of files shown: each library its own, never the last chosen in another - a new library shows
+  // its EPUB books (choose, adopt)
+  const TYPES = ['epub', 'pdf', 'all'];
+  const OWN_ONLY = ['types'];
+  const inAppShelf = (id) => !!window.epvInApp && id === epvInApp.LIB_ID;
+  const typesOf = (id) => {
+    const v = api.store.get(own(id, 'types'));
+    return TYPES.includes(v) ? v : inAppShelf(id) ? 'all' : 'epub';
+  };
+  // the books of a list that are shown, by the library's choice - all of them where there is one kind only
+  function ofTypes(list, types) {
+    if (types === 'all') return list;
+    const pdf = list.filter((b) => b.kind === 'pdf');
+    if (!pdf.length || pdf.length === list.length) return list;
+    return types === 'pdf' ? pdf : list.filter((b) => b.kind !== 'pdf');
+  }
+  const mixed = (list) => list.some((b) => b.kind === 'pdf') && list.some((b) => b.kind !== 'pdf');
   // A library's own choice ('epv.lib.<id>.<key>'), else the last choice made in any ('epv.lib.<key>').
   const own = (id, key) => 'epv.lib.' + id + '.' + key;
   const setting = (key, fallback, allowed) => {
@@ -70,7 +93,7 @@ window.epvLibrary = (() => {
       api.store.set(own(current.id, key), value);
       if (!current.virtual) keepView(current);
     }
-    if (value !== 'library') api.store.set('epv.lib.' + key, value);   // a choice no single library has
+    if (value !== 'library' && !OWN_ONLY.includes(key)) api.store.set('epv.lib.' + key, value);   // a choice no single library has
   }
   // A library's choices are kept also on the disk, in the file in its folder (sync.js), with the time they
   // were made: a browser whose storage was cleared, or another computer, shows the library as it was left.
@@ -101,6 +124,7 @@ window.epvLibrary = (() => {
   // A library shown with no choices of its own takes the last ones made, and from then on keeps its own.
   function adopt(id) {
     for (const [key, fallback] of Object.entries(DEFAULTS)) {
+      if (OWN_ONLY.includes(key)) continue;
       if (api.store.get(own(id, key)) === null) api.store.set(own(id, key), api.store.get('epv.lib.' + key) ?? fallback);
     }
   }
@@ -115,6 +139,7 @@ window.epvLibrary = (() => {
     asc: setting('asc', 'false') === 'true',
     then: setting('then', 'none', ['none', ...sorts().map((s) => s[0])]),
     thenAsc: setting('thenAsc', 'true') === 'true',
+    types: current ? typesOf(current.id) : 'epub',
   });
 
   // ---------- reading a book's details from its package document ----------
@@ -122,6 +147,7 @@ window.epvLibrary = (() => {
   // subtitle, publisher and translators, for the book card).
   const META_VERSION = 2;
   async function readMeta(source) {
+    if (source.kind === 'pdf') return readPdfMeta(source.file);
     const container = await source.loadText('META-INF/container.xml');
     const opfPath = /full-path\s*=\s*["']([^"']+)["']/.exec(container || '')?.[1];
     if (!opfPath) throw new Error('no package document');
@@ -182,6 +208,32 @@ window.epvLibrary = (() => {
       published: text(all('date')[0]),
       cover: coverUrl,
       coverStyle,   // a cover drawn in the reader: its style (coverart.js), for the next book of its series
+    };
+  }
+
+  // A PDF's details, as pdfbook.js reads them: its title (else its file's name), author, language, pages, and
+  // its first page as the cover. Known by its file's name, as an EPUB without an identifier.
+  async function readPdfMeta(file) {
+    const d = await epvPdf.details(file);
+    return {
+      v: META_VERSION,
+      generated: false,
+      bookId: idOf('', file.name),
+      identifier: '',
+      title: d.title || file.name.replace(/\.pdf$/i, ''),
+      subtitle: '',
+      authors: d.author ? [d.author] : [],
+      translators: [],
+      publisher: d.publisher || '',
+      description: (d.description || '').slice(0, 20000),
+      series: '',
+      seriesIndex: null,
+      subjects: [],
+      language: d.language || '',
+      published: '',
+      pages: d.pages,
+      cover: d.cover ? await api.thumbnail(d.cover, 180) : null,
+      coverStyle: '',
     };
   }
 
@@ -250,7 +302,7 @@ window.epvLibrary = (() => {
       if (name.startsWith('.')) continue;
       const path = prefix + name;
       if (child.kind === 'file') {
-        if (/\.epub$/i.test(name)) out.push([path, child]);
+        if (/\.(epub|pdf)$/i.test(name)) out.push([path, child]);
       } else if (/\.epub$/i.test(name)) {
         out.push([path, child]);   // a book kept as a folder
       } else {
@@ -311,14 +363,14 @@ window.epvLibrary = (() => {
     let done = 0;
     const worker = async () => {
       for (let job = todo.shift(); job; job = todo.shift()) {
-        const entry = { path: job.path, kind: job.handle.kind === 'file' ? 'zip' : 'folder', size: job.size, mtime: job.mtime, added: job.added };
+        const entry = { path: job.path, kind: job.handle.kind !== 'file' ? 'folder' : /\.pdf$/i.test(job.path) ? 'pdf' : 'zip', size: job.size, mtime: job.mtime, added: job.added };
         try {
-          const source = entry.kind === 'zip' ? await epvBook.fromZip(await job.handle.getFile(), job.handle) : await epvBook.fromFolder(job.handle);
+          const source = entry.kind !== 'folder' ? await epvBook.fromFile(await job.handle.getFile(), job.handle) : await epvBook.fromFolder(job.handle);
           Object.assign(entry, await readMeta(source));
           // a cover changed in the file: the list of the books read last keeps the new one too
           if (job.was && !job.was.error && job.was.cover !== entry.cover) api.coverChanged?.(entry.bookId, entry.cover);
         } catch (e) {
-          Object.assign(entry, { v: META_VERSION, bookId: job.path, title: job.path.split('/').pop().replace(/\.epub$/i, ''), authors: [], subjects: [], error: true });
+          Object.assign(entry, { v: META_VERSION, bookId: job.path, title: job.path.split('/').pop().replace(/\.(epub|pdf)$/i, ''), authors: [], subjects: [], error: true });
         }
         out.push(entry);
         done++;
@@ -498,8 +550,9 @@ window.epvLibrary = (() => {
   const norm = (s) => (s || '').replace(/[֑-ׇ]/g, '').toLocaleLowerCase('he');
   function visible() {
     const q = norm($('shelfSearch').value.trim());
-    if (!q) return books;
-    return books.filter((b) => norm([b.title, authorText(b), b.series, ...(b.subjects || []), ...epvCard.tagsOf(b.bookId), b.path,
+    const shown = ofTypes(books, prefs().types);
+    if (!q) return shown;
+    return shown.filter((b) => norm([b.title, authorText(b), b.series, ...(b.subjects || []), ...epvCard.tagsOf(b.bookId), b.path,
       virtual() ? libOf(b)?.name : ''].join(' ')).includes(q));
   }
   // the library a book is in, with the sign of a library - as the search of "כל הספריות" shows it
@@ -737,7 +790,8 @@ window.epvLibrary = (() => {
     const items = $('shelfItems');
     applyLook(p);
     items.replaceChildren(...(p.view === 'table' ? [tableHead(p)] : []), ...groups.map((g) => groupTile(g, p.view)), ...sortBooks(loose, p, inSeries).map((b) => bookTile(b, p.view, inSeries)));
-    $('shelfCount').textContent = books.length === 1 ? 'ספר אחד' : books.length + ' ספרים';
+    const counted = ofTypes(books, p.types).length;
+    $('shelfCount').textContent = counted === 1 ? 'ספר אחד' : counted + ' ספרים';
     $('shelfFolder').textContent = current.name;
     $('shelfEmpty').hidden = !!(groups.length || loose.length) || !!scanning || (virtual() && !!progress.size);
     $('shelfEmpty').textContent = $('shelfSearch').value.trim() ? (virtual() ? 'לא נמצא ספר כזה באף ספרייה.' : 'לא נמצא ספר כזה בספרייה.')
@@ -819,8 +873,13 @@ window.epvLibrary = (() => {
     fill($('shelfSorts'), sorts(), p.sort, 'sort');
     fill($('shelfThens'), [['none', 'בלי'], ...sorts().filter((s) => s[0] !== p.sort)], p.then, 'then');
     fill($('shelfOrder'), [['true', 'עולה'], ['false', 'יורד']], String(p.asc), 'asc');
+    // the kinds of files: in a library that has both
+    const both = mixed(books);
+    $('shelfTypesLook').hidden = !both;
+    fill($('shelfTypes'), [['epub', 'EPUB'], ['pdf', 'PDF'], ['all', 'שניהם']], p.types, 'types');
     const sortName = sorts().find((s) => s[0] === p.sort)[1];
-    $('shelfViewBtn').querySelector('span').textContent = groupNames.find((g) => g[0] === p.group)[1] + ' · ' + sortName;
+    $('shelfViewBtn').querySelector('span').textContent = groupNames.find((g) => g[0] === p.group)[1] + ' · ' + sortName
+      + (both && p.types !== 'epub' ? ' · ' + (p.types === 'pdf' ? 'PDF' : 'EPUB ו־PDF') : '');
     $('shelfSortNow').textContent = '· ' + sortName + (p.asc ? ' ↑' : ' ↓');
     $('shelfThenNow').textContent = p.then === 'none' ? '' : '· ' + sorts().find((s) => s[0] === p.then)[1];
     // what is said of one library, and is not so of all of them - nor of "הספרים שלי" of the site (inapp.js):
@@ -860,7 +919,7 @@ window.epvLibrary = (() => {
   // how many books a library had at its last scan, for the lists
   async function count(id) {
     const cache = await cacheOf(id);
-    return Array.isArray(cache?.books) ? cache.books.length : null;
+    return Array.isArray(cache?.books) ? ofTypes(cache.books, typesOf(id)).length : null;
   }
   // ---------- a library whose folder is gone ----------
   // Chrome keeps a folder by its place on the disk: renamed or moved there (by the Finder, by a program), the
@@ -1057,7 +1116,7 @@ window.epvLibrary = (() => {
   async function hasBook(dir) {
     for await (const [name, child] of dir.entries()) {
       if (name.startsWith('.')) continue;
-      if (/\.epub$/i.test(name)) return true;
+      if (/\.epub$/i.test(name) || (child.kind === 'file' && /\.pdf$/i.test(name))) return true;
       if (child.kind === 'directory' && (await hasBook(child))) return true;
     }
     return false;
@@ -1201,7 +1260,8 @@ window.epvLibrary = (() => {
       return { lib, cached: !!cache, books: Array.isArray(cache?.books) ? cache.books : [], lost: await lostOf(lib) };
     }));
   }
-  function libTile({ lib, cached, books: all, lost }, n) {
+  function libTile({ lib, cached, books: every, lost }, n) {
+    const all = ofTypes(every, typesOf(lib.id));
     const reading = all.filter((b) => statusOf(b) === 'reading');
     const order = [...all].sort((a, b) => (statusOf(b) === 'reading') - (statusOf(a) === 'reading') || readAt(b) - readAt(a)
       || (b.added || 0) - (a.added || 0) || collator.compare(a.path, b.path));
@@ -1390,8 +1450,8 @@ window.epvLibrary = (() => {
     $('allLibsStatus').hidden = !q;
     if (!q) { $('allLibsHits').replaceChildren(); return; }
     const hits = [];
-    for (const { lib, books: all } of allData) {
-      for (const b of all) {
+    for (const { lib, books: every } of allData) {
+      for (const b of ofTypes(every, typesOf(lib.id))) {
         if (norm([b.title, authorText(b), b.series, ...(b.subjects || []), ...epvCard.tagsOf(b.bookId), b.path].join(' ')).includes(q)) hits.push({ lib, b });
       }
     }
@@ -1948,7 +2008,7 @@ window.epvLibrary = (() => {
     // the folders of the libraries searched: one asked for, if need be (a click allows one question); in "כל
     // הספרים", the books of a library that may not be read are passed over, and that is said
     // (each book with its library and key as they are now: "כל הספרים" may read the libraries again meanwhile)
-    const all = books.filter((b) => !b.error).map((b) => ({ b, lib: libOf(b), key: keyOf(b) })).filter((x) => x.lib);
+    const all = ofTypes(books, prefs().types).filter((b) => !b.error).map((b) => ({ b, lib: libOf(b), key: keyOf(b) })).filter((x) => x.lib);
     const libs = [...new Map(all.map((x) => [x.lib.id, x.lib])).values()];
     const allowed = new Set();
     for (const l of libs) if (await api.allowRead(l.root)) allowed.add(l.id);
@@ -1975,10 +2035,11 @@ window.epvLibrary = (() => {
     for (const { b, lib, key } of list) {
       if (deep !== run || run.stop) break;
       const hits = [];
+      let book = null;
       try {
         const handle = await handleIn(lib.root, b.path);
-        const source = handle.kind === 'file' ? await epvBook.fromZip(await handle.getFile(), handle) : await epvBook.fromFolder(handle);
-        const book = await new foliate.EPUB(source).init();
+        const source = handle.kind === 'file' ? await epvBook.fromFile(await handle.getFile(), handle) : await epvBook.fromFolder(handle);
+        book = await epvBook.bookOf(source);
         for (const [index, section] of book.sections.entries()) {
           if (!section.createDocument || hits.length >= PER_BOOK || deep !== run || run.stop) break;
           const doc = await section.createDocument();
@@ -1989,6 +2050,7 @@ window.epvLibrary = (() => {
           }
         }
       } catch (e) { /* a book that cannot be read is passed over */ }
+      if (book?.pdf) book.destroy();   // a PDF holds the engine's memory until it is closed
       done++;
       if (hits.length && deep === run) {
         found++;
@@ -2061,8 +2123,9 @@ window.epvLibrary = (() => {
     epvCard.open(cardOf(b, lib), {
       onRead: () => openKey(key), onReadAt: (href, find) => openKey(key, href, find), syncLib: lib, onChange: render,
       onDelete: () => deleteBook(key), deleteWords: deleteWords(b),
-      onSave: (edits) => saveInto(key, (source) => writeMeta(source, edits)),
-      onSaveCover: async (blob, extra) => {
+      // a PDF is read only: no details or cover written into it
+      onSave: b.kind === 'pdf' ? null : (edits) => saveInto(key, (source) => writeMeta(source, edits)),
+      onSaveCover: b.kind === 'pdf' ? null : async (blob, extra) => {
         const card = await saveInto(key, (source) => writeCover(source, blob, extra));
         if (extra?.edits?.series) api.store.set('epv.artSeries:' + lib.id, extra.edits.series);   // the series to go on with
         return card;
@@ -2156,7 +2219,7 @@ window.epvLibrary = (() => {
     const b = bookAt(key);
     const lib = b && libOf(b);
     if (!b || !lib) return false;
-    const title = b.title || b.path.split('/').pop().replace(/\.epub$/i, '');
+    const title = b.title || b.path.split('/').pop().replace(/\.(epub|pdf)$/i, '');
     const mine = inAppLib(lib);
     try {
       if (mine) {

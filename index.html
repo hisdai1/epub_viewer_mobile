@@ -217,6 +217,10 @@ html.inapp:not(.folders) :is(#barApp, #barSep, #btnEditBook, #btnHandoff) { disp
 .toolbar.measure .bar-end > * { flex-shrink: 0; }
 /* the editing button: a book of text - its text corrected; a book of fixed pages - its pages put in order */
 #btnEditBook .ico-pages, body.fixed-book #btnEditBook .ico-text { display: none; }
+body.pdf-book #btnEditBook { display: none; }   /* a PDF is read only */
+/* and not read aloud: the text over its pages comes in the order it was written into the file - running heads,
+   page numbers, columns side by side - and a scanned page has none */
+body.pdf-book #btnTts { display: none; }
 body.fixed-book #btnEditBook .ico-pages { display: block; }
 .recent-list:empty { display: none; }
 /* our tooltip: the browser's shows late, not after a click, and on a Mac not in a window behind */
@@ -1503,7 +1507,7 @@ body:not(.has-book) #btnEditBook, body:not(.has-book) #btnHandoff { display: non
         <div class="empty-card">
           <svg class="ico" viewBox="0 0 24 24"><path d="M3 5.5c3-1.3 6-1.3 9 .8 3-2.1 6-2.1 9-.8v13c-3-1.3-6-1.3-9 .8-3-2.1-6-2.1-9-.8z"/><path d="M12 6.3v13.5"/></svg>
           <h1>קורא ספרים</h1>
-          <p>פתח קובץ EPUB, או גרור אותו לכאן. ספר ששמור כתיקייה (כמו בספרים של אפל) — גוררים אותו לכאן, או מוסיפים ספרייה שהוא בתוכה. כמה תיקיות שגוררים לכאן יחד — כל אחת נעשית ספרייה.</p>
+          <p>פתח קובץ EPUB או PDF, או גרור אותו לכאן. ספר ששמור כתיקייה (כמו בספרים של אפל) — גוררים אותו לכאן, או מוסיפים ספרייה שהוא בתוכה. כמה תיקיות שגוררים לכאן יחד — כל אחת נעשית ספרייה.</p>
           <div class="row">
             <button class="btn primary" id="emptyOpen" type="button">פתח ספר</button>
             <button class="btn" id="emptyLibAdd" type="button">הוסף תיקיית ספרייה</button>
@@ -1800,6 +1804,7 @@ body:not(.has-book) #btnEditBook, body:not(.has-book) #btnHandoff { display: non
 </div>
 
 <div class="menu" id="shelfViewMenu" popover>
+  <div id="shelfTypesLook" hidden><div class="menu-label">סוג הקבצים</div><div class="menu-row" id="shelfTypes"></div></div>
   <div id="shelfGridLook">
     <div class="menu-label">מתחת לכריכה</div><div id="shelfUnder"></div>
   </div>
@@ -2149,11 +2154,12 @@ body:not(.has-book) #btnEditBook, body:not(.has-book) #btnHandoff { display: non
     <button class="btn primary" id="askSend" type="button">שלח</button></div>
 </div>
 <div id="toast" role="status" hidden></div>
-<input type="file" id="fileInput" accept=".epub,application/epub+zip" hidden>
+<input type="file" id="fileInput" accept=".epub,application/epub+zip,.pdf,application/pdf" hidden>
 
 <script src="inapp.js"></script>
 <script src="vendor/assistant.pack.js"></script>
 <script src="vendor/foliate.js"></script>
+<script src="pdfbook.js"></script>
 <script src="book.js"></script>
 <script src="edit.js"></script>
 <script src="claude_translate.js"></script>

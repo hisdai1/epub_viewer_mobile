@@ -2,8 +2,9 @@
 // a single file of the book replaced, everything else left byte for byte as it was.
 //
 // A book is a .epub file - a zip archive - or a folder that is an unpacked .epub (Apple Books keeps some
-// books that way). A file opened through Chrome's file picker, or dropped on the page, comes with a handle
-// that can write it back; without one (Safari, Firefox) a changed book is downloaded as a copy.
+// books that way), or a PDF file (read only: pdfbook.js). A file opened through Chrome's file picker, or
+// dropped on the page, comes with a handle that can write it back; without one (Safari, Firefox) a changed
+// book is downloaded as a copy.
 'use strict';
 window.epvBook = (() => {
   const { configure, ZipReader, BlobReader, TextWriter, BlobWriter } = foliate;
@@ -16,7 +17,7 @@ window.epvBook = (() => {
     return { entries, map: new Map(entries.map((e) => [e.filename, e])) };
   }
 
-  // source: { kind: 'zip' | 'folder', name, handle?, file?, ... } plus the three readers foliate-js calls.
+  // source: { kind: 'zip' | 'folder' | 'pdf', name, handle?, file?, ... } plus the three readers foliate-js calls.
   async function fromZip(file, handle = null) {
     const source = { kind: 'zip', name: file.name, handle, file, lastModified: file.lastModified };
     let zip = await zipMap(file);
@@ -88,6 +89,27 @@ window.epvBook = (() => {
     source.has = (name) => files.has(name);
     return source;
   }
+
+  // A PDF file (pdfbook.js shows it): nothing of an EPUB's inside - what asks for a file of the book finds none,
+  // and it is never written.
+  const isPdf = (file) => /\.pdf$/i.test(file?.name || '') || file?.type === 'application/pdf';
+  function fromPdf(file, handle = null) {
+    const source = { kind: 'pdf', name: file.name, handle, file, lastModified: file.lastModified };
+    source.reload = async (newFile) => {
+      source.file = newFile;
+      source.lastModified = newFile.lastModified;
+    };
+    source.loadText = async () => null;
+    source.loadBlob = async () => null;
+    source.getSize = () => 0;
+    source.has = () => false;
+    return source;
+  }
+  // a book's file, whichever it is: a PDF, else an EPUB
+  const fromFile = (file, handle = null) => (isPdf(file) ? fromPdf(file, handle) : fromZip(file, handle));
+  // foliate-js's book of a source: a PDF's from pdfbook.js, an EPUB's from foliate-js (`loader`: what it reads
+  // the book through - the source itself, unless the reader puts its edits between)
+  const bookOf = (source, loader = source) => (source.kind === 'pdf' ? epvPdf.open(source) : new foliate.EPUB(loader).init());
 
   // ---------- writing one file of a zip ----------
 
@@ -371,5 +393,5 @@ window.epvBook = (() => {
     return 'download';
   }
 
-  return { fromZip, fromFolder, fromEntry, writeText, writeFiles, replaceInZip, rewriteZip, crc32, canWrite };
+  return { fromZip, fromPdf, fromFile, isPdf, bookOf, fromFolder, fromEntry, writeText, writeFiles, replaceInZip, rewriteZip, crc32, canWrite };
 })();

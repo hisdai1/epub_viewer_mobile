@@ -4382,6 +4382,9 @@ body:not(.notesBodyType) > .title, body:not(.notesBodyType) > .epigraph {
           const sheet = new CSSStyleSheet();
           this.#root.adoptedStyleSheets = [sheet];
           sheet.replaceSync(`:host {
+            /* the reader's: the pair of pages laid out from the left, as the book's sides say (left, right) -
+               the reader's page is written from the right, and the pair came out the other way round */
+            direction: ltr;
             width: 100%;
             height: 100%;
             display: flex;
@@ -4452,7 +4455,7 @@ body:not(.notesBodyType) > .title, body:not(.notesBodyType) > .epigraph {
           iframe.setAttribute("part", "filter");
           parent.append(element);
           if (!src) return { blank: true, element, iframe };
-          return new Promise((resolve) => {
+          return new Promise((resolve, reject) => {
             fillFrame(iframe, src).then(() => {
               const doc = iframe.contentDocument;
               this.dispatchEvent(new CustomEvent("load", { detail: { doc, index } }));
@@ -4464,7 +4467,7 @@ body:not(.notesBodyType) > .title, body:not(.notesBodyType) > .epigraph {
                 height: parseFloat(height),
                 onZoom
               });
-            });
+            }).catch(reject);
           });
         }
         #render(side = this.#side) {
@@ -5156,6 +5159,8 @@ body:not(.notesBodyType) > .title, body:not(.notesBodyType) > .epigraph {
               this.#observer.observe(doc.body);
               doc.fonts.ready.then(() => this.expand());
               resolve();
+            }).catch((e3) => {
+              if (this.#iframe.isConnected) console.warn(e3);
             });
           });
         }

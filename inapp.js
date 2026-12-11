@@ -106,7 +106,7 @@ window.epvInApp = (() => {
       const rec = await get(this.inapp);
       if (rec?.kind !== 'file') throw notFound('הקובץ „' + this.name + '”');
       const blob = blobOf(rec);
-      const type = blob.type || (/\.epub$/i.test(this.name) ? EPUB : '');
+      const type = blob.type || (/\.epub$/i.test(this.name) ? EPUB : /\.pdf$/i.test(this.name) ? 'application/pdf' : '');
       return new File([blob], this.name, { type, lastModified: rec.modified });
     }
     // Writes the whole file at close, as the browser's own does: what is written before is not kept.
@@ -254,7 +254,7 @@ window.epvInApp = (() => {
     for (const file of files) {
       const name = (file.name || 'ספר.epub').replace(/[/\\]/g, '_');
       try {
-        if (!/\.epub$/i.test(name)) throw new Error('זה לא ספר EPUB');
+        if (!/\.(epub|pdf)$/i.test(name)) throw new Error('זה לא ספר EPUB או PDF');
         const { identifier, summary } = await readBook(file, name);
         let path = name;
         let have = null;
@@ -264,11 +264,11 @@ window.epvInApp = (() => {
           const same = identifier ? t.rec.kind === 'file' && (await readBook(blobOf(t.rec), t.path)).identifier === identifier
             : t.rec.kind === 'file' && blobOf(t.rec).size === file.size;
           if (same) { have = t; path = t.path; break; }
-          path = name.replace(/(\.epub)$/i, ' (' + n + ')$1');
+          path = name.replace(/(\.(epub|pdf))$/i, ' (' + n + ')$1');
         }
         const modified = file.lastModified || Date.now();
         if (have && await sameBytes(blobOf(have.rec), file)) { out.same.push(path); continue; }
-        await keepFile(path, file.type ? file : new Blob([file], { type: EPUB }), modified);
+        await keepFile(path, file.type ? file : new Blob([file], { type: /\.pdf$/i.test(name) ? 'application/pdf' : EPUB }), modified);
         await keepSummary(path, summary);
         taken.set(path.toLowerCase(), { path, rec: { kind: 'file', blob: file, modified } });
         (have ? out.updated : out.added).push(path);
@@ -311,6 +311,7 @@ window.epvInApp = (() => {
   }
   // A book's identifier (as library.js reads it) and the summary inside it - or '' and null
   async function readBook(blob, name) {
+    if (/\.pdf$/i.test(name)) return { identifier: '', summary: null };   // a PDF: known by its name and size
     try {
       const source = await epvBook.fromZip(blob instanceof File ? blob : new File([blob], name));
       const { identifier } = await epvLibrary.readMeta(source);
@@ -394,7 +395,7 @@ window.epvInApp = (() => {
 
   // The system's window for files: books chosen there come onto the shelf. Opened inside the click itself
   // (Safari opens it only then).
-  const input = el('input', { type: 'file', multiple: true, accept: '.epub,application/epub+zip', hidden: true });
+  const input = el('input', { type: 'file', multiple: true, accept: '.epub,application/epub+zip,.pdf,application/pdf', hidden: true });
   input.addEventListener('change', () => {
     const files = [...input.files];
     input.value = '';
@@ -607,7 +608,7 @@ window.epvInApp = (() => {
     add.addEventListener('click', choose);
     const box = el('div', { id: 'inappWelcome', hidden: true },
       el('h2', { textContent: 'הספרים שלך יישמרו כאן' }),
-      el('p', { textContent: 'בוחרים קובצי EPUB מהקבצים שבמכשיר — מ־iCloud Drive, מ„במכשיר”, מ־Google Drive. הם נשמרים בתוך הקורא, ונפתחים גם בלי אינטרנט.' }),
+      el('p', { textContent: 'בוחרים קובצי EPUB או PDF מהקבצים שבמכשיר — מ־iCloud Drive, מ„במכשיר”, מ־Google Drive. הם נשמרים בתוך הקורא, ונפתחים גם בלי אינטרנט.' }),
       add);
     $('shelf').append(box);
     // after each drawing of the shelf (it sets the words for an empty one each time)

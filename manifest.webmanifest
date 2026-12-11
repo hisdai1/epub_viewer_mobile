@@ -2,7 +2,7 @@
   "id": "epub-viewer-mobile",
   "name": "קורא ספרים",
   "short_name": "קורא ספרים",
-  "description": "קריאה בספרים דיגיטליים (EPUB) בטלפון ובטאבלט — הספרים נשמרים במכשיר",
+  "description": "קריאה בספרים דיגיטליים (EPUB ו־PDF) בטלפון ובטאבלט — הספרים נשמרים במכשיר",
   "lang": "he",
   "dir": "rtl",
   "start_url": "./",
@@ -36,6 +36,9 @@
       "accept": {
         "application/epub+zip": [
           ".epub"
+        ],
+        "application/pdf": [
+          ".pdf"
         ]
       }
     }

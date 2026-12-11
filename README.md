@@ -1,6 +1,6 @@
 # קורא ספרים — לטלפון ולטאבלט
 
-קורא לספרים דיגיטליים (EPUB) שעובד בדפדפן של הטלפון או הטאבלט, גם בלי אינטרנט.
+קורא לספרים דיגיטליים (EPUB ו־PDF) שעובד בדפדפן של הטלפון או הטאבלט, גם בלי אינטרנט.
 
 **כתובת:** https://hisdai1.github.io/epub_viewer_mobile/
 
@@ -24,3 +24,4 @@
 - הגופן Assistant — SIL Open Font License 1.1 (`vendor/assistant.LICENSE`)
 - הגופנים Frank Ruhl Libre ו־David Libre — SIL Open Font License 1.1 (`vendor/frankruhllibre.LICENSE`, `vendor/davidlibre.LICENSE`)
 - [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator) — MIT (`vendor/qrcode.LICENSE`); [jsQR](https://github.com/cozmo/jsQR) — Apache 2.0 (`vendor/jsQR.LICENSE`)
+- [PDF.js](https://github.com/mozilla/pdf.js) — Apache 2.0, ובתוכו מפענחי תמונות של PDFium ו־OpenJPEG — BSD (`vendor/pdfjs.LICENSE`)

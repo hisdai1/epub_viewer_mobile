@@ -714,7 +714,7 @@
     }
   }
   const sourceOf = async (handle) => (handle.kind === 'directory'
-    ? epvBook.fromFolder(handle) : epvBook.fromZip(await handle.getFile(), handle));
+    ? epvBook.fromFolder(handle) : epvBook.fromFile(await handle.getFile(), handle));
 
   // Leaving the page - on the phone the shelf is a page of its own, and back from a book loads it. Safari stops
   // every read still on its way as soon as the page starts to go (NotReadableError): not a changed file to
@@ -823,7 +823,8 @@
       if (!(have instanceof Blob && have.lastModified === file.lastModified && have.size === file.size)) {
         // its bytes, not the file on the disk the File object stands for: that may change or go
         const bytes = await file.arrayBuffer();
-        await idbPut('copy:' + id, { file: new File([bytes], file.name, { type: 'application/epub+zip', lastModified: file.lastModified }) });
+        const type = epvBook.isPdf(file) ? 'application/pdf' : 'application/epub+zip';
+        await idbPut('copy:' + id, { file: new File([bytes], file.name, { type, lastModified: file.lastModified }) });
       }
       // only the books of the tabs - and this one, whose tab the strip may not keep yet
       const keep = new Set([id, ...tabBookIds()]);
@@ -868,7 +869,7 @@
     if (!window.showOpenFilePicker && !STRIP_PICKS) { $('fileInput').click(); return; }
     let handle;
     try {
-      [handle] = await pick('showOpenFilePicker', { id: 'epv-book', types: [{ description: 'ספר EPUB', accept: { 'application/epub+zip': ['.epub'] } }] });
+      [handle] = await pick('showOpenFilePicker', { id: 'epv-book', types: [{ description: 'ספר EPUB או PDF', accept: { 'application/epub+zip': ['.epub'], 'application/pdf': ['.pdf'] } }] });
     } catch (e) {
       if (e.name !== 'AbortError') toast(reason(e), 'error');
       return;
@@ -878,7 +879,7 @@
   $('fileInput').addEventListener('change', async () => {
     const file = $('fileInput').files[0];
     $('fileInput').value = '';
-    if (file) await openWith(() => epvBook.fromZip(file));
+    if (file) await openWith(() => epvBook.fromFile(file));
   });
   $('menuOpen').addEventListener('click', pickFile);
   $('btnOpen').addEventListener('click', pickFile);
@@ -915,7 +916,7 @@
         const h = all[0];
         if (h) return sourceOf(h);
         if (entry?.isDirectory) return epvBook.fromEntry(entry);
-        return epvBook.fromZip(file);
+        return epvBook.fromFile(file);
       });
     })();
   });
@@ -943,14 +944,15 @@
 
   async function open(source) {
     // foliate-js reads the book through this: a chapter edited and not saved yet is read as edited, so it
-    // shows so when it comes into view again, and the search finds what was typed (beginEdit)
-    const book = await new foliate.EPUB({
+    // shows so when it comes into view again, and the search finds what was typed (beginEdit). A PDF is
+    // pdfbook.js's: a book of fixed pages, read only.
+    const book = await epvBook.bookOf(source, {
       loadText: (name) => (state.editing?.source === source && state.editing.pending.has(name) ? state.editing.pending.get(name) : source.loadText(name)),
       loadBlob: (name, type) => source.loadBlob(name, type),
       getSize: (name) => source.getSize(name),
-    }).init();
+    });
     if (tts.on) ttsStop();
-    if (!book.sections?.length) throw new Error('אין בספר פרקים');
+    if (!book.sections?.length) throw new Error(book.pdf ? 'אין בקובץ עמודים' : 'אין בספר פרקים');
     endEdit();
 
     if (state.view) {
@@ -1008,9 +1010,11 @@
     view.renderer.setAttribute('zoom', zoomOf(state.fit));
     // a book of fixed pages: the look panel shows what applies to it - its pages' size, not the text's settings
     document.body.classList.toggle('fixed-book', !!view.isFixedLayout);
+    // a PDF: read only - no editing of its text or its pages (index.html)
+    document.body.classList.toggle('pdf-book', !!book.pdf);
     applyBookStyles();
 
-    const title = formatName(book.metadata?.title) || source.name.replace(/\.epub$/i, '');
+    const title = formatName(book.metadata?.title) || source.name.replace(/\.(epub|pdf)$/i, '');
     const author = formatName(book.metadata?.author);
     state.title = title;
     document.title = $('bookTitle').textContent = shownTitle();
@@ -1058,7 +1062,7 @@
         setAddress('?recent=' + encodeURIComponent(id));
         // the reader's own copy, for the tab's next start - and again after each write into the book
         // (on a phone the book is kept in the browser already: no copy of it)
-        if (source.kind === 'zip' && !ONE_WINDOW) {
+        if ((source.kind === 'zip' || source.kind === 'pdf') && !ONE_WINDOW) {
           keepCopy(id, source.file);
           const reload = source.reload;
           source.reload = async (file) => {
@@ -1223,6 +1227,11 @@
         const head = document.createElement('div');
         head.className = 'search-group';
         head.textContent = (r.label || '').trim() || '—';
+        if (state.book?.pdf) {   // a PDF's: the page, after the part of its contents, if it has one
+          let page = -1;
+          try { page = state.view.resolveCFI(r.subitems[0].cfi).index; } catch (e) { /* none */ }
+          if (page >= 0) head.textContent = ((r.label || '').trim() ? r.label.trim() + ' · ' : '') + 'עמוד ' + (page + 1);
+        }
         list.append(head);
         for (const { cfi, excerpt } of r.subitems) {
           const b = document.createElement('button');
@@ -1338,7 +1347,7 @@
     return /^(he|iw|yi|ar)\b/i.test(lang) ? 2800 : 1600;   // bytes a minute: Hebrew takes two bytes a letter
   }
   function showTimeLeft(time) {
-    if (!time) { $('timeLeft').textContent = ''; return; }
+    if (!time || state.book?.pdf) { $('timeLeft').textContent = ''; return; }   // a PDF's pages have no measure of their text
     const left = time.total * BYTES_PER_UNIT;
     const now = Date.now();
     if (lastStep && lastStep.book === state.book) {
@@ -1573,7 +1582,7 @@
   }
   function ttsStart(fromEl) {
     if (!synth()) { toast('הדפדפן הזה לא יודע להקריא', 'error'); return; }
-    if (state.editing || !state.view) return;
+    if (state.editing || !state.view || state.book?.pdf) return;   // a PDF is not read aloud (index.html)
     const content = state.view.renderer.getContents()[0];
     if (!content) return;
     tts.on = true;
@@ -2212,7 +2221,7 @@
     if (inShell || state.book) {
       const here = !state.book && !epvLibrary.current && !epvLibrary.allShown;
       const id = await rememberRecent({
-        name: handle.name, title: info.title, author: info.author || '', kind: handle.kind === 'directory' ? 'folder' : 'zip',
+        name: handle.name, title: info.title, author: info.author || '', kind: handle.kind === 'directory' ? 'folder' : epvBook.isPdf(handle) ? 'pdf' : 'zip',
         handle, bookId: info.bookId, cover: info.cover,
       });
       if (id && inShell) { toShell('open', { query: '?recent=' + encodeURIComponent(id), ...(here ? { here: true } : {}) }); return; }
@@ -2975,6 +2984,7 @@
     // a book of fixed pages: a double click on a page - its picture (the largest, when the click is beside it)
     doc.addEventListener('dblclick', (e) => {
       if (!state.view?.isFixedLayout) return;
+      if (e.target?.closest?.('.textLayer span')) return;   // a word of a PDF's text: selected, as anywhere
       if (placed(e) && turnSideAt((doc.defaultView?.frameElement?.getBoundingClientRect().left || 0) + e.clientX)) return;   // two turns, not a picture
       const all = [...doc.querySelectorAll('img, image')];
       const area = (x) => { const r = x.getBoundingClientRect(); return r.width * r.height; };
@@ -3530,6 +3540,7 @@
     return copy.textContent.replace(/\s+/g, ' ').trim();
   }
   async function readBookNotes(book) {
+    if (book.pdf) return [];   // a PDF has no notes of an EPUB's kind - and reading all its pages is long
     const docs = new Map();
     const docOf = async (i) => {
       if (!docs.has(i)) docs.set(i, book.sections[i].createDocument().catch(() => null));
@@ -3662,10 +3673,11 @@
     return { before: here < 0 ? [] : sofar.chapters.slice(0, here), here: sofar.chapters[here] || null };
   }
   async function soFarChapters(book) {
+    if (book.pdf) return [];   // the summaries are of EPUB books
     let meta = {};
     try { meta = await epvLibrary.readMeta(state.source); } catch (e) { /* the identifier foliate-js reads */ }
     if (state.book !== book) return [];
-    const entry = epvCard.honestOf({ identifier: meta.identifier || book.metadata?.identifier, bookId: state.bookId, title: meta.title || state.title });
+    const entry = epvCard.honestOf({ identifier: meta.identifier || book.metadata?.identifier, bookId: state.bookId, title: meta.title || state.title, name: state.source?.name });
     const data = entry && await epvCard.contentsOf(entry.contents);
     const chapters = [];
     for (const c of data?.chapters || []) {
@@ -4700,8 +4712,8 @@
     if (await granted(entry.handle)) await openWith(() => sourceOf(entry.handle));
     else {
       // not allowed yet since Chrome started: the reader's own copy, at once - no question, no start screen
-      const copy = entry.kind === 'zip' ? await copyOf(id) : null;
-      if (copy) await openWith(async () => Object.assign(await epvBook.fromZip(copy, entry.handle), { fromCopy: true }));
+      const copy = entry.kind === 'zip' || entry.kind === 'pdf' ? await copyOf(id) : null;
+      if (copy) await openWith(async () => Object.assign(await epvBook.fromFile(copy, entry.handle), { fromCopy: true }));
     }
     if (!state.book) offerReopen(entry);
   }
@@ -4809,7 +4821,13 @@
   $('bookInfo').addEventListener('click', async () => {
     if (!state.book || editPause()) return;
     let meta = {};
-    try { meta = await epvLibrary.readMeta(state.source); } catch (e) { /* the details of foliate-js only */ }
+    const pdf = !!state.book.pdf;   // its details as pdfbook.js read them; nothing is written into it
+    if (pdf) {
+      const m = state.book.metadata;
+      meta = { title: m.title, authors: m.author ? [m.author] : [], description: m.description, publisher: m.publisher, language: m.language, pages: state.book.sections.length };
+    } else {
+      try { meta = await epvLibrary.readMeta(state.source); } catch (e) { /* the details of foliate-js only */ }
+    }
     epvCard.open({
       ...meta,
       bookId: state.bookId,
@@ -4826,7 +4844,7 @@
       // a chapter's place; a part of a long chapter, by its first words
       onReadAt: async (href, find) => state.view?.goTo((find && await firstHit(find)) || href),
       // the details written into the open book; the toolbar, the side and the list of recent books follow
-      onSave: async (edits) => {
+      onSave: pdf ? null : async (edits) => {
         if (editDirty()) throw new Error('קודם לשמור את התיקונים בטקסט של הספר, או לסגור את העריכה');
         const meta = await epvLibrary.writeMeta(state.source, edits);
         state.title = meta.title;
@@ -4837,7 +4855,7 @@
         tellShell();
         return { ...meta, cover: $('cover').hidden ? meta.cover : $('cover').src, kind: state.source.kind, size: state.source.file?.size, name: state.source.name, generated: state.generated };
       },
-      onSaveCover: async (blob, extra) => {
+      onSaveCover: pdf ? null : async (blob, extra) => {
         if (editDirty()) throw new Error('קודם לשמור את התיקונים בטקסט של הספר, או לסגור את העריכה');
         const meta = await epvLibrary.writeCover(state.source, blob, extra);   // no series here: a book alone
         $('cover').src = URL.createObjectURL(blob);
@@ -4852,7 +4870,7 @@
       if (busy()) return;
       if (inShell) {
         const id = await rememberRecent({
-          name: handle.name, title: info.title, author: info.author, kind: handle.kind === 'directory' ? 'folder' : 'zip',
+          name: handle.name, title: info.title, author: info.author, kind: handle.kind === 'directory' ? 'folder' : epvBook.isPdf(handle) ? 'pdf' : 'zip',
           handle, bookId: info.bookId, cover: info.cover,
         });
         if (id) { toShell('open', { query: '?recent=' + encodeURIComponent(id) }); return; }
@@ -5109,8 +5127,9 @@
     const phone = SHELF_HOME;   // a phone - not the site on a computer, whose bar has them
     const book = phone && !!state.book && !!state.view;
     const pages = book && !!state.view.isFixedLayout;
-    $('menuPages').hidden = !pages;
-    $('menuEditBook').hidden = !book || pages;
+    const pdf = !!state.book?.pdf;   // read only
+    $('menuPages').hidden = !pages || pdf;
+    $('menuEditBook').hidden = !book || pages || pdf;
     $('menuHandoff').hidden = !book || !state.bookId;
     $('menuPagesSep').hidden = !book;
     $('menuNote').hidden = $('menuNoteSep').hidden = !phone;
@@ -5160,7 +5179,7 @@
   });
   $('menuPages').addEventListener('click', () => {
     closeMenus();
-    if (!state.book || !state.view?.isFixedLayout || busy()) return;
+    if (!state.book || !state.view?.isFixedLayout || state.book.pdf || busy()) return;
     epvPages.open();
   });
   // the bar's own: the place from the other device; a book's editing - its pages in a book of fixed pages, else
@@ -5171,7 +5190,7 @@
   });
   $('btnEditBook').addEventListener('click', () => {
     closeMenus();
-    if (!state.book || !state.view) return;
+    if (!state.book || !state.view || state.book.pdf) return;
     if (state.view.isFixedLayout) {
       if (!busy()) epvPages.open();
       return;

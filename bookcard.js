@@ -87,8 +87,15 @@ window.epvCard = (() => {
     const list = ((window.epvSummaries || {})[info.identifier || info.bookId] || []).filter((e) => e.contents && e.checked);
     if (!list?.length) return null;
     const plain = (t) => (t || '').replace(/\s+/g, ' ').trim();
-    // one book under this identifier: it, even if its title was edited since
-    return list.find((e) => plain(e.title) === plain(info.title)) || (list.length === 1 ? list[0] : null);
+    const byTitle = list.find((e) => plain(e.title) === plain(info.title));
+    if (byTitle || list.length > 1) return byTitle || null;
+    // one book under this identifier: it, even if its title was edited since - unless it was written for a
+    // file of another name: that is another book the shop gave the same identifier, the only one summarized
+    // yet ("ההר המוזר" showed the summary of "אמנות לנשמה", 11 December)
+    const fileName = (p) => (p || '').split(/[\\/]/).pop();
+    const name = fileName(info.name || info.path);
+    const written = fileName(list[0].book?.file);
+    return !name || !written || written === name ? list[0] : null;
   }
 
   // ---------- what is written in the book, chapter by chapter ----------
@@ -563,7 +570,8 @@ window.epvCard = (() => {
       ['שפה', language(info.language)],
       ['נוסף לספרייה', info.added ? day(info.added) : ''],
       ['זמן קריאה בספר', readingTime(api.sync?.timeOf ? api.sync.timeOf(info.bookId) : Number(s.get('epv.time:' + info.bookId)))],
-      ['סוג', info.kind === 'folder' ? 'ספר ששמור כתיקייה (EPUB)' : 'קובץ EPUB'],
+      ['סוג', info.kind === 'folder' ? 'ספר ששמור כתיקייה (EPUB)' : info.kind === 'pdf' ? 'קובץ PDF' : 'קובץ EPUB'],
+      ['עמודים', info.kind === 'pdf' && info.pages ? String(info.pages) : ''],
       ['גודל', size(info.size)],
       [info.path ? 'מיקום בספרייה' : 'קובץ', info.path || info.name],
       ['נבנה ב', info.generated ? 'פרוייקט התרגום-לוח הבקרה' : ''],
