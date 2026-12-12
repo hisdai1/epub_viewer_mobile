@@ -332,27 +332,114 @@ window.epvInApp = (() => {
   // the summary of the book at `path` kept (or, null, taken off), and the card's summaries again
   async function keepSummary(path, summary) {
     try {
-      await sums('readwrite', (os) => (summary ? os.put(summary, 'book:' + path) : os.delete('book:' + path)));
+      await sums('readwrite', (os) => (summary ? os.put({ ...summary, added: Date.now() }, 'book:' + path) : os.delete('book:' + path)));
     } catch (e) { /* the book is kept all the same */ }
     await showSummaries();
   }
+
+  // ---------- the summaries: one file of all of them ----------
+  // For a device that cannot keep the books in iCloud Drive up to date by itself - a computer without iCloud,
+  // whose books were downloaded from the iCloud site: one file, "קורא ספרים - תקצירים.json", that book_studio
+  // writes beside the books in iCloud Drive whenever a summary goes in (summaries.py: ALL_FILE). Chosen as a
+  // book is, or dropped on the window; kept in the same database (ALL), and a new one takes the place of the
+  // one before. Every summary in it, of every book - those not on the device too: a book added later has its
+  // summary at once, in "הספרים שלי" and in a library of a folder alike. Only what has the shape summaries.py
+  // writes is kept, field by field; a file of another shape is refused, and what was kept stays.
+  const ALL = 'all';
+  const ALL_NAME = 'קורא ספרים - תקצירים.json';
+  let haveAll = false;
+  const isSummaries = (file) => /\.json$/i.test(file?.name || '') || file?.type === 'application/json';
+  const isText = (x) => typeof x === 'string';
+  const isHex = (x) => /^[0-9a-f]{16}$/.test(x || '');
+  const isCount = (x) => x === undefined || (typeof x === 'number' && Number.isFinite(x));
+  const entries = (o) => (o && typeof o === 'object' && !Array.isArray(o) ? Object.entries(o) : null);
+  function chaptersOf(c) {
+    if (!c || typeof c !== 'object' || !Array.isArray(c.chapters)) return null;
+    const out = [];
+    for (const ch of c.chapters) {
+      if (!ch || !isText(ch.title) || !isText(ch.href) || !isCount(ch.depth) || !isCount(ch.words)
+        || (ch.summary !== undefined && !isText(ch.summary)) || (ch.find !== undefined && !isText(ch.find))) return null;
+      out.push({ title: ch.title, href: ch.href, depth: ch.depth || 0, words: ch.words || 0,
+        ...(isText(ch.summary) ? { summary: ch.summary } : {}), ...(isText(ch.find) ? { find: ch.find } : {}) });
+    }
+    return { title: isText(c.title) ? c.title : '', chapters: out };
+  }
+  // what the file holds, as kept - { summaries: [[identifier, [entry...]]...], contents: [[name, chapters]...] },
+  // each field copied by itself, nothing else of the file; an entry of another shape is passed over - or null
+  // when it is not the file, or holds no summary
+  function allOf(d) {
+    if (d?.epvSummaries !== 1) return null;
+    const books = entries(d.summaries);
+    const parts = entries(d.contents);
+    if (!books || !parts) return null;
+    const summaries = [];
+    for (const [identifier, list] of books) {
+      const kept = [];
+      for (const e of Array.isArray(list) && identifier ? list : []) {
+        if (!e || !isText(e.title) || !isText(e.summary) || !isHex(e.contents) || !isText(e.checked)
+          || (e.book !== undefined && !isText(e.book?.file))) continue;
+        kept.push({ title: e.title, summary: e.summary, contents: e.contents, checked: e.checked, ...(e.book ? { book: { file: e.book.file } } : {}) });
+      }
+      if (kept.length) summaries.push([identifier, kept]);
+    }
+    const contents = [];
+    for (const [name, c] of parts) {
+      const chapters = isHex(name) && chaptersOf(c);
+      if (chapters) contents.push([name, chapters]);
+    }
+    return summaries.length ? { summaries, contents } : null;
+  }
+  // The file given, kept. Its number of books; thrown when it is not the summaries' file.
+  async function takeAll(file) {
+    let d = null;
+    try { d = JSON.parse(await file.text()); } catch (e) { /* not JSON */ }
+    const all = allOf(d);
+    if (!all) throw new Error('זה לא קובץ התקצירים של הקורא');
+    await sums('readwrite', (os) => os.put({ kind: ALL, ...all, added: Date.now() }, ALL));
+    await showSummaries();
+    return all.summaries.length;
+  }
+  async function dropAll() {
+    await sums('readwrite', (os) => os.delete(ALL));
+    await showSummaries();
+  }
+
+  // Every summary kept - from the books, and from the file of all of them - for the card. Of a book (its
+  // identifier and title) the one taken last: a book added after the file, or a file after the book. Its
+  // chapters go with it (the name of a book's chapters is the same in every version of its summary).
   async function showSummaries() {
     try {
       const all = await sums('readonly', (os) => os.getAll());
-      const summaries = {};
-      const contents = {};
+      const plain = (t) => (t || '').replace(/\s+/g, ' ').trim();
+      const best = new Map();
+      const put = (identifier, entry, chapters, added) => {
+        const key = identifier + '\n' + plain(entry.title);
+        if ((best.get(key)?.added ?? -1) <= added) best.set(key, { identifier, entry, chapters, added });
+      };
+      haveAll = false;
       for (const s of all || []) {
-        if (!s?.identifier) continue;
-        (summaries[s.identifier] ||= []).push({ title: s.title, summary: s.summary, contents: s.contents, checked: s.checked });
-        contents[s.contents] = s.chapters;
+        if (s?.kind === ALL) {
+          haveAll = true;
+          const parts = new Map(s.contents);
+          for (const [identifier, list] of s.summaries) for (const e of list) put(identifier, e, parts.get(e.contents), s.added || 0);
+        } else if (s?.identifier) {
+          put(s.identifier, { title: s.title, summary: s.summary, contents: s.contents, checked: s.checked }, s.chapters, s.added || 0);
+        }
       }
-      window.epvSummaries = summaries;
-      window.epvContents = contents;
+      const summaries = new Map();
+      const contents = new Map();
+      for (const { identifier, entry, chapters } of best.values()) {
+        if (!summaries.has(identifier)) summaries.set(identifier, []);
+        summaries.get(identifier).push(entry);
+        if (chapters) contents.set(entry.contents, chapters);
+      }
+      window.epvSummaries = Object.fromEntries(summaries);
+      window.epvContents = Object.fromEntries(contents);
       dispatchEvent(new Event('epv-summaries'));   // the book open may have one now: its "עד כאן" (reader.js)
     } catch (e) { /* none */ }
   }
-  // at once: the summaries.js of the site (empty) gives way to them, whichever comes first. (A file of all
-  // the summaries, as an earlier version of the phone's reader kept, is not kept any more.)
+  // at once: the summaries.js of the site (empty) gives way to them, whichever comes first. (The file of all
+  // the summaries that the phone's reader kept until 5 December, under 'summaries', is not kept any more.)
   sums('readwrite', (os) => os.delete('summaries')).catch(() => {}).finally(showSummaries);
 
   // How much the device lets the page keep, and asking that it be kept (a page added to the home screen is
@@ -393,9 +480,9 @@ window.epvInApp = (() => {
     return e;
   };
 
-  // The system's window for files: books chosen there come onto the shelf. Opened inside the click itself
-  // (Safari opens it only then).
-  const input = el('input', { type: 'file', multiple: true, accept: '.epub,application/epub+zip,.pdf,application/pdf', hidden: true });
+  // The system's window for files: books chosen there come onto the shelf - and the summaries' file (ALL_NAME),
+  // as the summaries. Opened inside the click itself (Safari opens it only then).
+  const input = el('input', { type: 'file', multiple: true, accept: '.epub,application/epub+zip,.pdf,application/pdf,.json,application/json', hidden: true });
   input.addEventListener('change', () => {
     const files = [...input.files];
     input.value = '';
@@ -409,17 +496,33 @@ window.epvInApp = (() => {
 
   // Books given to the reader - chosen in the system's window, or handed by the system to the installed app
   // (files or handles): kept on the shelf. One book is opened, as it was chosen to be read; several are shown
-  // on the shelf.
+  // on the shelf. The summaries' file, given with them or alone, is kept as the summaries (takeAll).
   async function receive(items) {
-    const files = [];
+    const all = [];
     for (const x of items) {
-      try { files.push(x instanceof Blob ? x : await x.getFile()); } catch (e) { /* gone meanwhile */ }
+      try { all.push(x instanceof Blob ? x : await x.getFile()); } catch (e) { /* gone meanwhile */ }
     }
-    if (!files.length) return;
-    api.toast(files.length === 1 ? 'מוסיף את הספר…' : 'מוסיף ' + files.length + ' ספרים…');
-    const r = await add(files);
-    persist();
+    const files = all.filter((f) => !isSummaries(f));
     const said = [];
+    const failed = [];
+    for (const f of all.filter(isSummaries)) {
+      api.toast('מוסיף את התקצירים…');
+      const before = haveAll;
+      try {
+        const n = await takeAll(f);
+        said.push((before ? 'התקצירים עודכנו' : 'התקצירים נוספו') + ': ' + (n === 1 ? 'ספר אחד' : n + ' ספרים'));
+      } catch (e) {
+        failed.push({ name: f.name, error: e });
+      }
+    }
+    if (!files.length && !said.length && !failed.length) return;
+    let r = { added: [], updated: [], same: [], failed: [] };
+    if (files.length) {
+      api.toast(files.length === 1 ? 'מוסיף את הספר…' : 'מוסיף ' + files.length + ' ספרים…');
+      r = await add(files);
+    }
+    r.failed.push(...failed);
+    persist();
     if (r.added.length) said.push(r.added.length === 1 ? 'הספר נוסף' : 'נוספו ' + r.added.length + ' ספרים');
     if (r.updated.length) said.push(r.updated.length === 1 ? 'הספר עודכן' : 'עודכנו ' + r.updated.length + ' ספרים');
     if (r.same.length) said.push(r.same.length === 1 ? (files.length === 1 ? 'הספר כבר כאן' : 'ספר אחד כבר היה כאן') : r.same.length + ' ספרים כבר היו כאן');
@@ -554,6 +657,24 @@ window.epvInApp = (() => {
     askItem.addEventListener('click', () => {
       setAsking(!asking());
       api.toast(asking() ? 'לפני מחיקת ספר תופיע שאלה' : 'ספרים יימחקו בלי לשאול');
+    });
+    // the summaries of the file (takeAll) off the device - there only while they are kept; those that came
+    // inside books stay, and go with their books
+    const allItem = el('button', { type: 'button', className: 'menu-item danger', id: 'menuDropAll', hidden: true,
+      title: 'התקצירים שנוספו מ„' + ALL_NAME + '”. התקצירים שבתוך הספרים נשארים.' });
+    allItem.innerHTML = TRASH + '<span>מחק את קובץ התקצירים מהמכשיר…</span>';
+    askItem.after(allItem);
+    $('fileMenu').addEventListener('beforetoggle', (e) => { if (e.newState === 'open') allItem.hidden = !haveAll; });
+    allItem.addEventListener('click', async () => {
+      $('fileMenu').hidePopover();
+      if (!confirm('למחוק מהמכשיר את התקצירים שנוספו מקובץ התקצירים?\nאפשר להוסיף אותם שוב מהקובץ שב־iCloud Drive.')) return;
+      try {
+        await dropAll();
+      } catch (e) {
+        api.toast('לא ניתן למחוק את התקצירים: ' + api.reason(e), 'error');
+        return;
+      }
+      api.toast('התקצירים מהקובץ נמחקו מהמכשיר');
     });
   }
 
@@ -751,5 +872,5 @@ window.epvInApp = (() => {
     longPress($('shelfItems'), '.shelf-book');
   }
 
-  return { LIB_ID, LIB_NAME, folders, root, revive, deleteBook, isMine, withShelf, add, remove, persist, room, standalone, attach, choose, receive };
+  return { LIB_ID, LIB_NAME, folders, root, revive, deleteBook, isMine, withShelf, add, remove, persist, room, standalone, attach, choose, receive, isSummaries };
 })();

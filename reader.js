@@ -894,12 +894,14 @@
   });
   addEventListener('dragleave', (e) => { if (!e.relatedTarget) $('stage').classList.remove('drop'); });
   // Folders that are not books, dropped, are libraries - several together, each its own; else the first
-  // item dropped opens as a book.
+  // item dropped opens as a book. On the site, the summaries' file dropped is kept as the summaries (inapp.js).
   addEventListener('drop', (e) => {
     $('stage').classList.remove('drop');
     const items = [...(e.dataTransfer?.items || [])].filter((i) => i.kind === 'file');
     if (!items.length) return;
     e.preventDefault();
+    const sums = ONE_WINDOW ? items.map((i) => i.getAsFile()).filter((f) => f && epvInApp.isSummaries(f)) : [];
+    if (sums.length) { epvInApp.receive(sums); return; }
     const handles = items.map((i) => i.getAsFileSystemHandle?.());
     const entry = items[0].webkitGetAsEntry?.();
     const file = items[0].getAsFile();

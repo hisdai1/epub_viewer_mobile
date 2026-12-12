@@ -92,7 +92,8 @@ window.epvCard = (() => {
     // one book under this identifier: it, even if its title was edited since - unless it was written for a
     // file of another name: that is another book the shop gave the same identifier, the only one summarized
     // yet ("ההר המוזר" showed the summary of "אמנות לנשמה", 11 December)
-    const fileName = (p) => (p || '').split(/[\\/]/).pop();
+    // a copy the browser saved beside one of the same name ("X (1).epub", a book downloaded again) is the same file
+    const fileName = (p) => (p || '').split(/[\\/]/).pop().replace(/ \(\d+\)(?=\.[^.]+$)/, '');
     const name = fileName(info.name || info.path);
     const written = fileName(list[0].book?.file);
     return !name || !written || written === name ? list[0] : null;
