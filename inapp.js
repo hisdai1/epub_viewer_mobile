@@ -389,19 +389,61 @@ window.epvInApp = (() => {
     }
     return summaries.length ? { summaries, contents } : null;
   }
-  // The file given, kept. Its number of books; thrown when it is not the summaries' file.
+  // The file given, kept - with its size and time of change (`from`: see fromFolder). Its number of books;
+  // thrown when it is not the summaries' file.
   async function takeAll(file) {
     let d = null;
     try { d = JSON.parse(await file.text()); } catch (e) { /* not JSON */ }
     const all = allOf(d);
     if (!all) throw new Error('זה לא קובץ התקצירים של הקורא');
-    await sums('readwrite', (os) => os.put({ kind: ALL, ...all, added: Date.now() }, ALL));
+    const from = { size: file.size, mtime: file.lastModified || 0 };
+    await sums('readwrite', (os) => os.put({ kind: ALL, ...all, from, added: Date.now() }, ALL));
     await showSummaries();
     return all.summaries.length;
   }
+  // Taken off the device: only the size and time of the file are kept (a record that is not summaries), so that
+  // the same file in a library's folder is not taken again - a newer one is.
   async function dropAll() {
-    await sums('readwrite', (os) => os.delete(ALL));
+    await sums('readwrite', (os) => {
+      const r = os.get(ALL);
+      r.onsuccess = () => (r.result?.from ? os.put({ kind: 'dropped', from: r.result.from }, ALL) : os.delete(ALL));
+      return r;
+    });
     await showSummaries();
+  }
+
+  // The file of all the summaries in a library's folder (library.js: gather) - downloaded from the iCloud site
+  // into the folder of the books, under its name or under the name a download gives a second copy ("... (1)").
+  // Taken as one chosen is, when it is newer than the file kept (chosen, dropped, or found in a folder before):
+  // a folder read again does not read it again, and of several folders the newest wins. One that is not the
+  // summaries' file is said once, not at each reading.
+  const isAllName = (name) => { const n = (name || '').normalize('NFC'); return n.startsWith(ALL_NAME.slice(0, -5)) && /\.json$/i.test(n); };
+  const refused = new Set();
+  let folderQueue = Promise.resolve();
+  function fromFolder(handles, where) {
+    folderQueue = folderQueue.then(async () => {
+      let file = null;
+      for (const h of handles) {
+        try {
+          const f = await h.getFile();
+          if (!file || f.lastModified > file.lastModified) file = f;
+        } catch (e) { /* gone meanwhile */ }
+      }
+      if (!file) return;
+      const was = (await sums('readonly', (os) => os.get(ALL)))?.from;
+      if (was && (file.lastModified < was.mtime || (file.lastModified === was.mtime && file.size === was.size))) return;
+      const key = file.name + '\n' + file.size + '\n' + file.lastModified;
+      if (refused.has(key)) return;
+      const before = haveAll;
+      try {
+        const n = await takeAll(file);
+        api?.toast((before ? 'התקצירים עודכנו' : 'התקצירים נוספו') + ' מהתיקייה „' + where + '”: ' + (n === 1 ? 'ספר אחד' : n + ' ספרים'));
+      } catch (e) {
+        refused.add(key);
+        api?.toast('„' + file.name + '” שבתיקייה „' + where + '” לא נוסף: ' + (api?.reason(e) || e.message), 'error');
+      }
+    }).catch(() => {});
+    return folderQueue;
   }
 
   // Every summary kept - from the books, and from the file of all of them - for the card. Of a book (its
@@ -872,5 +914,5 @@ window.epvInApp = (() => {
     longPress($('shelfItems'), '.shelf-book');
   }
 
-  return { LIB_ID, LIB_NAME, folders, root, revive, deleteBook, isMine, withShelf, add, remove, persist, room, standalone, attach, choose, receive, isSummaries };
+  return { LIB_ID, LIB_NAME, folders, root, revive, deleteBook, isMine, withShelf, add, remove, persist, room, standalone, attach, choose, receive, isSummaries, isAllName, fromFolder };
 })();

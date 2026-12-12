@@ -296,17 +296,19 @@ window.epvLibrary = (() => {
   }
 
   // ---------- the folder ----------
-  // Every book under the folder, as [path, handle]; folders whose names start with a dot are passed over.
-  async function walk(dir, prefix, out) {
+  // Every book under the folder, as [path, handle]; folders whose names start with a dot are passed over. On
+  // the site (inapp.js), the file of all the summaries found there goes into `sums` (a list) when one is given.
+  async function walk(dir, prefix, out, sums = null) {
     for await (const [name, child] of dir.entries()) {
       if (name.startsWith('.')) continue;
       const path = prefix + name;
       if (child.kind === 'file') {
         if (/\.(epub|pdf)$/i.test(name)) out.push([path, child]);
+        else if (sums && epvInApp.isAllName(name)) sums.push(child);
       } else if (/\.epub$/i.test(name)) {
         out.push([path, child]);   // a book kept as a folder
       } else {
-        await walk(child, path + '/', out);
+        await walk(child, path + '/', out, sums);
       }
     }
     return out;
@@ -340,8 +342,12 @@ window.epvLibrary = (() => {
   // The books under a folder: those the last scan read and that have not changed since are kept as they are,
   // the others read. hooks.listed(books, toRead, before) once the folder is listed; hooks.read(books, done,
   // toRead) as each is read. The list given to the hooks is the one returned, filling as it goes.
+  // On the site, a file of all the summaries in the folder is handed over (inapp.js: fromFolder) - a computer
+  // without iCloud, whose books and that file were downloaded into the folder.
   async function gather(dir, old, hooks = {}) {
-    const found = await walk(dir, '', []);
+    const sums = window.epvInApp && !epvInApp.isMine(dir) ? [] : null;
+    const found = await walk(dir, '', [], sums);
+    if (sums?.length) epvInApp.fromFolder(sums, dir.name);
     const known = new Map(old.map((b) => [b.path, b]));
     const out = [];
     const todo = [];
