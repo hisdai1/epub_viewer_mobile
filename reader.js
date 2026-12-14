@@ -165,8 +165,14 @@
       `:where(pre) { font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace; font-size: .88em; line-height: 1.5; margin: .8em 0; tab-size: 4; }`);
     return out.join('\n');
   }
+  // the pages of the whole book, counted in a paginator of their own (countPages)
+  const COUNT_ATTRS = ['max-column-count', 'gap', 'max-inline-size'];
+  const pageCount = { book: null, el: null, key: '', counts: null, run: 0, timer: 0, parallel: null };
+  let stylesVersion = 0;   // applyBookStyles: the look changed
   function applyBookStyles() {
     state.view?.renderer?.setStyles?.(bookCss());
+    stylesVersion++;   // the pages of the whole book counted again (countPages)
+    if (state.book) pagesLater();
   }
 
   function renderLook() {
@@ -239,6 +245,7 @@
     const value = b.dataset[key];
     apply(value);
     renderLook();
+    pagesLater();   // the margins, the width of a column: the pages of the book counted again
   });
   typo('lhChoice', 'lh', (v) => { state.lineHeight = v; store.set('epv.lh', v || null); applyBookStyles(); });
   typo('alignChoice', 'align', (v) => { state.align = v; store.set('epv.align', v || null); applyBookStyles(); });
@@ -330,6 +337,7 @@
     state.flow = flow;
     store.set('epv.flow', flow === 'paginated' ? null : flow);
     state.view?.renderer?.setAttribute('flow', flow);
+    pagesLater();
   }
   // one page or two - also from scrolling, in the same click: to pages, with that many
   $('columnsChoice').addEventListener('click', (e) => {
@@ -340,6 +348,7 @@
     state.columns = Number(b.dataset.columns);
     store.set('epv.columns', state.columns === 2 ? null : String(state.columns));
     state.view?.renderer?.setAttribute('max-column-count', String(state.columns));
+    pagesLater();
     if (toPages) setFlow('paginated');
     renderLook();
   });
@@ -963,6 +972,7 @@
     }
     // the book shown before: the blob addresses of its pages and pictures let go - a heavy book of pictures,
     // opened again, would keep them all twice
+    forgetPageCount();   // its pages, counted in a paginator of their own, before its addresses go
     if (state.book && state.book !== book) state.book.destroy?.();
     hideBubble();
     source.onChanged = () => fileChanged(source);
@@ -1323,6 +1333,8 @@
     $('chapter').textContent = (tocItem?.label || '').trim();
     $('percent').textContent = Math.round((fraction || 0) * 100) + '%';
     if (!$('progress').matches(':active')) $('progress').value = String(fraction || 0);
+    showPageOf();
+    if (countKey() !== pageCount.key || pageCount.book !== state.book) pagesLater();
     state.lastToc = tocItem?.href;
     markToc(tocItem?.href);
     if ($('side').dataset.pane === 'sofar' && !$('side').hidden) renderSoFar();
@@ -1396,6 +1408,128 @@
     const hours = h === 1 ? 'שעה' : h === 2 ? 'שעתיים' : h + ' שעות';
     return rest ? hours + ' ו־' + (rest === 1 ? 'דקה' : rest + ' דקות') : hours;
   }
+
+  // ---------- page N of M ----------
+  // Beside the percentage: "עמוד 12 מתוך 340" - the screens of the whole book as it is laid out now, as Apple
+  // Books counts them; a screen of two pages side by side (the computer's) is a "דף". foliate-js lays out only
+  // the chapter shown, so the other chapters are laid out one by one in a paginator of their own: see-through
+  // and behind the page (a frame outside the window or hidden is not laid out in time in every browser), as big
+  // as the book's, with its attributes and its look, each chapter made ready as the one shown (onLoad). Counted
+  // again when any of those change; the chapter shown counts as it is on the screen. A book of fixed pages (a
+  // comic, a PDF) has pages of its own: "עמוד 12 מתוך 300". Scrolling has no pages: nothing.
+  function countKey() {
+    const r = state.view?.renderer;
+    if (!r || !state.book || state.view.isFixedLayout || state.flow === 'scrolled') return '';
+    const { width, height } = r.getBoundingClientRect();
+    if (width < 50 || height < 50) return '';   // not on the screen (the library over it, a tab not shown)
+    return [Math.round(width), Math.round(height), ...COUNT_ATTRS.map((a) => r.getAttribute(a)), stylesVersion, state.parallel ? 1 : 0].join('|');
+  }
+  function forgetPageCount() {
+    clearTimeout(pageCount.timer);
+    pageCount.run++;
+    const el = pageCount.el;
+    if (el) {
+      try { el.destroy(); } catch { /* never showed a chapter */ }
+      el.remove();
+    }
+    Object.assign(pageCount, { book: null, el: null, key: '', counts: null });
+  }
+  function pagesLater() {
+    showPageOf();
+    clearTimeout(pageCount.timer);
+    pageCount.timer = setTimeout(countPages, 700);
+  }
+  const frames = (n) => new Promise((resolve) => {
+    const next = () => (--n > 0 ? requestAnimationFrame(next) : resolve());
+    requestAnimationFrame(next);
+  });
+  // what the chapter shown gets from foliate-js's view and from the reader before it is laid out (onLoad)
+  function readyCounted(doc) {
+    const lang = state.view?.language;
+    doc.documentElement.lang ||= lang?.canonical ?? '';
+    if (!lang?.isCJK) doc.documentElement.dir ||= lang?.direction ?? '';
+    noBlankStart(doc);
+    if (state.discreet) markHeads(doc);
+    markSigns(doc);
+    pageCount.parallel = annotateParallel(doc).catch(() => {});
+  }
+  // the chapter laid out whole: its fonts, its pictures and the sources beside its paragraphs in
+  function settled(doc) {
+    const pictures = [...doc.images].filter((img) => !img.complete).map((img) => new Promise((resolve) => {
+      img.addEventListener('load', resolve, { once: true });
+      img.addEventListener('error', resolve, { once: true });
+    }));
+    return Promise.race([Promise.all([doc.fonts?.ready, pageCount.parallel, ...pictures]), new Promise((r) => setTimeout(r, 3000))])
+      .then(() => frames(2));
+  }
+  async function countPages() {
+    const key = countKey();
+    const book = state.book;
+    if (pageCount.book && pageCount.book !== book) forgetPageCount();
+    if (!key || (key === pageCount.key && pageCount.book === book)) return;
+    const run = ++pageCount.run;
+    Object.assign(pageCount, { key, counts: null, book });
+    showPageOf();
+    const r = state.view.renderer;
+    const { width, height } = r.getBoundingClientRect();
+    let p = pageCount.el;
+    if (!p) {
+      p = pageCount.el = document.createElement('foliate-paginator');
+      p.setAttribute('aria-hidden', 'true');
+      p.inert = true;
+      p.addEventListener('load', (e) => readyCounted(e.detail.doc));
+      p.open(book);
+    }
+    // its place before it is on the page: in the page's flow for a moment, it would push the book aside
+    p.style.cssText = `position: fixed; left: 0; top: 0; width: ${width}px; height: ${height}px; opacity: 0; pointer-events: none; z-index: -1; contain: strict;`;
+    if (!p.isConnected) document.body.append(p);
+    for (const a of COUNT_ATTRS) {
+      if (r.hasAttribute(a)) p.setAttribute(a, r.getAttribute(a));
+      else p.removeAttribute(a);
+    }
+    p.setStyles(bookCss());
+    const live = () => run === pageCount.run && state.book === book && countKey() === key;
+    const counts = [];
+    for (let i = 0; i < book.sections.length; i++) {
+      if (book.sections[i].linear === 'no') { counts.push(0); continue; }
+      pageCount.parallel = null;
+      await p.goTo({ index: i });
+      if (!live()) return;
+      const shown = p.getContents()[0];
+      if (shown?.index !== i || !shown.doc?.body) { counts.push(0); continue; }   // a chapter that did not open
+      await settled(shown.doc);
+      if (!live()) return;
+      counts.push(Math.max(1, p.pages - 2));   // the paginator's pages: the chapter's, and an empty one each side
+    }
+    pageCount.counts = counts;
+    showPageOf();
+  }
+  function showPageOf() {
+    const view = state.view;
+    const r = view?.renderer;
+    const loc = view?.lastLocation;
+    const index = loc?.section?.current;
+    let text = '';
+    if (r && typeof index === 'number') {
+      if (view.isFixedLayout) {
+        if (loc.section.total) text = 'עמוד ' + (index + 1) + ' מתוך ' + loc.section.total;
+      } else if (pageCount.counts && pageCount.book === state.book && countKey() === pageCount.key
+        && state.book.sections[index]?.linear !== 'no') {   // counted for the pages as they are now (and not scrolling)
+        const here = Math.max(1, r.pages - 2);
+        let before = 0;
+        let total = 0;
+        pageCount.counts.forEach((n, i) => {
+          if (i === index) n = here;
+          if (i < index) before += n;
+          total += n;
+        });
+        const page = before + Math.min(here, Math.max(1, r.page));
+        text = ((r.heads?.length || 1) > 1 ? 'דף ' : 'עמוד ') + page + ' מתוך ' + total;
+      }
+    }
+    $('pageOf').textContent = text;
+  }
+  addEventListener('resize', pagesLater);
 
   // ---------- footnotes, in a small window ----------
   // A link to a note opens the note over the page, next to the link, instead of leaving the page for it - as

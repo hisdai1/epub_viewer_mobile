@@ -943,6 +943,9 @@ body.discreet :is(#bookAuthor, #bookLib, #cover) { display: none !important; }
 body.discreet #chapter { visibility: hidden; }
 #progress { flex: 1; accent-color: var(--primary); }
 #timeLeft { flex: none; white-space: nowrap; }
+/* "עמוד 12 מתוך 340" ("דף" for two pages side by side): reader.js, showPageOf */
+#pageOf { flex: none; white-space: nowrap; font-variant-numeric: tabular-nums; }
+#pageOf:empty { display: none; }
 #notePop {
   position: fixed;
   inset: auto;
@@ -1611,6 +1614,7 @@ body:not(.has-book) #btnEditBook, body:not(.has-book) #btnHandoff { display: non
       <span id="chapter"></span>
       <input type="range" id="progress" min="0" max="1" step="0.0001" value="0" aria-label="מקום בספר">
       <span id="timeLeft"></span>
+      <span id="pageOf" title="המקום בספר כולו, בעמודים כמו שהם מוצגים עכשיו — לפי גודל החלון והאותיות"></span>
       <span id="percent"></span>
       <button class="bar-icon" id="footPin" type="button" title="להציג את הפס תמיד" aria-label="להציג את הפס תמיד" aria-pressed="false">
         <svg class="ico" viewBox="0 0 24 24"><path d="M9 3.5h6M10 3.5v5.5l-3.5 4h11L14 9V3.5M12 13v7.5"/></svg>
