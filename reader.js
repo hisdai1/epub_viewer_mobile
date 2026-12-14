@@ -1862,6 +1862,17 @@
   function dismissPopovers() {
     for (const p of document.querySelectorAll('[popover]')) if (p.matches(':popover-open')) p.hidePopover();
   }
+  // A menu closes also when the window is left - for another window, another app, the desktop - as the Mac's
+  // own menus do: the browser closes it only on a click inside its own page, and a click anywhere else on the
+  // screen left it open. Only the menus: a panel may hold words half written (a note), and stays. A click into
+  // the book's frame moves the focus but keeps it in this page (hasFocus), and is handled above.
+  addEventListener('blur', (e) => {
+    if (e.target !== window) return;
+    setTimeout(() => {
+      if (document.hasFocus()) return;
+      for (const m of document.querySelectorAll('.menu:popover-open')) m.hidePopover();
+    });
+  });
 
   // ---------- keys ----------
   function onKey(e) {
