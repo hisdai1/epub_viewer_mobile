@@ -253,7 +253,13 @@
   typo('marginChoice', 'margin', (v) => { state.margin = v; store.set('epv.margin', v === '6%' ? null : v); state.view?.renderer?.setAttribute('gap', v); });
   typo('widthChoice', 'width', (v) => { state.width = v; store.set('epv.width', v === '720px' ? null : v); state.view?.renderer?.setAttribute('max-inline-size', v); });
   typo('fitChoice', 'fit', (v) => { state.fit = v; store.set('epv.fit', v || null); state.view?.renderer?.setAttribute('zoom', zoomOf(v)); });
-  typo('discreetChoice', 'discreet', (v) => { state.discreet = v === '1'; store.set('epv.discreet', v || null); discreetChanged(); });
+  typo('discreetChoice', 'discreet', (v) => setDiscreet(v === '1'));
+  // from "מראה" and from the key P (onKey) - the key by its place, so the Hebrew keyboard's פ is the same key
+  function setDiscreet(on) {
+    state.discreet = on;
+    store.set('epv.discreet', on ? '1' : null);
+    discreetChanged();
+  }
 
   // ---------- reading in private ----------
   // So that the people around do not see what is read: the headings of the text and its pictures are hidden
@@ -1915,6 +1921,7 @@
         if (e.shiftKey) return;
         if (e.code === 'KeyF') { setClean(!document.body.classList.contains('clean')); break; }
         if (e.code === 'KeyB') { toggleBookmark(); break; }
+        if (e.code === 'KeyP') { setDiscreet(!state.discreet); renderLook(); pagesLater(); break; }
         return;
     }
     e.preventDefault();
