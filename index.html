@@ -1257,6 +1257,8 @@ body.editing #sofarNote, body.clean #sofarNote { display: none; }
 .side-tabs button { white-space: nowrap; }
 #marksTools { display: flex; justify-content: flex-end; margin: 6px 10px 0; }
 #marksTools .btn { font-size: 12px; padding: 3px 8px; }
+#btnDiscreet { display: none; }
+#btnDiscreet[aria-pressed="true"] { color: var(--primary-strong); background: var(--primary-light); }
 #btnBookmark[aria-pressed="true"] .ico, #btnClean[aria-pressed="true"] .ico { fill: var(--primary-light); color: var(--primary-strong); }
 /* back, after a jump */
 #jumpBar { position: absolute; bottom: 14px; inset-inline-start: 18px; z-index: 13; display: flex; align-items: center; gap: 4px; padding: 4px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); box-shadow: var(--shadow); }
@@ -1470,6 +1472,10 @@ body:not(.has-book) #btnEditBook, body:not(.has-book) #btnHandoff { display: non
       <svg class="ico" viewBox="0 0 24 24"><rect x="7" y="2.5" width="10" height="19" rx="2"/><path d="M11 18.5h2"/></svg></button>
     <button class="bar-icon" id="btnBookmark" type="button" title="סימנייה לעמוד (B)" aria-label="סימנייה לעמוד" aria-pressed="false">
       <svg class="ico" viewBox="0 0 24 24"><path d="M7 4h10v16l-5-3.5L7 20z"/></svg>
+    </button>
+    <!-- reading in private at one tap, on a phone or a tablet (inapp.css), where there is no key P -->
+    <button class="bar-icon" id="btnDiscreet" type="button" title="קריאה פרטית" aria-label="קריאה פרטית" aria-pressed="false">
+      <svg class="ico" viewBox="0 0 24 24"><path d="M3 12s3.5-6 9-6 9 6 9 6-3.5 6-9 6-9-6-9-6z"/><circle cx="12" cy="12" r="2.5"/><path d="M4 4l16 16"/></svg>
     </button>
     <button class="bar-icon" id="btnClean" type="button" title="קריאה נקייה: רק הטקסט (F)" aria-label="קריאה נקייה" aria-pressed="false">
       <svg class="ico" viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>

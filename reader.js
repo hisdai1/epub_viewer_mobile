@@ -260,6 +260,7 @@
     store.set('epv.discreet', on ? '1' : null);
     discreetChanged();
   }
+  $('btnDiscreet').addEventListener('click', () => { setDiscreet(!state.discreet); renderLook(); pagesLater(); });
 
   // ---------- reading in private ----------
   // So that the people around do not see what is read: the headings of the text and its pictures are hidden
@@ -272,6 +273,7 @@
   const shownTitle = () => (state.discreet ? NEUTRAL_TITLE : state.title);
   function discreetChanged() {
     document.body.classList.toggle('discreet', state.discreet);
+    $('btnDiscreet').setAttribute('aria-pressed', String(state.discreet));
     if (state.discreet) for (const c of state.view?.renderer?.getContents?.() || []) markHeads(c.doc);
     applyBookStyles();
     if (!state.book) return;
@@ -280,6 +282,7 @@
     tellShell();
   }
   document.body.classList.toggle('discreet', state.discreet);
+  $('btnDiscreet').setAttribute('aria-pressed', String(state.discreet));
   addEventListener('storage', (e) => {
     if (e.key !== 'epv.discreet') return;
     state.discreet = e.newValue === '1';
