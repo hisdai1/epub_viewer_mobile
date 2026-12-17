@@ -891,8 +891,14 @@
     leaving = true;
     setTimeout(() => { leaving = false; }, 3000);
   });
-  addEventListener('pagehide', () => { leaving = true; });
-  addEventListener('pageshow', () => { leaving = false; });
+  addEventListener('pagehide', () => {
+    leaving = true;
+    forgetPageCount();
+  });
+  addEventListener('pageshow', (e) => {
+    leaving = false;
+    if (e.persisted && state.book) pagesLater();
+  });
 
   // The book's file changed on the disk while it is open (book.js: onChanged) - built again, or its pages
   // edited in another tab: what is not read yet cannot be read from it any more, and the pages to come would
@@ -1632,6 +1638,8 @@
       .then(() => frames(2));
   }
   async function countPages() {
+    // Safari stops reads as soon as navigation starts. A cancelled navigation can still resume the count.
+    if (leaving) { pageCount.timer = setTimeout(countPages, 700); return; }
     const key = countKey();
     const book = state.book;
     if (pageCount.book && pageCount.book !== book) forgetPageCount();
@@ -1662,7 +1670,15 @@
     for (let i = 0; i < book.sections.length; i++) {
       if (book.sections[i].linear === 'no') { counts.push(0); continue; }
       pageCount.parallel = null;
-      await p.goTo({ index: i });
+      try {
+        await p.goTo({ index: i });
+      } catch (error) {
+        if (!live()) return;   // the page or book closed during the read
+        if (!leaving) throw error;
+        forgetPageCount();
+        pagesLater();
+        return;
+      }
       if (!live()) return;
       const shown = p.getContents()[0];
       if (shown?.index !== i || !shown.doc?.body) { counts.push(0); continue; }   // a chapter that did not open
@@ -3025,7 +3041,7 @@
   // another click in the middle. Pinned (its own button, kept), it always shows, in its row under the book.
   const foot = $('foot');
   // A chapter, a page count or the time can add a line on a narrow screen.
-  new ResizeObserver(() => $('stage').style.setProperty('--foot-height', foot.offsetHeight + 'px')).observe(foot);
+  new ResizeObserver(() => $('stage').style.setProperty('--foot-height', foot.offsetHeight + 'px')).observe(foot, { box: 'border-box' });
   let footByClick = false;   // came up with a click: stays until a click or a page sends it away
   let footTimer = 0;
   const footPinned = () => document.body.classList.contains('foot-pinned');

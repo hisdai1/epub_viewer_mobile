@@ -20,6 +20,26 @@ html.inapp, html.inapp body { height: 100dvh; }
 html.inapp body.has-book #viewHost { padding-left: env(safe-area-inset-left); padding-right: env(safe-area-inset-right); }
 html.inapp body.has-book:not(.foot-pinned) #viewHost { padding-top: max(0px, calc(env(safe-area-inset-top) - 20px)); }
 
+html.inapp:not(.folders) body.has-book:not(.foot-pinned) {
+  /* Keep page breaks stable when the bars come and go. Foliate leaves 48px at each end of a text
+     page, so only reserve the difference plus a little space. Both measurements include the safe area. */
+  &:not(.fixed-book):has([data-flow="paginated"][aria-pressed="true"]) #viewHost {
+    --page-margin: 48px;
+    padding-top: max(0px, calc(var(--bar-h, 60px) + 8px - var(--page-margin)));
+    padding-bottom: max(0px, calc(var(--foot-height, 48px) + 8px - var(--page-margin)));
+  }
+
+  /* Fixed pages and scrolling have no built-in top margin. Shift a scrolling viewport without
+     resizing it: a resize would scroll back to Foliate's anchor and dismiss the toolbar. */
+  &:has(#foot.up, #side:not([hidden])) {
+    &.fixed-book:has([data-flow="paginated"][aria-pressed="true"]) #viewHost { padding-top: var(--bar-h, 60px); }
+    &:has([data-flow="scrolled"][aria-pressed="true"]) #viewHost {
+      overflow: clip;
+      & > foliate-view { translate: 0 var(--bar-h, 60px); }
+    }
+  }
+}
+
 /* On a phone or a tablet no folders of a computer, and one library: no way to the start screen or to "כל
    הספריות", no refreshing from a folder, no taking the library off the list. On a computer whose browser opens
    folders (.folders, inapp.js) all of these are there, as in the reader on the computer - but for "הספרים
@@ -83,6 +103,11 @@ html.inapp body.has-book .nav { display: none; }
      wider than it (the ⋯ menu was cut). The line breaks at ::before, an item as wide as the bar and no higher than
      nothing (its row gap taken back). */
   html.inapp #foot { flex-wrap: wrap; row-gap: 2px; }
+  /* Keep the page-number row while counting. Collapsing it would resize the book and restart the count. */
+  html.inapp:not(.folders) body:has([data-flow="paginated"][aria-pressed="true"]) #pageOf:empty:not([hidden]) {
+    display: block; min-height: 1.5em;
+  }
+  html.inapp:not(.folders) body:has([data-flow="paginated"][aria-pressed="true"]) #foot:has(#pageOf:not([hidden]))::before,
   html.inapp #foot:has(#timeLeft:not([hidden]):not(:empty), #pageOf:not([hidden]):not(:empty))::before {
     content: ""; order: 4; flex: 0 0 100%; margin-top: -2px;
   }

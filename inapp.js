@@ -860,7 +860,7 @@ window.epvInApp = (() => {
     $('lookLayout').querySelector('.look-body').prepend(flow);
     $('bookTitle').addEventListener('click', () => { if (document.body.classList.contains('has-book')) $('bookInfo').click(); });
     const bar = document.querySelector('.toolbar');
-    new ResizeObserver(() => document.documentElement.style.setProperty('--bar-h', bar.offsetHeight + 'px')).observe(bar);
+    new ResizeObserver(() => document.documentElement.style.setProperty('--bar-h', bar.offsetHeight + 'px')).observe(bar, { box: 'border-box' });
   }
 
   // The page is the screen, and does not move up. Safari moves it to show a field the keyboard would cover, and in
