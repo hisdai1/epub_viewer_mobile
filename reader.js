@@ -3078,7 +3078,7 @@
     doc.addEventListener('click', (e) => {
       if (e.button !== 0 || footClickOff || state.editing) return;
       if (e.target?.closest?.('a[href], [contenteditable]') || !doc.getSelection()?.isCollapsed) return;
-      const x = (frameTop()?.left || 0) + e.clientX;
+      const x = bookClickX(doc, e);
       if (placed(e) && turnAt(x)) return;
       const s = $('stage').getBoundingClientRect();
       if (!footPinned() && x >= s.left + s.width / 3 && x <= s.right - s.width / 3) footUp(!foot.classList.contains('up'), true);
@@ -3086,13 +3086,18 @@
   }
 
   // ---------- turning the page by a click beside the text ----------
-  // Where there is room beside the text - a computer's window, a tablet on its side - a click in that room turns
-  // the page: left of the text, the page that is on the left (the next one in a book in Hebrew), right of it the
-  // other; on the text itself, never. Where there is hardly any (a phone), a band at each edge of the screen as
-  // wide as a finger needs - 44 points, the least that Apple asks for a target - and the text in the middle
-  // stays the reader's. In scrolling mode only the edge bands on a phone or tablet move by a screen.
-  // The text spans the chapter's visible columns (getClientRects).
+  // On a phone or tablet only the outer 5% on either side turns a page or scrolls one screen.
+  // On a computer a click turns a page in the margins of the visible columns, at least 44px on each side.
+  const TOUCH_TURN_FRACTION = 0.05;
   const TURN_BAND = 44;
+  function bookClickX(doc, e) {
+    const frame = doc.defaultView?.frameElement;
+    if (!frame) return e.clientX;
+    const r = frame.getBoundingClientRect();
+    // Fixed pages can be scaled to fit. A click inside the frame uses the original page's coordinates.
+    const scale = state.view?.isFixedLayout && frame.offsetWidth ? r.width / frame.offsetWidth : 1;
+    return r.left + e.clientX * scale;
+  }
   function textSpan() {
     const s = $('stage').getBoundingClientRect();
     let lo = Infinity;
@@ -3113,10 +3118,15 @@
   // the side of the page a click at x (in this page) turns to - 'left', 'right' - or null
   function turnSideAt(x) {
     if (!state.view) return null;
-    const scrolled = state.flow === 'scrolled';
-    if (scrolled && !(SHELF_HOME && matchMedia('(pointer: coarse)').matches)) return null;
     const s = $('stage').getBoundingClientRect();
-    const t = scrolled ? null : textSpan();
+    if (SHELF_HOME && matchMedia('(pointer: coarse)').matches) {
+      const band = s.width * TOUCH_TURN_FRACTION;
+      if (x >= s.left && x < s.left + band) return 'left';
+      if (x <= s.right && x > s.right - band) return 'right';
+      return null;
+    }
+    if (state.flow !== 'paginated') return null;
+    const t = textSpan();
     if (x < s.left + Math.max(TURN_BAND, t ? t.lo - s.left : 0)) return 'left';
     if (x > s.right - Math.max(TURN_BAND, t ? s.right - t.hi : 0)) return 'right';
     return null;
@@ -3332,7 +3342,7 @@
       const r = el.getBoundingClientRect();
       if (r.width < 48 && r.height < 48) return;   // a small sign in a line, not a picture
       // at the edge of the screen the click turns the page, also on a picture (footFromBook)
-      if (placed(e) && turnSideAt((doc.defaultView?.frameElement?.getBoundingClientRect().left || 0) + e.clientX)) return;
+      if (placed(e) && turnSideAt(bookClickX(doc, e))) return;
       if (!openPicture(el)) return;
       e.preventDefault();
       e.stopImmediatePropagation();   // not also the bar under the book
@@ -3341,7 +3351,7 @@
     doc.addEventListener('dblclick', (e) => {
       if (!state.view?.isFixedLayout) return;
       if (e.target?.closest?.('.textLayer span')) return;   // a word of a PDF's text: selected, as anywhere
-      if (placed(e) && turnSideAt((doc.defaultView?.frameElement?.getBoundingClientRect().left || 0) + e.clientX)) return;   // two turns, not a picture
+      if (placed(e) && turnSideAt(bookClickX(doc, e))) return;   // two turns, not a picture
       const all = [...doc.querySelectorAll('img, image')];
       const area = (x) => { const r = x.getBoundingClientRect(); return r.width * r.height; };
       const el = e.target?.closest?.('img, image') || all.sort((a, b) => area(b) - area(a))[0];
