@@ -12,6 +12,33 @@ window.epvBook = (() => {
 
   // ---------- reading ----------
 
+  // Desktop and imported copies on the phone use the same checked summary, scoped to this EPUB.
+  const IN_BOOK = 'META-INF/epub-viewer-summary.json';
+  const isText = (x) => typeof x === 'string';
+  const isCount = (x) => x === undefined || (typeof x === 'number' && Number.isFinite(x));
+  function chaptersOf(c) {
+    if (!c || typeof c !== 'object' || !Array.isArray(c.chapters)) return null;
+    const out = [];
+    for (const ch of c.chapters) {
+      if (!ch || !isText(ch.title) || !isText(ch.href) || !isCount(ch.depth) || !isCount(ch.words)
+        || (ch.summary !== undefined && !isText(ch.summary)) || (ch.find !== undefined && !isText(ch.find))) return null;
+      out.push({ title: ch.title, href: ch.href, depth: ch.depth || 0, words: ch.words || 0,
+        ...(isText(ch.summary) ? { summary: ch.summary } : {}), ...(isText(ch.find) ? { find: ch.find } : {}) });
+    }
+    return { title: isText(c.title) ? c.title : '', chapters: out };
+  }
+  async function embeddedSummary(source, identifier) {
+    if (!identifier || source?.kind !== 'zip') return null;
+    try {
+      const s = JSON.parse(await source.loadText(IN_BOOK));
+      if (s?.epvSummary !== 1 || s.identifier !== identifier || !isText(s.title) || !isText(s.summary)
+        || !isText(s.checked) || !s.checked || !isText(s.contents) || !/^[0-9a-f]{16}$/.test(s.contents)) return null;
+      const chapters = chaptersOf(s.chapters);
+      if (chapters?.chapters.length) return { identifier, title: s.title, summary: s.summary, contents: s.contents, checked: s.checked, chapters };
+    } catch (e) { /* unavailable or malformed: the reader can still use its own summary */ }
+    return null;
+  }
+
   async function zipMap(file) {
     const entries = await new ZipReader(new BlobReader(file)).getEntries();
     return { entries, map: new Map(entries.map((e) => [e.filename, e])) };
@@ -393,5 +420,5 @@ window.epvBook = (() => {
     return 'download';
   }
 
-  return { fromZip, fromPdf, fromFile, isPdf, bookOf, fromFolder, fromEntry, writeText, writeFiles, replaceInZip, rewriteZip, crc32, canWrite };
+  return { embeddedSummary, chaptersOf, fromZip, fromPdf, fromFile, isPdf, bookOf, fromFolder, fromEntry, writeText, writeFiles, replaceInZip, rewriteZip, crc32, canWrite };
 })();

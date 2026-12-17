@@ -2250,6 +2250,10 @@ window.epvLibrary = (() => {
     if (!b) return;
     const lib = libOf(b);
     epvCard.open(cardOf(b, lib), {
+      readSummary: window.epvInApp || b.kind !== 'zip' ? null : async () => {
+        const handle = await handleIn(lib.root, b.path);
+        return epvBook.embeddedSummary(await epvBook.fromZip(await handle.getFile()), b.identifier);
+      },
       onRead: () => openKey(key), onReadAt: (href, find) => openKey(key, href, find), syncLib: lib, onChange: render,
       onDelete: () => deleteBook(key), deleteWords: deleteWords(b),
       // a PDF is read only: no details or cover written into it

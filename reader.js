@@ -4090,8 +4090,11 @@
     let meta = {};
     try { meta = await epvLibrary.readMeta(state.source); } catch (e) { /* the identifier foliate-js reads */ }
     if (state.book !== book) return [];
-    const entry = epvCard.honestOf({ identifier: meta.identifier || book.metadata?.identifier, bookId: state.bookId, title: meta.title || state.title, name: state.source?.name });
-    const data = entry && await epvCard.contentsOf(entry.contents);
+    const identifier = meta.identifier || book.metadata?.identifier;
+    const embedded = !ONE_WINDOW && await epvBook.embeddedSummary(state.source, identifier);
+    if (state.book !== book) return [];
+    const entry = embedded || epvCard.honestOf({ identifier, bookId: state.bookId, title: meta.title || state.title, name: state.source?.name });
+    const data = entry && (entry.chapters || await epvCard.contentsOf(entry.contents));
     const chapters = [];
     for (const c of data?.chapters || []) {
       let to = null;
@@ -5252,6 +5255,7 @@
       name: state.source.name,
       generated: state.generated,
     }, {
+      readSummary: ONE_WINDOW || pdf ? null : () => epvBook.embeddedSummary(state.source, meta.identifier),
       syncLib: state.syncLib,
       onChange: renderBookmark,
       // a chapter's place; a part of a long chapter, by its first words

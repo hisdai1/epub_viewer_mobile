@@ -292,7 +292,6 @@ window.epvInApp = (() => {
   // embed: IN_BOOK). Taken from a book when it is added, kept beside it in a database of their own (by its
   // path), and gone with it; the book card reads them as on the computer (window.epvSummaries,
   // window.epvContents). Only a summary of the book's own identifier is taken.
-  const IN_BOOK = 'META-INF/epub-viewer-summary.json';
   const SUMS = 'epub_viewer_summaries';
   let sumsOpen = null;
   function sums(mode, fn) {
@@ -315,16 +314,7 @@ window.epvInApp = (() => {
     try {
       const source = await epvBook.fromZip(blob instanceof File ? blob : new File([blob], name));
       const { identifier } = await epvLibrary.readMeta(source);
-      let summary = null;
-      try {
-        const s = JSON.parse((await source.loadText(IN_BOOK)) || 'null');
-        if (s?.epvSummary === 1 && identifier && s.identifier === identifier && typeof s.title === 'string'
-          && typeof s.summary === 'string' && typeof s.checked === 'string' && /^[0-9a-f]{16}$/.test(s.contents || '')
-          && Array.isArray(s.chapters?.chapters)) {
-          summary = { identifier, title: s.title, summary: s.summary, contents: s.contents, checked: s.checked, chapters: s.chapters };
-        }
-      } catch (e) { /* none, or not one */ }
-      return { identifier: identifier || '', summary };
+      return { identifier: identifier || '', summary: await epvBook.embeddedSummary(source, identifier) };
     } catch (e) {
       return { identifier: '', summary: null };
     }
@@ -351,19 +341,7 @@ window.epvInApp = (() => {
   const isSummaries = (file) => /\.json$/i.test(file?.name || '') || file?.type === 'application/json';
   const isText = (x) => typeof x === 'string';
   const isHex = (x) => /^[0-9a-f]{16}$/.test(x || '');
-  const isCount = (x) => x === undefined || (typeof x === 'number' && Number.isFinite(x));
   const entries = (o) => (o && typeof o === 'object' && !Array.isArray(o) ? Object.entries(o) : null);
-  function chaptersOf(c) {
-    if (!c || typeof c !== 'object' || !Array.isArray(c.chapters)) return null;
-    const out = [];
-    for (const ch of c.chapters) {
-      if (!ch || !isText(ch.title) || !isText(ch.href) || !isCount(ch.depth) || !isCount(ch.words)
-        || (ch.summary !== undefined && !isText(ch.summary)) || (ch.find !== undefined && !isText(ch.find))) return null;
-      out.push({ title: ch.title, href: ch.href, depth: ch.depth || 0, words: ch.words || 0,
-        ...(isText(ch.summary) ? { summary: ch.summary } : {}), ...(isText(ch.find) ? { find: ch.find } : {}) });
-    }
-    return { title: isText(c.title) ? c.title : '', chapters: out };
-  }
   // what the file holds, as kept - { summaries: [[identifier, [entry...]]...], contents: [[name, chapters]...] },
   // each field copied by itself, nothing else of the file; an entry of another shape is passed over - or null
   // when it is not the file, or holds no summary
@@ -384,7 +362,7 @@ window.epvInApp = (() => {
     }
     const contents = [];
     for (const [name, c] of parts) {
-      const chapters = isHex(name) && chaptersOf(c);
+      const chapters = isHex(name) && epvBook.chaptersOf(c);
       if (chapters) contents.push([name, chapters]);
     }
     return summaries.length ? { summaries, contents } : null;

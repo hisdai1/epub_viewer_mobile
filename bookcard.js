@@ -122,9 +122,9 @@ window.epvCard = (() => {
   // The chapters, each under its title, as the book's table of contents nests them: a click opens what is
   // written in it; "לפרק" opens the book there. A part without text of its own (a part's title page) is a
   // title alone.
-  async function showChapters(info, name) {
-    const data = await contentsOf(name);
-    if (now?.info !== info || !data?.chapters?.length) return;
+  async function showChapters(info, entry) {
+    const data = entry.chapters || await contentsOf(entry.contents);
+    if (now?.info !== info || now.summary !== entry || !data?.chapters?.length) return;
     const go = !!now.opts.onReadAt;
     const items = data.chapters.map((c) => {
       const li = document.createElement('li');
@@ -451,6 +451,18 @@ window.epvCard = (() => {
     delete $('cardArtPreview').dataset.key;
   }
 
+  function showSummary(info, honest) {
+    now.summary = honest;
+    $('cardHonest').hidden = !honest;
+    $('cardHonestText').replaceChildren(...(honest
+      ? honest.summary.split(/\n+/).filter(Boolean).map((t) => Object.assign(document.createElement('p'), { textContent: t, dir: 'auto' }))
+      : []));
+    $('cardAboutTitle').textContent = honest ? 'התקציר שבספר' : 'תקציר';
+    $('cardChapters').hidden = true;
+    $('cardChapterList').replaceChildren();
+    if (honest) showChapters(info, honest);
+  }
+
   // ---------- the card ----------
   function render() {
     const { info, opts } = now;
@@ -542,15 +554,7 @@ window.epvCard = (() => {
     }));
 
     // the personal summary, before the description: what is written in the book, and in each chapter
-    const honest = honestOf(info);
-    $('cardHonest').hidden = !honest;
-    $('cardHonestText').replaceChildren(...(honest
-      ? honest.summary.split(/\n+/).filter(Boolean).map((t) => Object.assign(document.createElement('p'), { textContent: t, dir: 'auto' }))
-      : []));
-    $('cardAboutTitle').textContent = honest ? 'התקציר שבספר' : 'תקציר';
-    $('cardChapters').hidden = true;
-    $('cardChapterList').replaceChildren();
-    if (honest) showChapters(info, honest.contents);
+    showSummary(info, now.embedded || honestOf(info));
 
     // the description, whole: only one of more than LONG lines - a rare thing - is cut, with "הצג עוד"
     // (a book's description is mostly a few hundred letters, a dozen lines)
@@ -617,8 +621,16 @@ window.epvCard = (() => {
   }
   const LONG = 30;   // lines of a description shown whole; one longer is cut to 18 (index.html: #cardDesc.short)
   function open(info, opts = {}) {
-    now = { info, opts };
+    const card = { info, opts };
+    now = card;
     const d = $('bookCard');
+    // The installed app keeps summaries.js from its last update. Read only the selected
+    // book, without blocking the card or adding untrusted entries to the global index.
+    if (opts.readSummary) opts.readSummary().then((entry) => {
+      if (!entry || now !== card || !d.open) return;
+      card.embedded = entry;
+      showSummary(card.info, entry);
+    }).catch(() => {});   // a shelf can be shown while its folder is offline
     d.scrollTop = 0;   // another book: from its top
     $('cardTopbar').classList.remove('stuck');   // its small title and button not in the way of the first focus
     render();
