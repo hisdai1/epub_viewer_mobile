@@ -554,9 +554,126 @@ window.epvLibrary = (() => {
 
   // ---------- drawing ----------
   const norm = (s) => (s || '').replace(/[֑-ׇ]/g, '').toLocaleLowerCase('he');
-  function visible() {
+  // Scope is navigation (back/forward), independent of the library's saved grouping and sort.
+  let scope = 'all';
+  const scopeName = () => scope.startsWith('tag:') ? scope.slice(4)
+    : $('shelfNav').querySelector('[data-scope="' + scope + '"] span').textContent;
+  function hasBookmark(id) {
+    const raw = api.store.get('epv.marks:' + id);
+    if (!raw) return false;
+    try { return JSON.parse(raw).some(m => m.kind === 'bookmark'); } catch { return false; }
+  }
+  function scopeBooks(shown) {
+    const counts = { all: shown.length, reading: 0, finished: 0, bookmarks: 0, favorites: 0 };
+    const tags = new Map();
+    let latest = null;
+    const filtered = shown.filter(b => {
+      const status = statusOf(b);
+      const labels = epvCard.tagsOf(b.bookId);
+      if (status === 'reading' && readAt(b) && !offContinue(b) && !b.error
+          && (!latest || readAt(b) > readAt(latest))) latest = b;
+      if (status === 'reading' || status === 'finished') counts[status]++;
+      const saved = hasBookmark(b.bookId);
+      if (saved) counts.bookmarks++;
+      for (const t of labels) {
+        if (t === epvCard.FAVORITE) counts.favorites++;
+        else tags.set(t, (tags.get(t) || 0) + 1);
+      }
+      if (scope === 'favorites') return labels.includes(epvCard.FAVORITE);
+      if (scope === 'bookmarks') return saved;
+      if (scope.startsWith('tag:')) return labels.includes(scope.slice(4));
+      return scope === 'all' || status === scope;
+    });
+    const tagBox = $('collectionTags');
+    const entries = [...tags].sort(([a], [b]) => collator.compare(a, b));
+    if (tagBox.dataset.list !== JSON.stringify(entries)) {
+      tagBox.dataset.list = JSON.stringify(entries);
+      tagBox.replaceChildren(...entries.map(([tag, n]) => {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.dataset.scope = 'tag:' + tag;
+        const label = document.createElement('span');
+        label.textContent = tag;
+        label.dir = 'auto';
+        const count = document.createElement('small');
+        count.textContent = n;
+        button.append($('collectionsButton').querySelector('svg').cloneNode(true), label, count);
+        return button;
+      }));
+    }
+    for (const button of $('shelfNav').querySelectorAll('[data-scope]')) {
+      const key = button.dataset.scope;
+      button.setAttribute('aria-pressed', String(scope === key));
+      const count = button.querySelector('small');
+      if (!key.startsWith('tag:')) count.textContent = counts[key];
+      // The heading already counts the active shelf. Keep the full total when viewing a subset.
+      count.hidden = scope === key && !at.length && !$('shelfSearch').value.trim();
+    }
+    $('collectionsButton').setAttribute('aria-pressed', String(scope.startsWith('tag:') || scope === 'finished'));
+    api.resume($('shelfResume'), latest && !at.length && scope === 'all' && !$('shelfSearch').value.trim()
+      ? { title: latest.title, author: authorText(latest), bookId: latest.bookId, key: keyOf(latest) } : null);
+    return filtered;
+  }
+
+  function initShelfNav() {
+    const narrow = matchMedia('(max-width: 970px)');
+    const menu = $('collectionsMenu');
+    const toggle = $('shelfNavToggle');
+    const key = 'epv.shelfNavHidden';
+    let collapsed = api.store.get(key) === '1';
+    function showNav() {
+      // The same filters become the bottom bar on small screens.
+      const hidden = collapsed && !narrow.matches;
+      $('shelfNav').hidden = hidden;
+      toggle.setAttribute('aria-expanded', String(!hidden));
+      toggle.title = toggle.ariaLabel = hidden ? 'הצגת סרגל הצד' : 'הסתרת סרגל הצד';
+    }
+    toggle.addEventListener('click', () => {
+      collapsed = !collapsed;
+      api.store.set(key, collapsed ? '1' : null);
+      showNav();
+    });
+    addEventListener('storage', e => {
+      if (e.key !== key && e.key !== null) return;
+      collapsed = api.store.get(key) === '1';
+      showNav();
+    });
+    const adapt = () => {
+      showNav();
+      if (narrow.matches) menu.popover = 'auto';
+      else menu.removeAttribute('popover');
+    };
+    adapt();
+    narrow.addEventListener('change', adapt);
+    $('shelfNav').addEventListener('click', e => {
+      const button = e.target.closest('[data-scope]');
+      if (!button) return;
+      if (menu.matches(':popover-open')) menu.hidePopover();
+      remember();
+      deepClose();
+      scope = button.dataset.scope;
+      at = [];
+      $('shelfSearch').value = '';
+      render();
+      $('empty').scrollTop = 0;
+    });
+    $('shelfResume').querySelector('button').addEventListener('click', () => openKey($('shelfResume').dataset.key));
+    $('favoriteBook').addEventListener('click', () => {
+      const b = bookAt($('shelfMark').dataset.key);
+      $('shelfMark').hidePopover();
+      if (!b) return;
+      epvCard.toggleFavorite(b.bookId, libOf(b));
+      render();
+    });
+    $('phoneDensity').addEventListener('click', e => {
+      const count = e.target.closest('button')?.dataset.columnsPhone;
+      if (!count) return;
+      api.store.set('epv.phoneColumns', count);
+      renderView();
+    });
+  }
+  function visible(shown = ofTypes(books, prefs().types)) {
     const q = norm($('shelfSearch').value.trim());
-    const shown = ofTypes(books, prefs().types);
     if (!q) return shown;
     return shown.filter((b) => norm([b.title, authorText(b), b.series, ...(b.subjects || []), ...epvCard.tagsOf(b.bookId), b.path,
       virtual() ? libOf(b)?.name : ''].join(' ')).includes(q));
@@ -777,7 +894,8 @@ window.epvLibrary = (() => {
   function render() {
     if ($('shelf').hidden || !current) return;
     const p = prefs();
-    let list = visible();
+    const source = ofTypes(books, p.types);
+    let list = visible(scopeBooks(source));
     // inside the groups entered
     at.forEach((g, depth) => {
       list = groupOf(list, g.by, g.by === 'folder' ? depth : 0).groups.find((x) => x.key === g.key)?.books || [];
@@ -796,12 +914,13 @@ window.epvLibrary = (() => {
     const items = $('shelfItems');
     applyLook(p);
     items.replaceChildren(...(p.view === 'table' ? [tableHead(p)] : []), ...groups.map((g) => groupTile(g, p.view)), ...sortBooks(loose, p, inSeries).map((b) => bookTile(b, p.view, inSeries)));
-    const counted = ofTypes(books, p.types).length;
-    $('shelfCount').textContent = counted === 1 ? 'ספר אחד' : counted + ' ספרים';
-    $('shelfFolder').textContent = current.name;
+    $('shelfHeading').textContent = $('shelfSearch').value.trim() ? 'תוצאות' : scopeName();
+    $('shelfCount').textContent = list.length;
+    $('shelfCount').title = booksText(list.length);
     $('shelfEmpty').hidden = !!(groups.length || loose.length) || !!scanning || (virtual() && !!progress.size);
     $('shelfEmpty').textContent = $('shelfSearch').value.trim() ? (virtual() ? 'לא נמצא ספר כזה באף ספרייה.' : 'לא נמצא ספר כזה בספרייה.')
-      : virtual() ? 'אין ספרים בספריות.' : 'אין ספרים בתיקייה הזו.';
+      : scope === 'favorites' ? 'כדי להוסיף למועדפים, פתחו את פרטי הספר ובחרו ״הוספה למועדפים״.'
+      : scope !== 'all' ? 'אין ספרים במסנן הזה.' : virtual() ? 'אין ספרים בספריות.' : 'אין ספרים בתיקייה הזו.';
     renderPath();
     shownSearch = $('shelfSearch').value;
     renderView();
@@ -863,14 +982,15 @@ window.epvLibrary = (() => {
       }));
     };
     for (const b of $('shelfModes').querySelectorAll('[data-value]')) b.setAttribute('aria-pressed', String(b.dataset.value === p.view));
+    const phoneCols = api.store.get('epv.phoneColumns') === '3' ? '3' : '2';
+    $('shelfItems').dataset.columnsPhone = phoneCols;
+    for (const b of $('phoneDensity').querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.columnsPhone === phoneCols));
     $('shelfGridLook').hidden = p.view !== 'grid';
     $('shelfSizeRow').hidden = p.view !== 'grid';   // the size of the covers: in tiles only
     $('shelfListLook').hidden = p.view !== 'list';
     $('shelfFitLook').hidden = p.view === 'table';
     if (sizeNow === null) $('shelfSize').value = String(p.size);
-    // on a phone the author is not under the cover - its cover shows it (inapp.css)
-    fill($('shelfUnder'), window.epvInApp ? [['full', 'שם ומצב הקריאה'], ['names', 'שם'], ['none', 'רק הכריכה']]
-      : [['full', 'שם, מחבר ומצב הקריאה'], ['names', 'שם ומחבר'], ['none', 'רק הכריכה']], p.under, 'under');
+    fill($('shelfUnder'), [['full', 'שם, מחבר ומצב הקריאה'], ['names', 'שם ומחבר'], ['none', 'רק הכריכה']], p.under, 'under');
     fill($('shelfDensity'), [['roomy', 'מרווחת'], ['compact', 'צפופה']], p.density, 'density');
     fill($('shelfFit'), [['crop', 'גובה אחיד'], ['whole', 'כריכה שלמה']], p.fit, 'fit');
     // in "כל הספרים", the groups by folder start with the libraries
@@ -1569,7 +1689,7 @@ window.epvLibrary = (() => {
   function place() {
     const scroll = $('empty').scrollTop;
     if (current && !$('shelf').hidden) {
-      return { screen: 'lib', id: current.id, name: current.name, at: at.map((g) => ({ ...g })), group: prefs().group, search: shownSearch,
+      return { screen: 'lib', scope, id: current.id, name: current.name, at: at.map((g) => ({ ...g })), group: prefs().group, search: shownSearch,
         deep: !$('deepBox').hidden && lastDeep ? lastDeep.query : '', scroll, key: document.activeElement?.closest?.('#shelfItems .shelf-book')?.dataset.key || null };
     }
     if (!$('allLibs').hidden) return { screen: 'all', search: shownAllSearch, scroll, key: document.activeElement?.closest?.('#allLibsGrid .lib-tile')?.dataset.id || null };
@@ -1635,6 +1755,7 @@ window.epvLibrary = (() => {
           return;
         }
         if (prefs().group !== p.group) choose('group', p.group);
+        scope = p.scope;
         at = p.at.map((g) => ({ ...g }));
         $('shelfSearch').value = p.search || '';
         if (p.deep) showDeep(p.deep);
@@ -1754,6 +1875,7 @@ window.epvLibrary = (() => {
     if (!lib) return null;
     current = lib;
     root = lib.root;
+    scope = 'all';
     at = [];
     adopt(id);
     const cache = await cacheOf(id);
@@ -1840,6 +1962,7 @@ window.epvLibrary = (() => {
     const read = await readParts(null);
     current = lib;
     root = null;
+    scope = 'all';
     at = [];
     adopt(ALL);
     parts = read;
@@ -2260,6 +2383,8 @@ window.epvLibrary = (() => {
     if (!b) return;
     const menu = $('shelfMark');
     menu.dataset.key = key;
+    $('shelfMarkTitle').textContent = b.title || 'ללא שם';
+    epvCard.favoriteButton($('favoriteBook'), b.bookId);
     for (const item of menu.querySelectorAll('[data-mark]')) item.setAttribute('aria-pressed', String((markOf(b) || '') === item.dataset.mark));
     menu.querySelector('[data-contoff]').hidden = !((readAt(b) || progressOf(b)) && !offContinue(b));   // a book begun, still on the lists
     menu.querySelector('[data-delete] span').textContent = deleteWords(b);
@@ -2277,6 +2402,7 @@ window.epvLibrary = (() => {
     for (const id of ['shelf', 'allLibs']) new MutationObserver(bar).observe($(id), { attributes: true, attributeFilter: ['hidden'] });
     bar();
     api = reader;
+    initShelfNav();
     checkShared();
     $('shelfItems').addEventListener('click', (e) => {
       const head = e.target.closest('[data-sort-by]');
@@ -2381,6 +2507,18 @@ window.epvLibrary = (() => {
       e.preventDefault();
       if (Date.now() < zoomQuiet) return;
       const p = prefs();
+      // On narrow shelves a pinch steps between the same densities as the view menu.
+      if (p.view === 'grid' && matchMedia('(max-width: 700px)').matches) {
+        const cols = $('shelfItems').dataset.columnsPhone;
+        const delta = pinch(e);
+        if (delta > 60 && cols === '2' || delta < -60 && cols === '3') {
+          pinched = 0;
+          api.store.set('epv.phoneColumns', cols === '2' ? '3' : '2');
+          renderView();
+          zoomQuiet = Date.now() + 300;
+        } else if (delta > 140 && cols === '3') { pinched = 0; showAll(); }
+        return;
+      }
       const size = sizeNow ?? p.size;
       if (p.view === 'grid' && !(size <= SIZE.min && e.deltaY > 0)) {
         pinched = 0;
@@ -2457,8 +2595,10 @@ window.epvLibrary = (() => {
       if (e.newState !== 'open') return;
       renderView();
       const r = $('shelfViewBtn').getBoundingClientRect();
-      $('shelfViewMenu').style.top = r.bottom + 6 + 'px';
-      $('shelfViewMenu').style.left = Math.max(8, r.left) + 'px';
+      const menu = $('shelfViewMenu');
+      menu.style.top = Math.max(8, Math.min(r.bottom + 6, innerHeight - 420)) + 'px';
+      menu.style.maxHeight = 'calc(100dvh - ' + (parseFloat(menu.style.top) + 12) + 'px)';
+      menu.style.left = Math.max(8, Math.min(r.left, innerWidth - 284)) + 'px';
     });
     $('shelfClose').addEventListener('click', () => api.closeLibrary());
     $('shelfDeep').addEventListener('click', deepSearch);
@@ -2505,11 +2645,11 @@ window.epvLibrary = (() => {
       }
     });
     // a mark set, or a book read, in another tab
-    addEventListener('storage', (e) => { if (/^epv\.(status|frac|read|lib|contOff)\b/.test(e.key || '')) render(); });
+    addEventListener('storage', (e) => { if (/^epv\.(status|frac|read|lib|contOff|tags|marks|resumeHidden)\b/.test(e.key || '')) render(); });
     addEventListener('focus', () => render());
   }
 
-  return { ALL, init, list, count, add, addMany, pickClick, gone, tiles, showAllow, showAll, enter, remove, show, hide, scan, scanQuietly, readMeta, writeMeta, writeCover,
+  return { ALL, init, render, list, count, add, addMany, pickClick, gone, tiles, showAllow, showAll, enter, remove, show, hide, scan, scanQuietly, readMeta, writeMeta, writeCover,
     idOf, cacheOf, checkShared, sharedReady: () => sharedQueue,
     back, forward, up, upName, canBack, canForward, placeName, markBook, navReady, get books() { return books; }, get current() { return current; }, get allShown() { return !$('allLibs').hidden; } };
 })();

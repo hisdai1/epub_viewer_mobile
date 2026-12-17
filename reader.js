@@ -18,11 +18,14 @@
     },
   };
   // the reading settings, from what is kept
-  const settings = () => ({
+  // Flowing text starts in one centred column. Fixed pages keep their spread by default.
+  const columnCount = fixed => Number(store.get('epv.columns')) === 1 ? 1
+    : store.get('epv.columns') === '2' || fixed ? 2 : 1;
+  const settings = (fixed = false) => ({
     flow: store.get('epv.flow') === 'scrolled' ? 'scrolled' : 'paginated',
     size: Math.min(200, Math.max(70, Number(store.get('epv.size')) || 100)),
     font: ['assistant', 'frank', 'david'].includes(store.get('epv.font')) ? store.get('epv.font') : 'book',
-    columns: store.get('epv.columns') === '1' ? 1 : 2,
+    columns: columnCount(fixed),
     // typography: '' is the book's own
     lineHeight: ['1.6', '1.85', '2.1'].includes(store.get('epv.lh')) ? store.get('epv.lh') : '',
     align: ['justify', 'start'].includes(store.get('epv.align')) ? store.get('epv.align') : '',
@@ -140,6 +143,18 @@
     if (state.discreet && !state.view?.isFixedLayout) {
       out.push('html body :is(img:not([data-epv-sign]), svg, video, picture, object, embed), html body figure:has(img:not([data-epv-sign]), svg, video) { display: none !important; }');
     }
+    // Low-specificity defaults for unstyled prose. Explicit publisher styles and manual choices win.
+    if (!state.view?.isFixedLayout) {
+      out.push(':where(body) { line-height: 1.7; } :where(h1, h2) { line-height: 1.25; text-align: center; }');
+      out.push(':where(body) { font-size: 1.2em; }');
+      // Keep short EPUB sidebars in one column. For a box taller than the page,
+      // repeat its border and padding on each fragment. countPages uses this CSS too.
+      out.push(':where(.sidebar, [epub|type~="sidebar"], [role="doc-tip"], [role="doc-notice"]) { break-inside: avoid; -webkit-box-decoration-break: clone; box-decoration-break: clone; }',
+        ':where(.boxhead) { break-after: avoid; }');
+      if (state.font === 'book' && window.EPV_SERIF_FONTS) {
+        out.push(window.EPV_SERIF_FONTS.frank.css, ":where(html) { font-family: 'Frank Ruhl Libre', serif; }");
+      }
+    }
     const text = 'p, li, blockquote, dd';
     if (state.lineHeight) out.push(`${text} { line-height: ${state.lineHeight} !important; }`);
     if (state.align) out.push(`${text} { text-align: ${state.align} !important; }`);
@@ -176,6 +191,14 @@
   }
 
   function renderLook() {
+    $('resumeOption').checked = store.get('epv.resumeHidden') !== '1';
+    $('toolsOption').checked = store.get('epv.expanded') === '1';
+    $('night').setAttribute('aria-pressed', String(isDark()));
+    $('night').title = $('night').ariaLabel = isDark() ? 'מצב יום' : 'מצב לילה';
+    const paper = window.mdvLook.palette();
+    const preset = paper === 'white' ? (isDark() ? 'night' : 'day') : !isDark() && paper === 'sepia' ? 'sepia' : '';
+    for (const b of $('quickPaper').children) b.setAttribute('aria-pressed', String(b.dataset.paper === preset));
+    document.documentElement.classList.toggle('system-night', isDark() && !document.documentElement.dataset.theme);
     const theme = store.get('mdv.theme', '');
     for (const b of $('themeChoice').children) b.setAttribute('aria-pressed', String(b.dataset.theme === theme));
     const palette = window.mdvLook.palette();
@@ -274,6 +297,7 @@
   function discreetChanged() {
     document.body.classList.toggle('discreet', state.discreet);
     $('btnDiscreet').setAttribute('aria-pressed', String(state.discreet));
+    if (!state.book) { homeResume(); epvLibrary.render(); }
     if (state.discreet) for (const c of state.view?.renderer?.getContents?.() || []) markHeads(c.doc);
     applyBookStyles();
     if (!state.book) return;
@@ -355,7 +379,7 @@
     const toPages = state.flow === 'scrolled';
     if (toPages) editPause();
     state.columns = Number(b.dataset.columns);
-    store.set('epv.columns', state.columns === 2 ? null : String(state.columns));
+    store.set('epv.columns', String(state.columns));
     state.view?.renderer?.setAttribute('max-column-count', String(state.columns));
     pagesLater();
     if (toPages) setFlow('paginated');
@@ -367,6 +391,103 @@
     setFlow(b.dataset.flow);
     renderLook();
   });
+
+  // Same settings and pagination paths as the individual controls. Never reset an existing library on load.
+  $('quickPaper').addEventListener('click', e => {
+    const choice = e.target.closest('[data-paper]')?.dataset.paper;
+    if (!choice) return;
+    store.set('mdv.theme', choice === 'night' ? 'dark' : 'light');
+    store.set('mdv.palette', choice === 'sepia' ? 'sepia' : 'white');
+    lookChanged();
+  });
+  $('night').addEventListener('click', () => {
+    store.set('mdv.theme', isDark() ? 'light' : 'dark');
+    lookChanged();
+  });
+  $('comfort').addEventListener('click', () => {
+    $('fontChoice').querySelector('[data-font="frank"]').click();
+    $('lhChoice').querySelector('[data-lh="1.85"]').click();
+    $('widthChoice').querySelector('[data-width="720px"]').click();
+    $('columnsChoice').querySelector('[data-columns="1"]').click();
+    setSize(110);
+  });
+  $('railOpen').addEventListener('click', () => $('btnOpen').click());
+  $('railLook').addEventListener('click', () => $('btnLook').click());
+  $('sideClose').addEventListener('click', () => $('btnSide').click());
+  $('footContents').addEventListener('click', () => $('btnSide').click());
+  $('footSearch').addEventListener('click', () => $('btnSearch').click());
+  for (const item of document.querySelectorAll('#fileMenu [data-action]')) {
+    item.addEventListener('click', () => {
+      closeMenus();
+      $(item.dataset.action).click();
+    });
+  }
+  function resume(box, book) {
+    box.hidden = !book || state.discreet || store.get('epv.resumeHidden') === '1';
+    if (box.hidden) return;
+    box.dataset.key = book.key || book.id;
+    box.querySelector('h2').textContent = book.title;
+    box.querySelector('.resume-author').textContent = book.author || '';
+    const fraction = readFraction(book.bookId);
+    box.querySelector('progress').value = fraction;
+    box.querySelector('bdi').textContent = Math.round(fraction * 100) + '%';
+  }
+  async function homeResume() {
+    if (SHELF_HOME || state.book || epvLibrary.current || epvLibrary.allShown) return;
+    const list = await onLists();
+    resume($('homeResume'), list.find(e => {
+      const status = store.get('epv.status:' + e.bookId);
+      return e.bookId && (status ? status === 'reading' : readFraction(e.bookId) < .99);
+    }));
+  }
+  $('homeResume').querySelector('button').addEventListener('click', () => chooseRecent($('homeResume').dataset.key));
+  // Hide only the labels. The slider, reading pace and chapter data still update on every turn.
+  const narrowFoot = matchMedia('(max-width: 700px)');
+  const footOptions = $('footOptions').querySelectorAll('input[aria-controls]');
+  for (const option of footOptions) {
+    const id = option.getAttribute('aria-controls');
+    const key = 'epv.' + id + 'Hidden';
+    const render = () => {
+      // On a phone the chapter starts off. An explicit choice survives rotation.
+      const compact = id === 'chapter' && window.epvInApp && narrowFoot.matches;
+      $(id).hidden = store.get(key, compact ? '1' : '0') === '1';
+      option.checked = !$(id).hidden;
+    };
+    render();
+    option.addEventListener('change', () => {
+      $(id).hidden = !option.checked;
+      store.set(key, option.checked ? (id === 'chapter' ? '0' : null) : '1');
+    });
+    if (id === 'chapter') narrowFoot.addEventListener('change', render);
+    addEventListener('storage', e => { if (e.key === key || e.key === null) render(); });
+  }
+  $('resumeOption').addEventListener('change', () => {
+    store.set('epv.resumeHidden', $('resumeOption').checked ? null : '1');
+    homeResume();
+    epvLibrary.render();
+  });
+  $('toolsOption').addEventListener('change', () => {
+    store.set('epv.expanded', $('toolsOption').checked ? '1' : null);
+    fitBar();
+  });
+  addEventListener('focus', homeResume);
+  addEventListener('storage', e => {
+    if (/^epv\.(read|frac|status|discreet|contOff|resumeHidden)\b/.test(e.key || '')) homeResume();
+    if (e.key === 'epv.expanded') fitBar();
+  });
+
+  // Keep the expanded controls in view below the sticky heading, including in the phone sheet.
+  const lookPanel = $('lookPanel');
+  for (const group of lookPanel.querySelectorAll('details')) {
+    group.addEventListener('toggle', () => {
+      if (!group.open) return;
+      const headerBottom = lookPanel.querySelector('header').getBoundingClientRect().bottom;
+      const box = group.getBoundingClientRect();
+      if (box.top < headerBottom || box.bottom > lookPanel.getBoundingClientRect().bottom) {
+        lookPanel.scrollTop += box.top - headerBottom;
+      }
+    });
+  }
 
   // Popovers open under the button that opened them, on its end side - and inside the window: a button in
   // the middle of a phone's toolbar would have its menu cut by the screen's edge. (Not open yet, the popover
@@ -382,6 +503,9 @@
       const r = $(btn).getBoundingClientRect();
       const w = Math.min(parseFloat(getComputedStyle($(pop)).width) || 0, innerWidth - 16);
       $(pop).style.top = r.bottom + 6 + 'px';
+      if (pop === 'fileMenu' || pop === 'historyMenu') {
+        $(pop).style.maxHeight = 'calc(100dvh - ' + (r.bottom + 14) + 'px)';
+      }
       $(pop).style.left = Math.max(8, Math.min(r.left, innerWidth - w - 8)) + 'px';
     });
   }
@@ -409,7 +533,11 @@
     const was = toolbar.classList.contains('fold');
     toolbar.classList.remove('fold');
     let fold = false;
-    if (document.body.matches('.on-shelf, .on-all')) {
+    const simple = store.get('epv.expanded') !== '1' && document.body.matches('.on-shelf, .on-all, .has-book');
+    toolbar.classList.toggle('simple', simple);
+    if (simple || (document.body.classList.contains('has-book') && matchMedia('(max-width: 700px)').matches)) {
+      fold = true;
+    } else if (document.body.matches('.on-shelf, .on-all')) {
       if (!oneRow()) {
         toolbar.classList.add('fold');
         fold = oneRow();
@@ -425,6 +553,8 @@
   }
   // a button that comes or goes (a book, a library, the source of a translated book) changes a size it watches
   const barWatch = new ResizeObserver(fitBar);
+  // Changing between a book, home and a shelf can leave the bar at the same size.
+  new MutationObserver(fitBar).observe(document.body, { attributes: true, attributeFilter: ['class'] });
   barWatch.observe(toolbar);
   for (const k of barEnd.children) barWatch.observe(k);
 
@@ -661,11 +791,26 @@
       a.rel = 'noopener';
       a.dataset.id = e.id;
       a.title = e.title + (e.author ? ' — ' + e.author : '');
+      const cover = document.createElement('div');
+      cover.className = 'recent-cover';
+      cover.setAttribute('aria-hidden', 'true');
+      if (e.cover && !state.discreet) {
+        const img = new Image();
+        img.alt = '';
+        img.onerror = () => img.remove();
+        img.src = e.cover;
+        cover.append(img);
+      }
       const name = document.createElement('span');
+      name.dir = 'auto';
       name.textContent = e.title;
-      const pct = document.createElement('kbd');
-      pct.textContent = Math.round(readFraction(e.bookId) * 100) + '%';
-      a.append(name, pct);
+      const progress = document.createElement('progress');
+      progress.value = readFraction(e.bookId);
+      progress.setAttribute('aria-hidden', 'true');
+      const pct = document.createElement('bdi');
+      pct.dir = 'ltr';
+      pct.textContent = Math.round(progress.value * 100) + '%';
+      a.append(cover, name, progress, pct);
       const x = document.createElement('button');
       x.type = 'button';
       x.className = 'menu-x';
@@ -708,6 +853,8 @@
       if (x) {   // the menu stays open, and the keyboard goes on to the row that comes up in its place
         const at = [...$(list).children].indexOf(x.parentElement);
         await takeOffEntry(x.dataset.id);
+        homeResume();
+        epvLibrary.render();
         await renderMenuRecent();
         const rows = $(list).children;
         (rows[Math.min(at, rows.length - 1)]?.querySelector('.menu-x') || $(after)).focus();
@@ -1012,6 +1159,8 @@
     view.addEventListener('link', onLink);
     watchMarks(view);
     await view.open(book);
+    state.columns = columnCount(view.isFixedLayout);
+    renderLook();
     // "מה היה עד כאן?" at the foot of the page: until a page is turned, or the book is moved in
     view.renderer.addEventListener('relocate', (e) => {
       if (!/^(page|scroll|snap|navigation)$/.test(e.detail?.reason || '')) return;
@@ -1066,7 +1215,7 @@
     $('btnSide').disabled = false;
     document.body.classList.add('has-book');
     renderBookBtns();
-    if (store.get('epv.side') !== 'closed' && innerWidth > 820 && !state.discreet) setSide(true);
+    if (store.get('epv.side') === 'open' && innerWidth > 820 && !state.discreet) setSide(true);
 
     // The tab's address names its book, so a reload - or the next start of the strip - opens it again.
     state.recentId = null;
@@ -1198,12 +1347,13 @@
   }
   function setSide(open) {
     $('side').hidden = !open;
+    $('footContents').setAttribute('aria-pressed', String(open));
     $('btnSide').setAttribute('aria-pressed', String(open));
   }
   $('btnSide').addEventListener('click', () => {
     const open = $('side').hidden;
     setSide(open);
-    store.set('epv.side', open ? null : 'closed');
+    store.set('epv.side', open ? 'open' : 'closed');
     if (open) markToc(state.lastToc);
     if (open && $('side').dataset.pane === 'sofar') renderSoFar(true);
   });
@@ -1322,7 +1472,20 @@
   $('btnSearch').addEventListener('click', focusSearch);
 
   // ---------- where the reader is ----------
+  // Keep the debounce while paging, but do not lose the last turn if the app is hidden or reloaded.
   let saveTimer = 0;
+  let pendingPlace = null;
+  function flushPlace() {
+    if (!pendingPlace) return;
+    clearTimeout(saveTimer);
+    const { id, cfi, fraction, lib, at } = pendingPlace;
+    pendingPlace = null;
+    if (cfi) store.set('epv.pos:' + id, cfi);
+    store.set('epv.frac:' + id, String(Math.round((fraction || 0) * 1000) / 1000));
+    store.set('epv.read:' + id, String(at));
+    epvSync.push(lib, id);
+  }
+  addEventListener('pagehide', flushPlace);
   let footKeep = 0;   // until then the bar stays up (a book just opened, on a phone) - or until the reader touches the page
   document.addEventListener('pointerdown', () => { footKeep = 0; }, true);
   let lastPlace = '';   // the place of the page shown, as last told
@@ -1340,8 +1503,10 @@
     }
     showTimeLeft(time);
     $('chapter').textContent = (tocItem?.label || '').trim();
-    $('percent').textContent = Math.round((fraction || 0) * 100) + '%';
-    if (!$('progress').matches(':active')) $('progress').value = String(fraction || 0);
+    if (!$('progress').matches(':active')) {
+      $('progress').value = String(fraction || 0);
+      showProgress();
+    }
     showPageOf();
     if (countKey() !== pageCount.key || pageCount.book !== state.book) pagesLater();
     state.lastToc = tocItem?.href;
@@ -1349,13 +1514,8 @@
     if ($('side').dataset.pane === 'sofar' && !$('side').hidden) renderSoFar();
     countReading();
     clearTimeout(saveTimer);
-    const id = state.bookId;
-    saveTimer = setTimeout(() => {
-      if (cfi) store.set('epv.pos:' + id, cfi);
-      store.set('epv.frac:' + id, String(Math.round((fraction || 0) * 1000) / 1000));
-      store.set('epv.read:' + id, String(Date.now()));   // when last read: the newer place wins between computers
-      epvSync.push(state.syncLib, id);
-    }, 250);
+    pendingPlace = { id: state.bookId, lib: state.syncLib, cfi, fraction, at: Date.now() };
+    saveTimer = setTimeout(flushPlace, 250);
     renderBookmark();
   }
   // ---------- how long is left ----------
@@ -1617,9 +1777,14 @@
     if (href) state.view?.goTo(href);
   });
 
-  $('progress').addEventListener('input', () => {
-    $('percent').textContent = Math.round(Number($('progress').value) * 100) + '%';
-  });
+  function showProgress() {
+    const bar = $('progress');
+    const percent = bar.valueAsNumber * 100;
+    bar.style.setProperty('--read', percent + '%');
+    $('percent').textContent = Math.round(percent) + '%';
+    bar.setAttribute('aria-valuetext', $('percent').textContent);
+  }
+  $('progress').addEventListener('input', showProgress);
   $('progress').addEventListener('change', () => {
     if (editPause()) return;
     state.view?.goToFraction(Number($('progress').value));
@@ -1892,7 +2057,7 @@
       toShell('key', { what: stripKey });
       return;
     }
-    if ($('picView').open || $('pagesDialog').open) return;   // a window over the book has its own keys
+    if ($('picView').open || $('pagesDialog').open || $('marksDialog').open) return;   // a window over the book has its own keys
     // editing the book: Esc and ⌘S are the editing's (onEditKey, and the page's own below), and so is every key
     // in the paragraph being edited; the rest turn pages as always
     if (state.editing && (e.key === 'Escape' || e.target?.isContentEditable)) return;
@@ -2034,6 +2199,7 @@
   }
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') return;
+    flushPlace();
     lastMove.at = 0;
     if (statsDirty) pushStats();
   });
@@ -2330,6 +2496,8 @@
     const done = [];
     if ($('clearRecent').checked) { await clearRecent(); done.push('הספרים האחרונים'); }
     if ($('clearStats').checked) { clearStats(); done.push('סטטיסטיקת הקריאה'); }
+    homeResume();
+    epvLibrary.render();
     if (done.length) toast('ההיסטוריה נוקתה: ' + done.join(' ו'));
   });
   $('clearDialog').addEventListener('click', (e) => { if (e.target === $('clearDialog')) $('clearDialog').close(); });
@@ -2418,17 +2586,14 @@
       const k = localStorage.key(i);
       if (!k?.startsWith('epv.marks:')) continue;
       const bookId = k.slice('epv.marks:'.length);
-      let list = [];
-      try { list = JSON.parse(localStorage.getItem(k)) || []; } catch (e) { /* not a list */ }
-      for (const m of list) if (m.kind !== 'bookmark' && m.text) out.push({ ...m, bookId });
+      for (const m of marks(bookId)) if (m.kind !== 'bookmark' && m.text) out.push({ ...m, bookId });
     }
     return out.sort((a, b) => (a.bookId + a.cfi).localeCompare(b.bookId + b.cfi));
   }
   let daily = null;
-  function renderDaily() {
-    const list = allMarks();
+  function renderDaily(list = allMarks()) {
     $('daily').hidden = !list.length;
-    if (!list.length) return;
+    if (!list.length) { daily = null; return; }
     const key = dayKey(new Date());
     let h = 0;
     for (const ch of key) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
@@ -2440,8 +2605,10 @@
   }
   const plain = (x) => (x || '').replace(/[֑-ׇ]/g, '').toLocaleLowerCase('he');
   function renderAllMarks() {
-    const q = plain($('marksSearch').value.trim());
     const all = allMarks();
+    if (!all.length) $('marksSearch').value = '';
+    const q = plain($('marksSearch').value.trim());
+    renderDaily(all);
     const byBook = new Map();
     for (const m of all) {
       const title = store.get('epv.title:' + m.bookId) || '';
@@ -2496,7 +2663,14 @@
             ch.textContent = m.chapter;
             item.append(ch);
           }
-          return item;
+          const row = document.createElement('div');
+          row.className = 'marks-row';
+          const del = $('dailyDelete').cloneNode(true);
+          del.removeAttribute('id');
+          del.setAttribute('aria-label', 'מחיקת הסימון „' + m.text.slice(0, 60) + '”');
+          del.addEventListener('click', () => deleteListedMark(m, del));
+          row.append(item, del);
+          return row;
         }));
         return sec;
       }));
@@ -2505,7 +2679,6 @@
   function showAllMarks() {
     closeMenus();
     $('marksSearch').value = '';
-    renderDaily();
     renderAllMarks();
     $('marksDialog').showModal();
     $('marksDialog').scrollTop = 0;
@@ -2533,6 +2706,19 @@
     if (e.key === 'Escape' && $('marksSearch').value) { e.preventDefault(); $('marksSearch').value = ''; renderAllMarks(); }
   });
   $('dailyGo').addEventListener('click', () => { if (daily) goToMark(daily.bookId, daily.cfi); });
+  $('dailyDelete').addEventListener('click', () => { if (daily) deleteListedMark(daily, $('dailyDelete')); });
+  function deleteListedMark(m, button) {
+    const what = m.note ? 'את הסימון ואת ההערה המצורפת' : 'את הסימון';
+    const quote = m.text.length > 100 ? m.text.slice(0, 100) + '…' : m.text;
+    if (!confirm('למחוק ' + what + ' מהקורא?\n„' + quote + '”')) return;
+    const index = [...$('marksAll').querySelectorAll('.delete-mark')].indexOf(button);
+    removeMark(m.cfi, m.bookId);
+    renderAllMarks();
+    const buttons = $('marksAll').querySelectorAll('.delete-mark');
+    const next = index < 0 ? $('dailyDelete') : buttons[index] || buttons[index - 1];
+    const fallback = $('marksSearch').parentElement.hidden ? $('marksClose') : $('marksSearch');
+    (next?.getClientRects().length ? next : fallback).focus();
+  }
 
   // ---------- questions of claude_translate waiting for the reader ----------
   // On the start screen: every question the round of notes asked, from all the books of claude_translate -
@@ -2829,6 +3015,8 @@
   // page, or when the keyboard reaches it; it goes when the pointer leaves it, with the next page, or with
   // another click in the middle. Pinned (its own button, kept), it always shows, in its row under the book.
   const foot = $('foot');
+  // A chapter, a page count or the time can add a line on a narrow screen.
+  new ResizeObserver(() => $('stage').style.setProperty('--foot-height', foot.offsetHeight + 'px')).observe(foot);
   let footByClick = false;   // came up with a click: stays until a click or a page sends it away
   let footTimer = 0;
   const footPinned = () => document.body.classList.contains('foot-pinned');
@@ -3397,16 +3585,39 @@
   // A mark is kept by the book's identifier: where it is (a CFI), the words, and a note. foliate-js draws it
   // on the page (an annotation); a click on it opens it; the side lists the book's marks.
   const MARK_COLORS = { mark: '#f2c94c', note: '#5aa9e6', ask: '#ef8a3a', bookmark: '#9b7bd4' };
-  const marksKey = () => 'epv.marks:' + state.bookId;
-  function marks() {
-    try { return JSON.parse(store.get(marksKey()) || '[]'); } catch (e) { return []; }
+  const marksKey = (bookId = state.bookId) => 'epv.marks:' + bookId;
+  function parseMarks(raw) {
+    try { const list = JSON.parse(raw); return Array.isArray(list) ? list : []; } catch (e) { return []; }
   }
-  function saveMarks(list) {
-    store.set(marksKey(), list.length ? JSON.stringify(list) : null);
-    renderMarks();
-    renderBookmark();
-    epvSync.push(state.syncLib, state.bookId);
+  const marks = (bookId = state.bookId) => parseMarks(store.get(marksKey(bookId)));
+  function saveMarks(list, bookId = state.bookId) {
+    store.set(marksKey(bookId), list.length ? JSON.stringify(list) : null);
+    if (bookId === state.bookId) {
+      renderMarks();
+      renderBookmark();
+      epvSync.push(state.syncLib, bookId);
+    } else syncListedBook(bookId).catch(() => {}); // local deletion survives an unavailable library
   }
+  // A mark in another book can be deleted without opening it or requesting file access.
+  async function syncListedBook(bookId) {
+    for (const lib of await epvLibrary.list()) {
+      const cache = await epvLibrary.cacheOf(lib.id);
+      if (cache?.books?.some(b => b.bookId === bookId)) {
+        epvSync.push(lib, bookId);
+        return;
+      }
+    }
+  }
+  addEventListener('storage', e => {
+    if (!e.key?.startsWith('epv.marks:')) return;
+    if (state.book && e.key === marksKey()) {
+      const current = new Set(marks().map(m => m.cfi));
+      for (const m of parseMarks(e.oldValue)) if (!current.has(m.cfi)) undrawMark(state.view, m.cfi);
+      renderMarks();
+      renderBookmark();
+    }
+    if ($('marksDialog').open) renderAllMarks();
+  });
   // A mark drawn in the book, or taken off it. A mark whose place is not in the chapter as it is now - it
   // came from another computer, or its paragraph was edited since - stays in the list, and is not drawn.
   // The marks (not the bookmarks) of a chapter's page under a point of it (node, offset), or touched by a range:
@@ -3485,15 +3696,15 @@
     hideBubble();
     return mark;
   }
-  function removeMark(cfi) {
+  function removeMark(cfi, bookId = state.bookId) {
     // deleted here, deleted on the other computer too (sync.js)
-    const goneKey = 'epv.marksGone:' + state.bookId;
+    const goneKey = 'epv.marksGone:' + bookId;
     let gone = {};
     try { gone = JSON.parse(store.get(goneKey) || '{}'); } catch (e) { /* none */ }
     gone[cfi] = Date.now();
     store.set(goneKey, JSON.stringify(gone));
-    saveMarks(marks().filter((m) => m.cfi !== cfi));
-    undrawMark(state.view, cfi);
+    saveMarks(marks(bookId).filter((m) => m.cfi !== cfi), bookId);
+    if (bookId === state.bookId) undrawMark(state.view, cfi);
   }
   function openMark(cfi, range, doc) {
     const mark = marks().find((m) => m.cfi === cfi);
@@ -4925,7 +5136,7 @@
     } finally {
       takingReading = false;
     }
-    Object.assign(state, settings());
+    Object.assign(state, settings(state.view?.isFixedLayout));
     window.mdvLook.apply();
     renderLook();
     renderFootPin();
@@ -5022,7 +5233,7 @@
     });
   });
   epvLibrary.init({
-    $, store, toast, reason, idbGet, idbPut, pick, granted, allowRead, thumbnail, sync: epvSync, rekey, coverChanged, takeReading,
+    $, store, toast, reason, idbGet, idbPut, pick, granted, allowRead, thumbnail, sync: epvSync, rekey, coverChanged, takeReading, resume,
     async openBook(handle, info) {
       if (busy()) return;
       if (inShell) {
@@ -5073,6 +5284,7 @@
     const libs = await libsWithCounts();
     libCount = libs.length;
     renderSearchBtn();
+    homeResume();
     $('libs').hidden = !libs.length;
     $('menuAllBooks').hidden = $('libsPopBooks').hidden = libs.length < 2;
     $('menuLibsSep').hidden = $('libsPopSep').hidden = !libs.length;
@@ -5278,11 +5490,14 @@
     libsSide(parseFloat($('fileMenu').style.left) || 0);
     renderMenuRecent();
     renderLibs();
-    // the pages of a book of fixed pages - where text cannot be marked and edited; the text of a book of text.
-    // Out of a phone these are buttons of the bar, beside the book's other buttons (renderBookBtns) - and so is
-    // the word on correcting a sentence (the editing button's tooltip).
-    const phone = SHELF_HOME;   // a phone - not the site on a computer, whose bar has them
-    const book = phone && !!state.book && !!state.view;
+    // Compact and phone toolbars put the book actions in this menu.
+    const phone = SHELF_HOME;
+    const book = !!state.book && !!state.view && (phone || toolbar.classList.contains('simple'));
+    for (const item of document.querySelectorAll('#fileMenu [data-action]')) {
+      const target = $(item.dataset.action);
+      item.hidden = !state.book || !!target.getClientRects().length || (state.book.pdf && target.id === 'btnTts');
+      item.setAttribute('aria-pressed', target.getAttribute('aria-pressed') || 'false');
+    }
     const pages = book && !!state.view.isFixedLayout;
     const pdf = !!state.book?.pdf;   // read only
     $('menuPages').hidden = !pages || pdf;
@@ -5370,6 +5585,7 @@
       return { m, to: place.get(i) ?? -1 };
     });
     const source = state.source;
+    flushPlace();
     store.set('epv.pos:' + state.bookId, null);
     await openWith(async () => source);
     if (state.source !== source || !state.view) return;
@@ -5393,5 +5609,6 @@
       dropRecent: (path) => underRecentLock(async () => idbPut('recent', (await recentList()).filter((e) => e.handle?.inapp !== path))),
     });
   }
+  loadSerifFonts();
   const started = start().finally(() => epvLibrary.navReady());
 })();

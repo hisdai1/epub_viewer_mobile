@@ -170,6 +170,17 @@ window.epvCard = (() => {
     api.store.set('epv.tags:' + bookId, clean.length ? JSON.stringify(clean) : null);
     api.store.set('epv.tagsAt:' + bookId, String(Date.now()));
   }
+  const FAVORITE = 'מועדפים';
+  function toggleFavorite(bookId, lib) {
+    const tags = tagsOf(bookId);
+    setTags(bookId, tags.includes(FAVORITE) ? tags.filter(t => t !== FAVORITE) : [...tags, FAVORITE]);
+    api.sync.push(lib, bookId);
+  }
+  function favoriteButton(button, id) {
+    const active = tagsOf(id).includes(FAVORITE);
+    button.setAttribute('aria-pressed', String(active));
+    button.querySelector('span').textContent = active ? 'הסרה מהמועדפים' : 'הוספה למועדפים';
+  }
   function allTags() {
     const all = new Set();
     for (let i = 0; i < localStorage.length; i++) {
@@ -500,6 +511,7 @@ window.epvCard = (() => {
 
     // the reader's own tags
     const tags = tagsOf(info.bookId);
+    favoriteButton($('cardFavorite'), info.bookId);
     $('cardTagList').replaceChildren(...tags.map((t) => {
       const c = document.createElement('span');
       c.className = 'chip tag';
@@ -656,6 +668,12 @@ window.epvCard = (() => {
       const { info } = now;
       const q = [info.title, ...(info.authors || []).slice(0, 1)].filter(Boolean).join(' ');
       window.open('https://www.google.com/search?q=' + encodeURIComponent(q), '_blank', 'noopener');
+    });
+    $('cardFavorite').addEventListener('click', () => {
+      if (!now) return;
+      toggleFavorite(now.info.bookId, now.opts.syncLib);
+      render();
+      now.opts.onChange?.();
     });
     // tags: Enter adds, × takes off
     $('cardTagInput').addEventListener('keydown', (e) => {
@@ -831,5 +849,5 @@ window.epvCard = (() => {
     });
   }
 
-  return { init, open, description, tagsOf, allTags, readingTime, honestOf, contentsOf, get isOpen() { return $('bookCard').open; } };
+  return { init, open, description, tagsOf, allTags, FAVORITE, toggleFavorite, favoriteButton, readingTime, honestOf, contentsOf, get isOpen() { return $('bookCard').open; } };
 })();

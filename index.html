@@ -7,7 +7,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="קורא ספרים">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
-<meta name="theme-color" content="#f4f6f7" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#f7f9f7" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#1d2124" media="(prefers-color-scheme: dark)">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <!-- Scripts only from the reader's own files: a book's scripts never run. The chapter frames are srcdoc
@@ -17,6 +17,7 @@
      card: their answers, and the covers they offer. -->
 <title>קורא ספרים</title>
 <link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/favicon.ico" sizes="16x16 24x24 32x32 48x48">
 <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
 <!-- the look chosen last (theme, palette), before anything is drawn: the same file as md_viewer's -->
 <script src="look.js"></script>
@@ -934,18 +935,18 @@ body.has-book:not(.foot-pinned) #foot {
 }
 body.has-book:not(.foot-pinned) #foot.up { opacity: 1; pointer-events: auto; }
 /* what floats at the bottom of the page (back after a jump, read aloud) rises over the bar while it is up */
-body.has-book:not(.foot-pinned) #stage:has(#foot.up) :is(#jumpBar, #ttsBar, #sofarNote) { bottom: 52px; }
+body.has-book:not(.foot-pinned) #stage:has(#foot.up) :is(#jumpBar, #ttsBar, #sofarNote) { bottom: calc(var(--foot-height, 46px) + 6px); }
 #jumpBar, #ttsBar, #sofarNote { transition: bottom .18s; }
 #chapter { flex: 0 1 auto; max-width: 34%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; unicode-bidi: isolate; }
 /* reading in private ("מראה" ← "קריאה פרטית"): nothing names the book - "קורא ספרים" in its place (reader.js:
    shownTitle), and no author, no library and folders, no chapter at the foot, no cover beside the contents */
 body.discreet :is(#bookAuthor, #bookLib, #cover) { display: none !important; }
-body.discreet #chapter { visibility: hidden; }
+body.discreet #chapter { display: none; visibility: hidden; }
 #progress { flex: 1; accent-color: var(--primary); }
 #timeLeft { flex: none; white-space: nowrap; }
 /* "עמוד 12 מתוך 340" ("דף" for two pages side by side): reader.js, showPageOf */
 #pageOf { flex: none; white-space: nowrap; font-variant-numeric: tabular-nums; }
-#pageOf:empty { display: none; }
+#chapter:empty, #timeLeft:empty, #pageOf:empty { display: none; }
 #notePop {
   position: fixed;
   inset: auto;
@@ -1257,8 +1258,7 @@ body.editing #sofarNote, body.clean #sofarNote { display: none; }
 .side-tabs button { white-space: nowrap; }
 #marksTools { display: flex; justify-content: flex-end; margin: 6px 10px 0; }
 #marksTools .btn { font-size: 12px; padding: 3px 8px; }
-#btnDiscreet { display: none; }
-#btnDiscreet[aria-pressed="true"] { color: var(--primary-strong); background: var(--primary-light); }
+#btnDiscreet[aria-pressed="true"] { color: var(--primary-strong); background: var(--primary-soft); }
 #btnBookmark[aria-pressed="true"] .ico, #btnClean[aria-pressed="true"] .ico { fill: var(--primary-light); color: var(--primary-strong); }
 /* back, after a jump */
 #jumpBar { position: absolute; bottom: 14px; inset-inline-start: 18px; z-index: 13; display: flex; align-items: center; gap: 4px; padding: 4px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); box-shadow: var(--shadow); }
@@ -1297,7 +1297,7 @@ body.clean .nav:hover { opacity: .6; }
 #ttsBar { position: absolute; inset-inline: 0; bottom: 14px; z-index: 14; display: flex; justify-content: center; pointer-events: none; }
 #ttsBar select { padding: 4px 6px; border: 1px solid var(--border-strong); border-radius: var(--radius); background: var(--surface); color: var(--text); font: inherit; font-size: 12.5px; max-width: 150px; }
 body.editing #ttsBar { display: none; }
-body:not(.has-book) #btnTts { display: none; }
+body:not(.has-book) #btnTts, body:not(.has-book) #btnDiscreet { display: none; }
 /* what belongs to a book alone - its contents, a bookmark, reading the text alone - is not there without one */
 body:not(.has-book) #btnSide, body:not(.has-book) #btnBookmark, body:not(.has-book) #btnClean,
 body:not(.has-book) #btnEditBook, body:not(.has-book) #btnHandoff { display: none; }
@@ -1362,20 +1362,24 @@ body:not(.has-book) #btnEditBook, body:not(.has-book) #btnHandoff { display: non
 }
 </style>
 <link rel="stylesheet" href="inapp.css">
+<link rel="stylesheet" href="design.css">
 </head>
 <body>
 <header class="toolbar">
   <div class="bar-start">
+    <button class="bar-icon" id="shelfNavToggle" type="button" aria-controls="shelfNav" aria-expanded="true" title="הסתרת סרגל הצד" aria-label="הסתרת סרגל הצד">
+      <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="4" width="19" height="16" rx="2.5"/><path d="M15 4v16"/><path class="fold-arrow" d="m8 9 3 3-3 3"/></svg>
+    </button>
     <div class="nav-arrows" role="group" aria-label="ניווט">
       <button class="bar-icon" id="navBack" type="button" title="חזרה (⌘[)" aria-label="חזרה" disabled>
-        <svg class="ico" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button>
+        <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>
       <button class="bar-icon" id="navForward" type="button" title="קדימה (⌘])" aria-label="קדימה" disabled>
-        <svg class="ico" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
+        <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
     </div>
     <button class="bar-icon" id="btnSide" type="button" aria-pressed="false" title="תוכן העניינים" disabled>
-      <svg class="ico" viewBox="0 0 24 24"><path d="M4 6h16M4 12h10M4 18h13"/></svg>
+      <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h12M3 12h12M3 19h12M19 5h2M19 12h2M19 19h2"/></svg>
     </button>
-    <div class="book-name"><button class="book-lib" id="bookLib" type="button" hidden></button><span id="bookTitle">קורא ספרים</span><span id="bookAuthor"></span>
+    <div class="book-name"><button class="book-lib" id="bookLib" type="button" hidden></button><span class="book-byline"><span id="bookTitle">קורא ספרים</span><span id="bookAuthor"></span></span>
       <button class="info-dot" id="bookInfo" type="button" title="פרטי הספר" aria-label="פרטי הספר" hidden>i</button></div>
     <!-- A library shown, or "כל הספריות": its head is in this bar - where it is, and its tools - a row with the
          rest, not one of its own (library.js: the body's on-shelf / on-all) -->
@@ -1385,7 +1389,8 @@ body:not(.has-book) #btnEditBook, body:not(.has-book) #btnHandoff { display: non
       <nav class="shelf-path" id="shelfPath" aria-label="מיקום">
         <button class="shelf-up" id="shelfUp" type="button" title="כל הספריות (⌘↑, או צביטה פנימה)">ספריות</button><span class="shelf-sep" aria-hidden="true">›</span>
         <button class="shelf-crumb" id="shelfFolder" type="button" data-depth="0"></button><span class="shelf-crumbs" id="shelfCrumbs"></span>
-      </nav><span id="shelfCount"></span></div>
+      </nav>
+    </div>
     <div class="shelf-name bar-head" id="allLibsHead">
       <button class="bar-icon shelf-home" id="allLibsClose" type="button" title="מסך הפתיחה (סוגר את כל הספריות)" aria-label="מסך הפתיחה">
         <svg class="ico" viewBox="0 0 24 24"><path d="M4 11l8-7 8 7"/><path d="M6 9.5V20h12V9.5"/><path d="M10 20v-5h4v5"/></svg></button><span class="shelf-sep" aria-hidden="true">›</span>
@@ -1411,20 +1416,6 @@ body:not(.has-book) #btnEditBook, body:not(.has-book) #btnHandoff { display: non
           <svg class="ico" viewBox="0 0 24 24"><path d="M4 6h11M4 10h7M4 14h5"/><circle cx="15.5" cy="15.5" r="3.5"/><path d="M18 18l2.5 2.5"/></svg>
           <span id="shelfDeepText"></span><kbd>⌘↵</kbd></button>
       </div>
-      <span class="size-row" id="shelfSizeRow">
-        <svg class="ico small" viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="7" width="8" height="10" rx="1.2"/></svg>
-        <input type="range" id="shelfSize" min="90" max="240" step="10" aria-label="גודל הכריכות" title="גודל הכריכות (וגם בצביטה)">
-        <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="3" width="14" height="18" rx="1.6"/></svg></span>
-      <div class="seg shelf-modes" id="shelfModes" role="group" aria-label="תצוגת הספרייה">
-        <button type="button" data-key="view" data-value="grid" title="משבצות" aria-label="משבצות" aria-pressed="true">
-          <svg class="ico" viewBox="0 0 24 24"><rect x="4" y="4" width="6.5" height="6.5" rx="1.3"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.3"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.3"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.3"/></svg></button>
-        <button type="button" data-key="view" data-value="list" title="שורות" aria-label="שורות" aria-pressed="false">
-          <svg class="ico" viewBox="0 0 24 24"><rect x="15.5" y="4.5" width="4.5" height="6" rx="1"/><path d="M4 6.5h8.5M7 9h5.5"/><rect x="15.5" y="13.5" width="4.5" height="6" rx="1"/><path d="M4 15.5h8.5M7 18h5.5"/></svg></button>
-        <button type="button" data-key="view" data-value="table" title="טבלה" aria-label="טבלה" aria-pressed="false">
-          <svg class="ico" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="14" rx="1.6"/><path d="M4 9.7h16M4 14.3h16M14.5 9.7V19"/></svg></button>
-      </div>
-      <button class="btn ghost" id="shelfViewBtn" type="button" popovertarget="shelfViewMenu" title="תצוגה, קיבוץ ומיון"><span></span>
-        <svg class="ico" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg></button>
       <button class="bar-icon" id="shelfRefresh" type="button" title="רענון: ספרים חדשים או שהשתנו בתיקייה">
         <svg class="ico" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.6"/><path d="M20 4v5h-5"/></svg>
       </button>
@@ -1443,21 +1434,22 @@ body:not(.has-book) #btnEditBook, body:not(.has-book) #btnHandoff { display: non
     <!-- The reader's own actions, a button each, where the file menu stood: its name in the tooltip. A bar with
          no room for them folds them into "⋯" - the file menu, which a phone shows as it always did (reader.js:
          fitBar; inapp.css) -->
+    <button class="bar-icon" id="night" type="button" title="מצב לילה" aria-label="מצב לילה"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 14A9 9 0 1 1 10 3a8 8 0 0 0 11 11Z"/></svg><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M17 12a5 5 0 1 0-10 0 5 5 0 1 0 10 0M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1 1M18 18l1 1M5 19l1-1M18 6l1-1"/></svg></button>
     <div class="bar-app" id="barApp" role="group" aria-label="פעולות">
       <button class="bar-icon" id="btnOpen" type="button" title="פתח ספר (⌘O)" aria-label="פתח ספר">
-        <svg class="ico" viewBox="0 0 24 24"><path d="M6 14l1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2"/></svg></button>
+        <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 6q0-2 2-2h5l3 3h8q2 0 2 2v9q0 2-2 2H4q-2 0-2-2z"/></svg></button>
       <button class="bar-icon" id="btnLibs" type="button" popovertarget="libsPop" aria-expanded="false" title="ספריות" aria-label="ספריות">
-        <svg class="ico" viewBox="0 0 24 24"><path d="M4 4v16M9 4v16M14 5l4 15M20 20H3"/></svg></button>
+        <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4v16M7 4v16M11 8v12M14 5l4-1 4 15-4 1z"/></svg></button>
       <button class="bar-icon" id="btnHistory" type="button" popovertarget="historyMenu" aria-expanded="false" title="היסטוריה: הספרים שנפתחו לאחרונה" aria-label="היסטוריה">
-        <svg class="ico" viewBox="0 0 24 24"><path d="M3.5 12a8.5 8.5 0 1 0 2.5-6"/><path d="M3.5 4v4.5H8"/><path d="M12 7.5V12l3 2"/></svg></button>
+        <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10a9 9 0 1 1 2 8M3 5v5h5M12 7v5l3 2"/></svg></button>
       <button class="bar-icon" id="btnMarks" type="button" title="כל הסימונים: הסימונים וההערות שלך בכל הספרים" aria-label="כל הסימונים">
         <svg class="ico" viewBox="0 0 24 24"><path d="M6 7h4v4c0 3-1.5 5-4 6M14 7h4v4c0 3-1.5 5-4 6"/></svg></button>
       <button class="bar-icon" id="btnStats" type="button" title="סטטיסטיקת קריאה" aria-label="סטטיסטיקת קריאה">
-        <svg class="ico" viewBox="0 0 24 24"><path d="M5 20V11M10 20V5M15 20v-7M20 20V9M3 20h18"/></svg></button>
+        <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V11M12 20V4M20 20v-6"/></svg></button>
       <button class="bar-icon" id="btnScan" type="button" title="סרוק מהטלפון: פתיחת הספר במקום שבו הוא פתוח בטלפון, מהקוד שבמסך שלו" aria-label="סרוק מהטלפון">
         <svg class="ico" viewBox="0 0 24 24"><path d="M4 8V5.5A1.5 1.5 0 0 1 5.5 4H8M16 4h2.5A1.5 1.5 0 0 1 20 5.5V8M20 16v2.5a1.5 1.5 0 0 1-1.5 1.5H16M8 20H5.5A1.5 1.5 0 0 1 4 18.5V16M4 12h16"/></svg></button>
     </div>
-    <button class="btn ghost" id="btnFile" type="button" popovertarget="fileMenu" aria-expanded="false" title="עוד: פתח ספר, ספריות, היסטוריה, הסימונים, סטטיסטיקה וסריקה">קובץ
+    <button class="btn ghost" id="btnFile" type="button" popovertarget="fileMenu" aria-expanded="false" aria-label="עוד" title="עוד: פתח ספר, ספריות, היסטוריה, הסימונים, סטטיסטיקה וסריקה">קובץ
       <svg class="ico" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg></button>
     <span class="bar-sep" id="barSep" aria-hidden="true"></span>
     <button class="btn ghost bar-word" id="btnParallel" type="button" aria-pressed="false" hidden>
@@ -1471,28 +1463,43 @@ body:not(.has-book) #btnEditBook, body:not(.has-book) #btnHandoff { display: non
     <button class="bar-icon" id="btnHandoff" type="button" title="המשך בטלפון: קוד מצולם של המקום בספר, לקורא שבטלפון" aria-label="המשך בטלפון" hidden>
       <svg class="ico" viewBox="0 0 24 24"><rect x="7" y="2.5" width="10" height="19" rx="2"/><path d="M11 18.5h2"/></svg></button>
     <button class="bar-icon" id="btnBookmark" type="button" title="סימנייה לעמוד (B)" aria-label="סימנייה לעמוד" aria-pressed="false">
-      <svg class="ico" viewBox="0 0 24 24"><path d="M7 4h10v16l-5-3.5L7 20z"/></svg>
+      <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4q0-1 1-1h10q1 0 1 1v17l-6-4-6 4Z"/></svg>
     </button>
-    <!-- reading in private at one tap, on a phone or a tablet (inapp.css), where there is no key P -->
-    <button class="bar-icon" id="btnDiscreet" type="button" title="קריאה פרטית" aria-label="קריאה פרטית" aria-pressed="false">
-      <svg class="ico" viewBox="0 0 24 24"><path d="M3 12s3.5-6 9-6 9 6 9 6-3.5 6-9 6-9-6-9-6z"/><circle cx="12" cy="12" r="2.5"/><path d="M4 4l16 16"/></svg>
+    <button class="bar-icon" id="btnDiscreet" type="button" title="קריאה פרטית (P)" aria-label="קריאה פרטית" aria-keyshortcuts="P" aria-pressed="false">
+      <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 2.5H6.5a2 2 0 0 0-2 2v15a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2V8L14 2.5ZM14 2.5V8h5.5M8 11h8M8 14.5h8M11 18h5"/></svg>
     </button>
     <button class="bar-icon" id="btnClean" type="button" title="קריאה נקייה: רק הטקסט (F)" aria-label="קריאה נקייה" aria-pressed="false">
-      <svg class="ico" viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>
+      <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9V3h6M15 3h6v6M21 15v6h-6M9 21H3v-6"/></svg>
     </button>
     <button class="bar-icon" id="btnTts" type="button" title="הקראה" aria-label="הקראה" aria-pressed="false">
-      <svg class="ico" viewBox="0 0 24 24"><path d="M4 9.5v5h3.5L12 18V6L7.5 9.5z"/><path d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"/></svg>
+      <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h4l5-5v16l-5-5H3zM16 8q4 4 0 8M19 5q6 7 0 14"/></svg>
     </button>
     <button class="bar-icon" id="btnSearch" type="button" title="חיפוש בספר (⌘F)" aria-label="חיפוש בספר" disabled>
-      <svg class="ico" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/></svg>
+      <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0ZM15 15l6 6"/></svg>
     </button>
-    <button class="btn ghost" id="btnLook" type="button" popovertarget="lookPanel" aria-expanded="false"><span class="look-dot"></span>מראה</button>
+    <button class="btn ghost" id="btnLook" aria-label="מראה" type="button" popovertarget="lookPanel" aria-expanded="false"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 19 9 4l6 15M5 14h8M15 9h7m-3.5 0v10"/></svg><span>מראה</span></button>
   </div>
 </header>
 
 <div class="main">
+  <nav id="shelfNav" aria-label="סינון הספרייה">
+    <button class="btn primary" type="button" id="railOpen"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16M12 4v16"/></svg><span>פתיחת ספר</span></button>
+    <button type="button" data-scope="all"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4v16M7 4v16M11 8v12M14 5l4-1 4 15-4 1z"/></svg><span>כל הספרים</span><small></small></button>
+    <button type="button" data-scope="reading"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6Q8 3 2 4v15q6-1 10 2 4-3 10-2V4q-6-1-10 2v15"/></svg><span>בקריאה</span><small></small></button>
+    <button type="button" data-scope="favorites"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21 4 13C-3 5 7 0 12 7c5-7 15-2 8 6Z"/></svg><span>מועדפים</span><small></small></button>
+    <button type="button" data-scope="bookmarks"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4q0-1 1-1h10q1 0 1 1v17l-6-4-6 4Z"/></svg><span>סימניות</span><small></small></button>
+    <button type="button" data-scope="finished"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12l5 5L20 6"/></svg><span>סיימתי</span><small></small></button>
+    <button id="collectionsButton" aria-label="אוספים" type="button" popovertarget="collectionsMenu"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 6q0-2 2-2h5l3 3h8q2 0 2 2v9q0 2-2 2H4q-2 0-2-2z"/></svg><span>אוספים</span></button>
+    <section id="collectionsMenu" aria-label="האוספים שלי">
+      <h3>האוספים שלי</h3>
+      <button type="button" data-scope="finished">סיימתי<small></small></button>
+      <div id="collectionTags"></div>
+      <p>הוסיפו תגית בפרטי הספר כדי ליצור אוסף.</p>
+    </section>
+    <button id="railLook" type="button"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h3m6 0h9M3 17h9m6 0h3M12 7a3 3 0 1 1-6 0 3 3 0 1 1 6 0M18 17a3 3 0 1 1-6 0 3 3 0 1 1 6 0"/></svg>הגדרות תצוגה</button>
+  </nav>
   <aside id="side" hidden>
-    <div class="side-book"><img id="cover" alt="" hidden><div><div id="sideTitle"></div><div id="sideAuthor"></div></div></div>
+    <div class="side-book"><button type="button" class="bar-icon" id="sideClose" aria-label="סגירת תוכן העניינים">×</button><img id="cover" alt="" hidden><div><div id="sideTitle"></div><div id="sideAuthor"></div></div></div>
     <div class="side-tabs" role="tablist">
       <button type="button" data-pane="toc" aria-pressed="true">תוכן העניינים</button>
       <button type="button" data-pane="marks" aria-pressed="false" title="הסימונים וההערות שלך בספר">הערות <span id="marksCount"></span></button>
@@ -1514,9 +1521,9 @@ body:not(.has-book) #btnEditBook, body:not(.has-book) #btnHandoff { display: non
     <div id="viewHost">
       <div id="empty">
         <div class="empty-card">
-          <svg class="ico" viewBox="0 0 24 24"><path d="M3 5.5c3-1.3 6-1.3 9 .8 3-2.1 6-2.1 9-.8v13c-3-1.3-6-1.3-9 .8-3-2.1-6-2.1-9-.8z"/><path d="M12 6.3v13.5"/></svg>
+          <img src="icons/icon.svg" alt="" width="54" height="54">
           <h1>קורא ספרים</h1>
-          <p>פתח קובץ EPUB או PDF, או גרור אותו לכאן. ספר ששמור כתיקייה (כמו בספרים של אפל) — גוררים אותו לכאן, או מוסיפים ספרייה שהוא בתוכה. כמה תיקיות שגוררים לכאן יחד — כל אחת נעשית ספרייה.</p>
+          <p>פתחו ספר EPUB או PDF, או גררו לכאן ספרים ותיקיות. כל תיקייה של ספרים תתווסף כספרייה.</p>
           <div class="row">
             <button class="btn primary" id="emptyOpen" type="button">פתח ספר</button>
             <button class="btn" id="emptyLibAdd" type="button">הוסף תיקיית ספרייה</button>
@@ -1531,6 +1538,12 @@ body:not(.has-book) #btnEditBook, body:not(.has-book) #btnHandoff { display: non
             <p id="reopenWhy">אחרי שכרום נפתח מחדש הוא מבקש אישור לקרוא את הספר. מעכשיו הקורא שומר עותק, והספר ייפתח בלי לשאול.</p>
           </div>
         </div>
+        <section class="resume" id="homeResume" hidden>
+          <div class="resume-label"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6Q8 3 2 4v15q6-1 10 2 4-3 10-2V4q-6-1-10 2v15"/></svg>קראתי לאחרונה</div>
+          <h2 dir="auto"></h2><div class="resume-author" dir="auto"></div>
+          <div class="resume-place"><progress max="1"></progress><bdi></bdi></div>
+          <button class="btn primary" type="button">להמשך קריאה <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12H3m7-7-7 7 7 7"/></svg></button>
+        </section>
         <section id="questions" hidden>
           <div class="view-label" id="questionsTitle">שאלות שממתינות לך מפרוייקט התרגום-לוח הבקרה</div>
           <div class="questions" id="questionsList"></div>
@@ -1553,6 +1566,29 @@ body:not(.has-book) #btnEditBook, body:not(.has-book) #btnHandoff { display: non
             </div>
             <div id="deepResults"></div>
           </section>
+          <section class="resume" id="shelfResume" hidden>
+          <div class="resume-label"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6Q8 3 2 4v15q6-1 10 2 4-3 10-2V4q-6-1-10 2v15"/></svg>קראתי לאחרונה</div>
+          <h2 dir="auto"></h2><div class="resume-author" dir="auto"></div>
+          <div class="resume-place"><progress max="1"></progress><bdi></bdi></div>
+          <button class="btn primary" type="button">להמשך קריאה <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12H3m7-7-7 7 7 7"/></svg></button>
+        </section>
+          <div id="shelfControls" class="shelf-tools">
+            <h2 id="shelfHeading"></h2><span id="shelfCount"></span>
+            <span class="size-row" id="shelfSizeRow">
+              <svg class="ico small" viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="7" width="8" height="10" rx="1.2"/></svg>
+              <input type="range" id="shelfSize" min="90" max="240" step="10" aria-label="גודל הכריכות" title="גודל הכריכות (וגם בצביטה)">
+              <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="3" width="14" height="18" rx="1.6"/></svg></span>
+            <div class="seg shelf-modes" id="shelfModes" role="group" aria-label="תצוגת הספרייה">
+              <button type="button" data-key="view" data-value="grid" title="משבצות" aria-label="משבצות" aria-pressed="true">
+                <svg class="ico" viewBox="0 0 24 24"><rect x="4" y="4" width="6.5" height="6.5" rx="1.3"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.3"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.3"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.3"/></svg></button>
+              <button type="button" data-key="view" data-value="list" title="שורות" aria-label="שורות" aria-pressed="false">
+                <svg class="ico" viewBox="0 0 24 24"><rect x="15.5" y="4.5" width="4.5" height="6" rx="1"/><path d="M4 6.5h8.5M7 9h5.5"/><rect x="15.5" y="13.5" width="4.5" height="6" rx="1"/><path d="M4 15.5h8.5M7 18h5.5"/></svg></button>
+              <button type="button" data-key="view" data-value="table" title="טבלה" aria-label="טבלה" aria-pressed="false">
+                <svg class="ico" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="14" rx="1.6"/><path d="M4 9.7h16M4 14.3h16M14.5 9.7V19"/></svg></button>
+            </div>
+            <button class="btn ghost" id="shelfViewBtn" aria-label="תצוגה, קיבוץ ומיון" type="button" popovertarget="shelfViewMenu" title="תצוגה, קיבוץ ומיון"><span></span>
+              <svg class="ico" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg></button>
+          </div>
           <div id="shelfItems" class="shelf grid"></div>
           <p id="shelfEmpty" hidden></p>
         </section>
@@ -1617,6 +1653,7 @@ body:not(.has-book) #btnEditBook, body:not(.has-book) #btnHandoff { display: non
       </div>
     </div>
     <footer id="foot">
+      <button class="bar-icon phone-tool" id="footContents" type="button" aria-label="תוכן העניינים" title="תוכן העניינים"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h12M3 12h12M3 19h12M19 5h2M19 12h2M19 19h2"/></svg></button>
       <span id="chapter"></span>
       <input type="range" id="progress" min="0" max="1" step="0.0001" value="0" aria-label="מקום בספר">
       <span id="timeLeft"></span>
@@ -1625,19 +1662,23 @@ body:not(.has-book) #btnEditBook, body:not(.has-book) #btnHandoff { display: non
       <button class="bar-icon" id="footPin" type="button" title="להציג את הפס תמיד" aria-label="להציג את הפס תמיד" aria-pressed="false">
         <svg class="ico" viewBox="0 0 24 24"><path d="M9 3.5h6M10 3.5v5.5l-3.5 4h11L14 9V3.5M12 13v7.5"/></svg>
       </button>
+      <button class="bar-icon phone-tool" id="footSearch" type="button" aria-label="חיפוש בספר" title="חיפוש בספר"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0ZM15 15l6 6"/></svg></button>
     </footer>
   </section>
 </div>
 
 <div class="menu" id="fileMenu" popover>
-  <button class="menu-item" id="menuOpen" type="button">
-    <svg class="ico" viewBox="0 0 24 24"><path d="M6 14l1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2"/></svg>
-    <span>פתח ספר…</span><kbd>⌘O</kbd></button>
-  <!-- the place read on the other device: its code, read by the camera (handoff.js) -->
-  <button class="menu-item" id="menuScan" type="button">
-    <svg class="ico" viewBox="0 0 24 24"><path d="M4 8V5.5A1.5 1.5 0 0 1 5.5 4H8M16 4h2.5A1.5 1.5 0 0 1 20 5.5V8M20 16v2.5a1.5 1.5 0 0 1-1.5 1.5H16M8 20H5.5A1.5 1.5 0 0 1 4 18.5V16M4 12h16"/></svg>
-    <span id="menuScanLabel">סרוק מהטלפון</span></button>
-  <hr>
+  <div class="file-actions">
+    <button class="menu-item" id="menuOpen" type="button">
+      <svg class="ico" viewBox="0 0 24 24"><path d="M6 14l1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2"/></svg>
+      <span>פתח ספר…</span><kbd>⌘O</kbd></button>
+    <!-- the place read on the other device: its code, read by the camera (handoff.js) -->
+    <button class="menu-item" id="menuScan" type="button">
+      <svg class="ico" viewBox="0 0 24 24"><path d="M4 8V5.5A1.5 1.5 0 0 1 5.5 4H8M16 4h2.5A1.5 1.5 0 0 1 20 5.5V8M20 16v2.5a1.5 1.5 0 0 1-1.5 1.5H16M8 20H5.5A1.5 1.5 0 0 1 4 18.5V16M4 12h16"/></svg>
+      <span id="menuScanLabel">סרוק מהטלפון</span></button>
+  </div>
+  <button class="menu-item" data-action="btnTts" type="button"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h4l5-5v16l-5-5H3zM16 8q4 4 0 8M19 5q6 7 0 14"/></svg><span>הקראה</span></button>
+  <button class="menu-item" data-action="btnClean" type="button"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9V3h6M15 3h6v6M21 15v6h-6M9 21H3v-6"/></svg><span>קריאה נקייה</span></button>
   <button class="menu-item" id="menuPages" type="button" hidden title="מחיקת עמודים ושינוי הסדר שלהם, בספר בעמודים קבועים">
     <svg class="ico" viewBox="0 0 24 24"><rect x="3.5" y="4" width="7" height="9" rx="1"/><rect x="13.5" y="4" width="7" height="9" rx="1"/><path d="M5 17h14M15.5 14.5 18 17l-2.5 2.5"/></svg>
     <span>עריכת עמודים…</span></button>
@@ -1671,18 +1712,19 @@ body:not(.has-book) #btnEditBook, body:not(.has-book) #btnHandoff { display: non
       <svg class="ico" viewBox="0 0 24 24"><path d="M4 4v16M9 4v16M14 5l4 15M20 20H3"/></svg>
       <span>הוסף תיקיית ספרייה…</span></button>
   </div>
-  <hr>
   <button class="menu-item" id="menuStats" type="button">
     <svg class="ico" viewBox="0 0 24 24"><path d="M5 20V11M10 20V5M15 20v-7M20 20V9M3 20h18"/></svg>
     <span>סטטיסטיקת קריאה</span></button>
   <button class="menu-item" id="menuMarks" type="button">
     <svg class="ico" viewBox="0 0 24 24"><path d="M14.5 4.5l5 5L10 19H5v-5z"/><path d="M4 21h16"/></svg>
     <span>כל הסימונים</span></button>
-  <button class="menu-item" id="menuClear" type="button">
-    <svg class="ico" viewBox="0 0 24 24"><path d="M3.5 12a8.5 8.5 0 1 0 2.5-6"/><path d="M3.5 4v4.5H8"/><path d="M12 7.5V12l3 2"/></svg>
-    <span>נקה היסטוריה…</span></button>
   <hr>
-  <div class="menu-label" id="menuRecentLabel" hidden>ספרים אחרונים</div>
+  <div class="recent-heading">
+    <div class="menu-label" id="menuRecentLabel" hidden>ספרים אחרונים</div>
+    <button class="menu-item" id="menuClear" type="button">
+      <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4.5h6V7M6.5 7l1 13h9l1-13M10 10v7M14 10v7"/></svg>
+      <span>נקה היסטוריה…</span></button>
+  </div>
   <div id="menuRecent"></div>
   <hr id="menuNoteSep">
   <p class="menu-note" id="menuNote">לתיקון משפט בספר: מסמנים אותו, ולוחצים על "ערוך" שמופיע לידו.</p>
@@ -1716,84 +1758,8 @@ body:not(.has-book) #btnEditBook, body:not(.has-book) #btnHandoff { display: non
     <span>הוסף תיקיית ספרייה…</span></button>
 </div>
 
-<div id="lookPanel" popover>
-  <div>
-    <div class="view-label">ערכה</div>
-    <div class="choice" id="themeChoice">
-      <button type="button" data-theme="">לפי המערכת</button>
-      <button type="button" data-theme="light">בהירה</button>
-      <button type="button" data-theme="dark">כהה</button>
-    </div>
-  </div>
-  <div>
-    <div class="view-label">צבעים</div>
-    <div class="swatches" id="swatches"></div>
-  </div>
-  <div class="text-only">
-    <div class="view-label">גודל הטקסט</div>
-    <div class="choice">
-      <button type="button" id="sizeUp" title="גדול יותר">א+</button>
-      <output id="sizeOut">100%</output>
-      <button type="button" id="sizeDown" title="קטן יותר">א−</button>
-    </div>
-  </div>
-  <div class="text-only">
-    <div class="view-label">גופן</div>
-    <div class="choice" id="fontChoice">
-      <button type="button" data-font="book">של הספר</button>
-      <button type="button" data-font="assistant">Assistant</button>
-      <button type="button" data-font="frank" style="font-family: 'Frank Ruhl Libre', serif">פרנק רוהל</button>
-      <button type="button" data-font="david" style="font-family: 'David Libre', serif">דוד</button>
-    </div>
-  </div>
-  <div class="text-only">
-    <div class="view-label">רווח בין שורות</div>
-    <div class="choice" id="lhChoice">
-      <button type="button" data-lh="">של הספר</button>
-      <button type="button" data-lh="1.6">רגיל</button>
-      <button type="button" data-lh="1.85">מרווח</button>
-      <button type="button" data-lh="2.1">מרווח מאוד</button>
-    </div>
-  </div>
-  <div class="text-only">
-    <div class="view-label">יישור</div>
-    <div class="choice" id="alignChoice">
-      <button type="button" data-align="">של הספר</button>
-      <button type="button" data-align="justify">לשני הצדדים</button>
-      <button type="button" data-align="start">לתחילת השורה</button>
-    </div>
-  </div>
-  <div class="text-only">
-    <div class="view-label">שוליים</div>
-    <div class="choice" id="marginChoice">
-      <button type="button" data-margin="3%">צרים</button>
-      <button type="button" data-margin="6%">רגילים</button>
-      <button type="button" data-margin="11%">רחבים</button>
-    </div>
-  </div>
-  <div class="text-only">
-    <div class="view-label">רוחב הטור</div>
-    <div class="choice" id="widthChoice">
-      <button type="button" data-width="560px">צר</button>
-      <button type="button" data-width="720px">רגיל</button>
-      <button type="button" data-width="900px">רחב</button>
-    </div>
-  </div>
-  <div class="text-only">
-    <div class="view-label">פיצול מילים בסוף שורה</div>
-    <div class="choice" id="hyphChoice">
-      <button type="button" data-hyph="">לא</button>
-      <button type="button" data-hyph="1">כן</button>
-    </div>
-    <p class="view-note">בשפות שהדפדפן יודע לפצל, כמו אנגלית. בעברית אין פיצול.</p>
-  </div>
-  <div>
-    <div class="view-label">עמודים במסך</div>
-    <div class="choice" id="columnsChoice">
-      <button type="button" data-columns="1">עמוד אחד</button>
-      <button type="button" data-columns="2">שני עמודים</button>
-    </div>
-  </div>
+<div id="lookPanel" popover aria-label="מראה">
+  <header class="panel-title">מראה הקריאה<button class="bar-icon" type="button" aria-label="סגירה" popovertarget="lookPanel" popovertargetaction="hide"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5l14 14M5 19 19 5"/></svg></button></header>
   <div class="fixed-only">
     <div class="view-label">גודל העמוד</div>
     <div class="choice" id="fitChoice">
@@ -1803,17 +1769,139 @@ body:not(.has-book) #btnEditBook, body:not(.has-book) #btnHandoff { display: non
     </div>
     <p class="view-note">לחיצה כפולה על עמוד פותחת אותו לבד, לזום.</p>
   </div>
-  <div>
-    <div class="view-label">קריאה פרטית</div>
-    <div class="choice" id="discreetChoice">
-      <button type="button" data-discreet="">לא</button>
-      <button type="button" data-discreet="1">כן</button>
+  <div class="text-only">
+    <div class="view-label">גודל הטקסט</div>
+    <div class="choice text-size">
+      <button type="button" id="sizeUp" aria-label="הגדלת הטקסט" title="גדול יותר">א+</button>
+      <output id="sizeOut">100%</output>
+      <button type="button" id="sizeDown" aria-label="הקטנת הטקסט" title="קטן יותר">א−</button>
     </div>
-    <p class="view-note">כדי שמי שלידך לא יראה מה אתה קורא: כותרות הפרקים והתמונות לא מוצגות בטקסט, ובמקום שם הספר כתוב „קורא ספרים” — בלי הסופר, הפרק והכריכה. תוכן העניינים לא נפתח מעצמו. מקש P (בעברית: פ) מפעיל ומכבה.</p>
   </div>
+  <div>
+    <div class="view-label">צבע העמוד</div>
+    <div class="quick-paper choice" id="quickPaper">
+      <button type="button" data-paper="day">יום</button>
+      <button type="button" data-paper="sepia">נייר</button>
+      <button type="button" data-paper="night">לילה</button>
+    </div>
+  </div>
+  <details id="lookType" name="look" class="text-only">
+    <summary><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7V4h13v3M9.5 4v16M6.5 20h6M14 13v-2h8v2M18 11v9M16 20h4"/></svg>טיפוגרפיה<small>גופן וריווח</small></summary>
+    <div class="look-body">
+      <div>
+        <div class="view-label">גופן</div>
+        <div class="choice" id="fontChoice">
+          <button type="button" data-font="book">של הספר</button>
+          <button type="button" data-font="assistant">Assistant</button>
+          <button type="button" data-font="frank" style="font-family: 'Frank Ruhl Libre', serif">פרנק רוהל</button>
+          <button type="button" data-font="david" style="font-family: 'David Libre', serif">דוד</button>
+        </div>
+      </div>
+      <div>
+        <div class="view-label">רווח בין שורות</div>
+        <div class="choice" id="lhChoice">
+          <button type="button" data-lh="">של הספר</button>
+          <button type="button" data-lh="1.6">רגיל</button>
+          <button type="button" data-lh="1.85">מרווח</button>
+          <button type="button" data-lh="2.1">מרווח מאוד</button>
+        </div>
+      </div>
+      <div>
+        <div class="view-label">יישור</div>
+        <div class="choice" id="alignChoice">
+          <button type="button" data-align="">של הספר</button>
+          <button type="button" data-align="justify">לשני הצדדים</button>
+          <button type="button" data-align="start">לתחילת השורה</button>
+        </div>
+      </div>
+      <div>
+        <div class="view-label">פיצול מילים בסוף שורה</div>
+        <div class="choice" id="hyphChoice">
+          <button type="button" data-hyph="">לא</button>
+          <button type="button" data-hyph="1">כן</button>
+        </div>
+        <p class="view-note">בשפות שהדפדפן יודע לפצל, כמו אנגלית. בעברית אין פיצול.</p>
+      </div>
+      <div><button class="btn" id="comfort" type="button"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6Q8 3 2 4v15q6-1 10 2 4-3 10-2V4q-6-1-10 2v15"/></svg>קריאה מרווחת · פרנק רוהל, טור אחד</button></div>
+    </div>
+  </details>
+  <details id="lookColors" name="look">
+    <summary><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18c3 0 3-2 2-3.5S14 15 16 15h1a4 4 0 0 0 4-4c0-4-4-8-9-8Z"/><path d="M7 12h.1M9 8h.1M14 7.5h.1M17 11h.1" stroke-width="3"/></svg>צבעים<small>ערכה וגוון</small></summary>
+    <div class="look-body">
+      <div>
+        <div class="view-label">ערכה</div>
+        <div class="choice" id="themeChoice">
+          <button type="button" data-theme="">לפי המערכת</button>
+          <button type="button" data-theme="light">בהירה</button>
+          <button type="button" data-theme="dark">כהה</button>
+        </div>
+      </div>
+      <div>
+        <div class="view-label">גוון העמוד</div>
+        <div class="swatches" id="swatches"></div>
+      </div>
+    </div>
+  </details>
+  <details id="lookLayout" name="look">
+    <summary><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M12 4v16M6 9h3M15 9h3M6 13h3M15 13h3"/></svg>פריסה<small>עמודים<span class="text-only"> ושוליים</span></small></summary>
+    <div class="look-body">
+      <div>
+        <div class="view-label">עמודים במסך</div>
+        <div class="choice" id="columnsChoice">
+          <button type="button" data-columns="1">עמוד אחד</button>
+          <button type="button" data-columns="2">שני עמודים</button>
+        </div>
+      </div>
+      <div class="text-only">
+        <div class="view-label">רוחב הטור</div>
+        <div class="choice" id="widthChoice">
+          <button type="button" data-width="560px">צר</button>
+          <button type="button" data-width="720px">רגיל</button>
+          <button type="button" data-width="900px">רחב</button>
+        </div>
+      </div>
+      <div class="text-only">
+        <div class="view-label">שוליים</div>
+        <div class="choice" id="marginChoice">
+          <button type="button" data-margin="3%">צרים</button>
+          <button type="button" data-margin="6%">רגילים</button>
+          <button type="button" data-margin="11%">רחבים</button>
+        </div>
+      </div>
+    </div>
+  </details>
+  <details id="lookInterface" name="look">
+    <summary><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h3m5 0h10M3 17h10m5 0h3"/><circle cx="8.5" cy="7" r="2.5"/><circle cx="15.5" cy="17" r="2.5"/></svg>ממשק<small>פס ההתקדמות וכלים</small></summary>
+    <div class="look-body">
+      <fieldset id="footOptions">
+        <legend>פס ההתקדמות</legend>
+        <label class="layout-option"><input id="chapterOption" type="checkbox" aria-controls="chapter" checked> שם הפרק</label>
+        <label class="layout-option"><input id="percentOption" type="checkbox" aria-controls="percent" checked> אחוז ההתקדמות</label>
+        <label class="layout-option"><input id="pageOfOption" type="checkbox" aria-controls="pageOf" checked> מספר העמוד וסך העמודים</label>
+        <label class="layout-option"><input id="timeLeftOption" type="checkbox" aria-controls="timeLeft" checked> הצגת הזמן שנותר בפרק ובספר</label>
+      </fieldset>
+      <fieldset>
+        <legend>כללי</legend>
+        <label class="layout-option"><input id="resumeOption" type="checkbox"> הצגת ״המשך קריאה״</label>
+        <label class="layout-option"><input id="toolsOption" type="checkbox"> סרגל כלים מורחב</label>
+      </fieldset>
+      <div>
+        <div class="view-label">קריאה פרטית</div>
+        <div class="choice" id="discreetChoice">
+          <button type="button" data-discreet="">לא</button>
+          <button type="button" data-discreet="1">כן</button>
+        </div>
+        <p class="view-note">מסתירה את פרטי הספר, כותרות הפרקים והתמונות. תוכן העניינים נפתח רק לפי בחירה. אפשר להפעיל ולכבות גם במקש P (פ).</p>
+      </div>
+    </div>
+  </details>
 </div>
 
 <div class="menu" id="shelfViewMenu" popover>
+  <div id="phoneDensity"><div class="menu-label">כריכות בשורה</div><div class="choice">
+    <button type="button" data-columns-phone="2">שתיים</button>
+    <button type="button" data-columns-phone="3">שלוש</button>
+  </div></div>
   <div id="shelfTypesLook" hidden><div class="menu-label">סוג הקבצים</div><div class="menu-row" id="shelfTypes"></div></div>
   <div id="shelfGridLook">
     <div class="menu-label">מתחת לכריכה</div><div id="shelfUnder"></div>
@@ -1826,15 +1914,16 @@ body:not(.has-book) #btnEditBook, body:not(.has-book) #btnHandoff { display: non
   <hr>
   <button class="menu-item" id="shelfForget" type="button"><span>הסר את הספרייה מהרשימה…</span></button>
 </div>
-<div class="menu" id="shelfMark" popover>
-  <button class="menu-item" type="button" data-card><span>פרטי הספר</span></button>
-  <button class="menu-item" type="button" data-contoff title="המקום בספר נשמר, והספר יחזור כשתפתח אותו"><span>הסר מ„ספרים אחרונים”</span></button>
+<div class="menu" id="shelfMark" popover aria-labelledby="shelfMarkTitle">
+  <div id="shelfMarkTitle" dir="auto"></div>
+  <button class="menu-item" type="button" data-card><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-9v.5"/></svg><span>פרטי הספר</span></button>
+  <button class="menu-item" type="button" id="favoriteBook"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21 4 13C-3 5 7 0 12 7c5-7 15-2 8 6Z"/></svg><span></span></button>
+  <button class="menu-item" type="button" data-contoff title="המקום בספר נשמר, והספר יחזור כשתפתח אותו"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10a9 9 0 1 1 2 8M3 5v5h5M12 7v5l3 2"/></svg><span>הסר מ„ספרים אחרונים”</span></button>
   <hr>
   <div class="menu-label">מצב קריאה</div>
   <button class="menu-item" type="button" data-mark="finished"><span>נקרא</span></button>
   <button class="menu-item" type="button" data-mark="abandoned"><span>בהמתנה</span></button>
   <button class="menu-item" type="button" data-mark="unread"><span>לא נקרא</span></button>
-  <hr>
   <button class="menu-item" type="button" data-mark=""><span>בלי סימון (לפי ההתקדמות)</span></button>
   <hr>
   <!-- the book deleted (library.js: deleteBook) - asked first; its words say from where -->
@@ -2003,13 +2092,17 @@ body:not(.has-book) #btnEditBook, body:not(.has-book) #btnHandoff { display: non
       <svg class="ico" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
   </div>
   <h2 id="marksTitle">כל הסימונים</h2>
-  <p class="stats-note" id="marksNote"></p>
+  <p class="stats-note" id="marksNote" aria-live="polite"></p>
   <section id="daily" hidden>
     <div class="view-label">סימון היום</div>
     <figure class="daily-card">
       <blockquote id="dailyQuote" dir="auto"></blockquote>
       <p id="dailyNote" dir="auto"></p>
-      <figcaption><span id="dailyBook"></span><button class="btn" id="dailyGo" type="button">למקום בספר</button></figcaption>
+      <figcaption><span id="dailyBook"></span><button class="btn" id="dailyGo" type="button">למקום בספר</button>
+        <button class="bar-icon delete-mark" id="dailyDelete" type="button" title="מחיקת סימון" aria-label="מחיקת סימון היום">
+          <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7"/></svg>
+        </button>
+      </figcaption>
     </figure>
   </section>
   <div class="shelf-search marks-search">
@@ -2029,25 +2122,33 @@ body:not(.has-book) #btnEditBook, body:not(.has-book) #btnHandoff { display: non
   <div class="card-top">
     <div class="card-cover" id="cardCover"></div>
     <div class="card-head">
-      <h2 id="cardTitle" dir="auto"></h2>
-      <p class="card-sub" id="cardSubtitle" dir="auto"></p>
-      <p class="card-by" id="cardBy" dir="auto"></p>
-      <p class="card-series" id="cardSeries" dir="auto"></p>
+      <div class="card-identity">
+        <h2 id="cardTitle" dir="auto"></h2>
+        <p class="card-sub" id="cardSubtitle" dir="auto"></p>
+        <p class="card-by" id="cardBy" dir="auto"></p>
+        <p class="card-series" id="cardSeries" dir="auto"></p>
+      </div>
       <div class="card-progress"><span class="card-bar" id="cardBar"></span><span id="cardProgress"></span></div>
-      <div class="card-actions">
+      <div class="card-primary">
         <button class="btn primary" id="cardRead" type="button">המשך לקרוא</button>
-        <button class="btn" id="cardWeb" type="button">חיפוש ברשת</button>
-        <button class="btn" id="cardEditBtn" type="button" aria-pressed="false">ערוך פרטים</button>
-        <button class="btn" id="cardLookup" type="button">כריכה ופרטים מהרשת</button>
-        <button class="btn" id="cardArt" type="button" aria-expanded="false" aria-controls="cardArtSec">כריכה מצוירת</button>
-        <!-- in a library: the book deleted (library.js: deleteBook) - asked first -->
-        <button class="btn" id="cardDelete" type="button" hidden>מחק…</button>
+        <button class="btn" id="cardFavorite" type="button"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21 4 13C-3 5 7 0 12 7c5-7 15-2 8 6Z"/></svg><span></span></button>
       </div>
       <div class="card-status">
         <span class="view-label">מצב קריאה</span>
         <div class="choice" id="cardStatus" role="group" aria-label="מצב קריאה"></div>
       </div>
     </div>
+  </div>
+  <div class="card-actions" role="group" aria-label="כלים לספר">
+    <button class="btn" id="cardEditBtn" type="button" aria-pressed="false">
+      <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m4 16-1 5 5-1L21 7l-4-4zM14 6l4 4"/></svg>ערוך פרטים</button>
+    <button class="btn" id="cardArt" type="button" aria-expanded="false" aria-controls="cardArtSec">
+      <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="9" r="1.5"/><path d="m3 18 5-5 3 3 5-6 5 6"/></svg>כריכה מצוירת</button>
+    <button class="btn" id="cardLookup" type="button">
+      <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg>כריכה ופרטים מהרשת</button>
+    <button class="btn" id="cardWeb" type="button">
+      <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="7.5"/><path d="m16 16 5 5"/></svg>חיפוש ברשת</button>
+    <button class="btn" id="cardDelete" type="button" hidden>מחק…</button>
   </div>
   <section class="card-sec" id="cardLookupSec" hidden aria-live="polite">
     <h3>כריכה ופרטים מהרשת</h3>

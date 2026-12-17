@@ -695,7 +695,7 @@ window.epvInApp = (() => {
       title: 'לפני שספר נמחק מהמכשיר, לשאול אם למחוק' });
     askItem.innerHTML = TRASH + '<span>לשאול לפני מחיקת ספר</span>';
     askItem.setAttribute('aria-pressed', String(asking()));
-    $('menuClear')?.after(askItem);
+    $('menuMarks').after(askItem);
     askItem.addEventListener('click', () => {
       setAsking(!asking());
       api.toast(asking() ? 'לפני מחיקת ספר תופיע שאלה' : 'ספרים יימחקו בלי לשאול');
@@ -803,27 +803,6 @@ window.epvInApp = (() => {
     $('shelfViewBtn').insertAdjacentHTML('afterbegin', '<svg class="ico inapp-sort" viewBox="0 0 24 24"><path d="M4 7h10M4 12h7M4 17h4M17 5v14M14 16l3 3 3-3"/></svg>');
   }
 
-  // The library in one row over the books, as Readest's: the search, the view, and the reader's buttons
-  // (inapp.css). Covers or rows go into the view's menu, and the count of the books into the search's words -
-  // the library's name and count, over it, are gone: on the device there is one library.
-  function shelfRow() {
-    const modes = $('shelfModes');
-    $('shelfViewMenu').prepend(el('div', { className: 'inapp-modes' }, el('div', { className: 'menu-label', textContent: 'תצוגה' }), modes));
-    const count = $('shelfCount');
-    const search = $('shelfSearch');
-    const say = () => {
-      const n = count.textContent.trim();
-      const words = n ? 'חיפוש ב' + (/^\d/.test(n) ? '־' : '') + n : '';
-      if (words && search.placeholder !== words) {
-        search.placeholder = words;
-        search.setAttribute('aria-label', words);
-      }
-    };
-    new MutationObserver(say).observe(count, { childList: true, characterData: true, subtree: true });
-    new MutationObserver(say).observe(search, { attributes: true, attributeFilter: ['placeholder'] });
-    say();
-  }
-
   // A colour as the page's style gives it - the palette's oklch(), or rgb() - as #rrggbb, for theme-color.
   // (By the numbers, not through a canvas: in a private tab Safari adds noise to what a canvas gives back.)
   function plainColour(css) {
@@ -876,9 +855,9 @@ window.epvInApp = (() => {
   // it), and the book's name opens its details. (The bars show when a book opens and go with the first page
   // turned; a tap in the middle of the page brings them back - reader.js, inapp.css.)
   function bookScreen() {
-    const flow = el('div', { className: 'inapp-flow' }, el('div', { className: 'view-label', textContent: 'פריסה' }));
+    const flow = el('div', { className: 'inapp-flow' }, el('div', { className: 'view-label', textContent: 'אופן הקריאה' }));
     flow.append($('flowSeg'));
-    $('lookPanel').querySelector(':scope > div')?.before(flow);
+    $('lookLayout').querySelector('.look-body').prepend(flow);
     $('bookTitle').addEventListener('click', () => { if (document.body.classList.contains('has-book')) $('bookInfo').click(); });
     const bar = document.querySelector('.toolbar');
     new ResizeObserver(() => document.documentElement.style.setProperty('--bar-h', bar.offsetHeight + 'px')).observe(bar);
@@ -903,7 +882,6 @@ window.epvInApp = (() => {
     api = reader;
     document.body.append(input);
     words();
-    shelfRow();
     stayPut();
     statusBar();
     bookScreen();
