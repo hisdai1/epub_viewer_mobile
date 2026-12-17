@@ -2907,11 +2907,20 @@
     if (tipFor && !tipFor.contains(e.relatedTarget)) tipHide();
   });
   // a click hides it, and it stays hidden until the mouse leaves - as the browser's
-  document.addEventListener('pointerdown', () => { const el = tipFor; tipHide(); tipFor = el; }, true);
-  document.addEventListener('focusin', (e) => { if (e.target.matches?.(':focus-visible')) tipSoon(e.target.closest?.('[title], [data-tip]'), 600); });
+  // Safari can give a dialog's first button :focus-visible even when a tap opened it.
+  let touchFocus = false;
+  document.addEventListener('pointerdown', (e) => {
+    touchFocus = e.pointerType === 'touch';
+    const el = tipFor;
+    tipHide();
+    tipFor = el;
+  }, true);
+  document.addEventListener('focusin', (e) => {
+    if (!touchFocus && e.target.matches?.(':focus-visible')) tipSoon(e.target.closest?.('[title], [data-tip]'), 600);
+  });
   document.addEventListener('focusout', () => tipHide());
   addEventListener('scroll', () => tipHide(), true);
-  addEventListener('keydown', (e) => { if (e.key === 'Escape') tipHide(); }, true);
+  addEventListener('keydown', (e) => { touchFocus = false; if (e.key === 'Escape') tipHide(); }, true);
   addEventListener('blur', () => tipHide());
 
   // ---------- back, forward and up, from every place ----------

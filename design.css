@@ -254,7 +254,7 @@ body.fixed-book #lookColors { margin-top: 16px; }
 .form-grid label { min-width: 0; font-size: 14px; }
 @media (max-width:700px) {
   #bookCard { padding: 0 16px 20px; max-height: 94dvh; }
-  #cardTopbar { margin-inline: -16px; padding-inline: 16px 6px; }
+  #cardTopbar { height: 64px; margin-inline: -16px; padding-inline: 16px 10px; }
   .card-top { grid-template-columns: 29% minmax(0,1fr); gap: 12px 15px; }
   .card-head { display: contents; }
   .card-identity { padding-top: 10px; padding-inline-end: 16px; }
