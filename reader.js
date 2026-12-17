@@ -3095,7 +3095,10 @@
       if (e.button !== 0 || footClickOff || state.editing) return;
       if (e.target?.closest?.('a[href], [contenteditable]') || !doc.getSelection()?.isCollapsed) return;
       const x = bookClickX(doc, e);
-      if (placed(e) && turnAt(x)) return;
+      if (placed(e) && turnAt(x)) {
+        e.preventDefault();   // tell tapsFrom that this tap already turned the page
+        return;
+      }
       const s = $('stage').getBoundingClientRect();
       if (!footPinned() && x >= s.left + s.width / 3 && x <= s.right - s.width / 3) footUp(!foot.classList.contains('up'), true);
     });
@@ -3197,17 +3200,22 @@
       if (!d || !t || e.touches.length || e.defaultPrevented || e.timeStamp - d.at > TAP_TIME) return;
       if (Math.hypot(t.clientX - d.x, t.clientY - d.y) > TAP_MOVE) return;
       const target = e.target;
+      let handled;
       if (act) {
-        if (!d.off && act(target, t)) made = { x: t.clientX, y: t.clientY, at: Date.now() };
-        return;
+        if (d.off || !act(target, t)) return;
+        handled = true;
+      } else {
+        if (!target?.dispatchEvent || target.closest?.(TAP_OWN)) return;
+        handled = !target.dispatchEvent(new MouseEvent('click', {
+          bubbles: true, cancelable: true, composed: true, detail: 1, button: 0,
+          clientX: t.clientX, clientY: t.clientY, screenX: t.screenX, screenY: t.screenY,
+        }));
       }
-      if (!target?.dispatchEvent || target.closest?.(TAP_OWN)) return;
       made = { x: t.clientX, y: t.clientY, at: Date.now() };
-      target.dispatchEvent(new MouseEvent('click', {
-        bubbles: true, cancelable: true, composed: true, detail: 1, button: 0,
-        clientX: t.clientX, clientY: t.clientY, screenX: t.screenX, screenY: t.screenY,
-      }));
-    }, { passive: true });
+      // After a turn the browser's click can land at different coordinates or in another frame,
+      // beyond the reach of the click filter below. Cancel it at the source for a handled tap.
+      if (handled && e.cancelable) e.preventDefault();
+    }, { passive: false });
     // the browser's own click of that tap (Chrome, Android - and Safari, on what it takes to be clickable)
     win.addEventListener('click', (e) => {
       const m = made;

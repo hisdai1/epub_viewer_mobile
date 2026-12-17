@@ -5687,7 +5687,7 @@ body:not(.notesBodyType) > .title, body:not(.notesBodyType) > .epigraph {
           this.#touchScrolled = false;
           if (this.scrolled) return;
           requestAnimationFrame(() => {
-            if (globalThis.visualViewport.scale === 1)
+            if (!this.#locked && globalThis.visualViewport.scale === 1)
               this.snap(this.#touchState.vx, this.#touchState.vy);
           });
         }
@@ -5888,14 +5888,18 @@ body:not(.notesBodyType) > .title, body:not(.notesBodyType) > .epigraph {
         async #turnPage(dir, distance) {
           if (this.#locked) return;
           this.#locked = true;
-          const prev = dir === -1;
-          const shouldGo = await (prev ? this.#scrollPrev(distance) : this.#scrollNext(distance));
-          if (shouldGo) await this.#goTo({
-            index: this.#adjacentIndex(dir),
-            anchor: prev ? () => 1 : () => 0
-          });
-          if (shouldGo || !this.hasAttribute("animated")) await wait(100);
-          this.#locked = false;
+          try {
+            const prev = dir === -1;
+            const shouldGo = await (prev ? this.#scrollPrev(distance) : this.#scrollNext(distance));
+            if (shouldGo) {
+              const index = this.#adjacentIndex(dir);
+              if (index == null) return;
+              await this.#goTo({ index, anchor: prev ? () => 1 : () => 0 });
+            }
+            if (shouldGo || !this.hasAttribute("animated")) await wait(100);
+          } finally {
+            this.#locked = false;
+          }
         }
         prev(distance) {
           return this.#turnPage(-1, distance);
