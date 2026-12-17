@@ -3062,7 +3062,7 @@
   document.addEventListener('mousemove', (e) => footNear(e.clientY));
   foot.addEventListener('focusin', (e) => { if (e.target.matches(':focus-visible')) footUp(true, true); });
   // A click on the page - not on a link, not the end of a selection, not one that closed a small window over the
-  // page: beside the text it turns the page, in pages (turnSideAt); in the middle third it brings the bar up, or
+  // page: beside the text it moves through the book (turnSideAt); in the middle third it brings the bar up, or
   // sends it away; anywhere else on the text it does nothing, so that a touch by mistake changes nothing.
   let footClickOff = false;   // the press closed a small window: its click does nothing more
   function footFromBook(doc) {
@@ -3090,8 +3090,8 @@
   // the page: left of the text, the page that is on the left (the next one in a book in Hebrew), right of it the
   // other; on the text itself, never. Where there is hardly any (a phone), a band at each edge of the screen as
   // wide as a finger needs - 44 points, the least that Apple asks for a target - and the text in the middle
-  // stays the reader's. In pages only; a swipe turns the page anywhere, as before. The text is where the
-  // chapter's body stands on the screen: a box for each of its columns (getClientRects), those wholly in view.
+  // stays the reader's. In scrolling mode only the edge bands on a phone or tablet move by a screen.
+  // The text spans the chapter's visible columns (getClientRects).
   const TURN_BAND = 44;
   function textSpan() {
     const s = $('stage').getBoundingClientRect();
@@ -3112,9 +3112,11 @@
   }
   // the side of the page a click at x (in this page) turns to - 'left', 'right' - or null
   function turnSideAt(x) {
-    if (!state.view || state.flow !== 'paginated') return null;
+    if (!state.view) return null;
+    const scrolled = state.flow === 'scrolled';
+    if (scrolled && !(SHELF_HOME && matchMedia('(pointer: coarse)').matches)) return null;
     const s = $('stage').getBoundingClientRect();
-    const t = textSpan();
+    const t = scrolled ? null : textSpan();
     if (x < s.left + Math.max(TURN_BAND, t ? t.lo - s.left : 0)) return 'left';
     if (x > s.right - Math.max(TURN_BAND, t ? s.right - t.hi : 0)) return 'right';
     return null;
