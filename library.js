@@ -2250,7 +2250,7 @@ window.epvLibrary = (() => {
     if (!b) return;
     const lib = libOf(b);
     epvCard.open(cardOf(b, lib), {
-      readSummary: window.epvInApp || b.kind !== 'zip' ? null : async () => {
+      readSummary: inAppShelf(lib.id) || b.kind !== 'zip' ? null : async () => {
         const handle = await handleIn(lib.root, b.path);
         return epvBook.embeddedSummary(await epvBook.fromZip(await handle.getFile()), b.identifier);
       },

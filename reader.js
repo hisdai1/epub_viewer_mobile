@@ -4085,13 +4085,15 @@
     });
     return { before: here < 0 ? [] : sofar.chapters.slice(0, here), here: sofar.chapters[here] || null };
   }
+  // Only "הספרים שלי" indexes summaries on import. Folder libraries read the EPUB on demand, even on the site.
+  const useEmbeddedSummary = () => state.source?.kind === 'zip' && !window.epvInApp?.isMine(state.source.handle);
   async function soFarChapters(book) {
     if (book.pdf) return [];   // the summaries are of EPUB books
     let meta = {};
     try { meta = await epvLibrary.readMeta(state.source); } catch (e) { /* the identifier foliate-js reads */ }
     if (state.book !== book) return [];
     const identifier = meta.identifier || book.metadata?.identifier;
-    const embedded = !ONE_WINDOW && await epvBook.embeddedSummary(state.source, identifier);
+    const embedded = useEmbeddedSummary() && await epvBook.embeddedSummary(state.source, identifier);
     if (state.book !== book) return [];
     const entry = embedded || epvCard.honestOf({ identifier, bookId: state.bookId, title: meta.title || state.title, name: state.source?.name });
     const data = entry && (entry.chapters || await epvCard.contentsOf(entry.contents));
@@ -5255,7 +5257,7 @@
       name: state.source.name,
       generated: state.generated,
     }, {
-      readSummary: ONE_WINDOW || pdf ? null : () => epvBook.embeddedSummary(state.source, meta.identifier),
+      readSummary: useEmbeddedSummary() ? () => epvBook.embeddedSummary(state.source, meta.identifier) : null,
       syncLib: state.syncLib,
       onChange: renderBookmark,
       // a chapter's place; a part of a long chapter, by its first words
