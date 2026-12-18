@@ -925,6 +925,10 @@ window.epvLibrary = (() => {
     shownSearch = $('shelfSearch').value;
     renderView();
     deepOffer();
+    // the books marked: of this library, and still in it
+    if (bookPicksOf !== current.id) bookPicks.clear();
+    for (const k of [...bookPicks]) if (!bookAt(k)) bookPicks.delete(k);
+    showBookPicks();
   }
   // "חיפוש „…” בתוך הטקסט של הספרים", under the search box while words are typed in it - not for the words whose
   // search inside the books is shown already
@@ -2093,6 +2097,7 @@ window.epvLibrary = (() => {
     deepClose();
     current = null;
     from = null;
+    bookPicks.clear();   // the books marked: of the shelf left
     $('shelf').hidden = true;
     $('allLibs').hidden = true;
     document.getElementById('empty').classList.remove('with-shelf');
@@ -2341,44 +2346,156 @@ window.epvLibrary = (() => {
     return cardOf(b, lib);
   }
 
-  // ---------- a book deleted ----------
-  // From its menu (a right click, a long press) or its card. A book of "הספרים שלי" of the site (inapp.js) goes
-  // off the device - asked first, unless the reader said not to ask. A book of a folder: its file (or its folder,
-  // a book kept as one) goes off the disk for good - the browser has no way to the recycle bin - so it is asked
-  // always. What the reader kept of it (its place, marks, status) stays, and is there if the book comes back.
+  // ---------- books deleted ----------
+  // One from its menu (a right click, a long press) or its card, or several marked together (below). Books of
+  // "הספרים שלי" of the site (inapp.js) go off the device - asked first, unless the reader said not to ask. A
+  // book of a folder: its file (or its folder, a book kept as one) goes off the disk for good - the browser has
+  // no way to the recycle bin - so it is asked always. Several are asked about once, their names listed. What
+  // the reader kept of a book (its place, marks, status) stays, and is there if the book comes back.
   const inAppLib = (lib) => !!window.epvInApp && lib?.id === epvInApp.LIB_ID;
   const deleteWords = (b) => (inAppLib(libOf(b)) ? 'מחק מהמכשיר…' : 'מחק את הספר…');
-  async function deleteBook(key) {
-    const b = bookAt(key);
-    const lib = b && libOf(b);
-    if (!b || !lib) return false;
-    const title = b.title || b.path.split('/').pop().replace(/\.(epub|pdf)$/i, '');
-    const mine = inAppLib(lib);
+  const titleOf = (b) => b.title || b.path.split('/').pop().replace(/\.(epub|pdf)$/i, '');
+  const deleteBook = (key) => deleteBooks([key]);
+  // True when every book asked for is gone. One deleting at a time: another asked for meanwhile (a second tap
+  // on "מחק…", when nothing is asked first) is not.
+  let deleting = false;
+  async function deleteBooks(keys) {
+    if (deleting) return false;
+    const all = keys.map(bookAt).filter((b) => b && libOf(b)).map((b) => ({ b, lib: libOf(b) }));
+    if (!all.length) return false;
+    const one = all.length === 1;
+    const disk = all.filter((x) => !inAppLib(x.lib));
+    if (disk.length) {
+      const libs = [...new Set(disk.map((x) => x.lib))];
+      const names = all.slice(0, 12).map((x) => '• ' + titleOf(x.b)).join('\n') + (all.length > 12 ? '\nועוד ' + (all.length - 12) : '');
+      const where = libs.length === 1 ? 'מהתיקייה של הספרייה „' + libs[0].name + '”' : 'מהתיקיות של ' + libs.length + ' ספריות';
+      if (!confirm(one ? 'למחוק את „' + titleOf(all[0].b) + '”?\n\nהספר יימחק לצמיתות ' + where
+        + ' — הדפדפן לא יכול להעביר אותו לסל המחזור. המקום בספר, הסימונים וההערות נשמרים.'
+        : 'למחוק ' + all.length + ' ספרים?\n\n' + names + '\n\n' + (disk.length === all.length ? 'הם יימחקו' : 'הספרים שבתיקיות יימחקו')
+        + ' לצמיתות ' + where + ' — הדפדפן לא יכול להעביר אותם לסל המחזור. המקום בכל ספר, הסימונים וההערות נשמרים.')) return false;
+    } else if (!(await epvInApp.askDelete(all.map((x) => titleOf(x.b))))) return false;
+    if (deleting) return false;
+    deleting = true;
     try {
-      if (mine) {
-        if (!(await epvInApp.deleteBook(b.path, title))) return false;
-      } else {
-        if (!confirm('למחוק את „' + title + '”?\n\nהספר יימחק לצמיתות מהתיקייה של הספרייה „' + lib.name
-          + '” — הדפדפן לא יכול להעביר אותו לסל המחזור. המקום בספר, הסימונים וההערות נשמרים.')) return false;
-        if (!(await api.allowRead(lib.root, 'readwrite'))) { api.toast('לא ניתנה הרשאה לכתוב בתיקיית הספרייה', 'error'); return false; }
-        const parts = b.path.split('/');
-        let dir = lib.root;
-        for (const part of parts.slice(0, -1)) dir = await dir.getDirectoryHandle(part);
-        const handle = await handleIn(lib.root, b.path);
-        await api.dropRecent(handle);   // off the list of the books read last
-        await dir.removeEntry(parts.at(-1), { recursive: true });
+      return await deleteNow(all, disk, one);
+    } finally {
+      deleting = false;
+    }
+  }
+  async function deleteNow(all, disk, one) {
+    // a folder written into only with leave, asked once for each library
+    const refused = new Set();
+    for (const lib of new Set(disk.map((x) => x.lib))) if (!(await api.allowRead(lib.root, 'readwrite'))) refused.add(lib);
+    const done = [];
+    let failed = 0;
+    let why = refused.size ? 'לא ניתנה הרשאה לכתוב בתיקיית הספרייה' : '';
+    for (const x of all) {
+      if (refused.has(x.lib)) { failed++; continue; }
+      try {
+        if (inAppLib(x.lib)) {
+          await epvInApp.takeOff(x.b.path);
+        } else {
+          const parts = x.b.path.split('/');
+          let dir = x.lib.root;
+          for (const part of parts.slice(0, -1)) dir = await dir.getDirectoryHandle(part);
+          const handle = await handleIn(x.lib.root, x.b.path);
+          await api.dropRecent(handle);   // off the list of the books read last
+          await dir.removeEntry(parts.at(-1), { recursive: true });
+        }
+        done.push(x);
+      } catch (e) {
+        if (e?.name === 'NotFoundError') { done.push(x); continue; }   // gone already, as asked
+        failed++;
+        why ||= api.reason(e);
       }
-    } catch (e) {
-      api.toast('לא ניתן למחוק את הספר: ' + api.reason(e), 'error');
+    }
+    // off the shelf, and off what is kept of each library
+    const gone = new Set(done.map((x) => x.b));
+    books = books.filter((b) => !gone.has(b));
+    for (const lib of new Set(done.map((x) => x.lib))) {
+      const paths = new Set(done.filter((x) => x.lib === lib).map((x) => x.b.path));
+      const cache = await cacheOf(lib.id);
+      if (Array.isArray(cache?.books)) await api.idbPut('libCache:' + lib.id, { root: cache.root ?? lib.root.name, books: cache.books.filter((b) => !paths.has(b.path)) });
+    }
+    render();
+    if (!done.length) {
+      api.toast((one ? 'לא ניתן למחוק את הספר: ' : 'לא ניתן למחוק את הספרים: ') + why, 'error');
       return false;
     }
-    // off the shelf, and off what is kept of its library
-    books = books.filter((x) => x !== b);
-    const cache = await cacheOf(lib.id);
-    if (Array.isArray(cache?.books)) await api.idbPut('libCache:' + lib.id, { root: cache.root ?? lib.root.name, books: cache.books.filter((x) => x.path !== b.path) });
-    render();
-    api.toast('„' + title + '” נמחק ' + (mine ? 'מהמכשיר' : 'מהתיקייה של „' + lib.name + '”'));
+    const mine = done.every((x) => inAppLib(x.lib));
+    if (one) api.toast('„' + titleOf(done[0].b) + '” נמחק ' + (mine ? 'מהמכשיר' : 'מהתיקייה של „' + done[0].lib.name + '”'));
+    else if (failed) api.toast(done.length + ' ספרים נמחקו, ' + failed + ' לא: ' + why, 'error');
+    else api.toast(done.length + ' ספרים נמחקו' + (mine ? ' מהמכשיר' : ''));
+    return !failed;
+  }
+
+  // ---------- several books marked, and deleted together ----------
+  // As the libraries' squares (pickClick): ⌘-click (Ctrl on Windows) marks a book, or unmarks it; shift-click
+  // marks every book shown from the one marked last to it; "סמן כמה ספרים" in a book's menu - a long press on a
+  // phone - marks it too. While any is marked a click (a tap) on a book marks or unmarks it, its "i" included,
+  // and its menu is the marked books' own; a bar over the shelf, in sight as the shelf scrolls, says how many,
+  // marks every book shown, deletes the marked (so does Delete) - asked once for all - or ends the marking (so
+  // does Escape). The marks are of the library shown: another shown, or the shelf left, they are gone.
+  const bookPicks = new Set();   // the keys of the books marked
+  let bookPicksOf = null;        // the library they are of
+  let bookPickLast = null;
+  const shownKeys = () => [...$('shelfItems').querySelectorAll(':scope > .shelf-book')].map((t) => t.dataset.key);
+  function bookPickClick(e, tile) {
+    if (!(e.metaKey || e.ctrlKey || e.shiftKey || bookPicks.size)) return false;
+    const key = tile.dataset.key;
+    const keys = shownKeys();
+    const a = keys.indexOf(bookPickLast);
+    if (e.shiftKey && a >= 0) {
+      const b = keys.indexOf(key);
+      for (const k of keys.slice(Math.min(a, b), Math.max(a, b) + 1)) bookPicks.add(k);
+    } else if (bookPicks.has(key)) {
+      bookPicks.delete(key);
+    } else {
+      bookPicks.add(key);
+    }
+    bookPickLast = key;
+    bookPicksOf = current?.id;
+    showBookPicks();
     return true;
+  }
+  function pickBook(key) {
+    bookPicks.add(key);
+    bookPickLast = key;
+    bookPicksOf = current?.id;
+    showBookPicks();
+  }
+  function unpickBooks() {
+    if (!bookPicks.size) return;
+    bookPicks.clear();
+    bookPickLast = null;
+    showBookPicks();
+  }
+  // the marks as drawn: on each book shown, and in the bar
+  function showBookPicks() {
+    const n = bookPicks.size;
+    $('shelfItems').classList.toggle('picking', n > 0);
+    for (const t of $('shelfItems').querySelectorAll(':scope > .shelf-book')) {
+      const on = bookPicks.has(t.dataset.key);
+      t.classList.toggle('picked', on);
+      const state = t.getAttribute('role') === 'row' ? 'aria-selected' : 'aria-pressed';
+      if (n) t.setAttribute(state, String(on)); else t.removeAttribute(state);
+    }
+    $('shelfPicked').hidden = !n;
+    if (!n) return;
+    $('shelfPickedSay').textContent = n === 1 ? 'ספר אחד מסומן' : n + ' ספרים מסומנים';
+    $('shelfPickedHint').textContent = (matchMedia('(pointer: coarse)').matches ? 'נגיעה בספר' : 'לחיצה על ספר') + ' מסמנת אותו או מבטלת';
+    $('shelfPickAll').hidden = shownKeys().every((k) => bookPicks.has(k));
+  }
+  async function deletePicked() {
+    const keys = [...bookPicks];
+    if (!keys.length) return;
+    if (!(await deleteBooks(keys))) {
+      // those deleted are no longer marked; those left, still are
+      for (const k of keys) if (!bookAt(k)) bookPicks.delete(k);
+      showBookPicks();
+      return;
+    }
+    unpickBooks();
   }
 
   // ---------- the reader's marks: finished, on hold, unread ----------
@@ -2387,11 +2504,22 @@ window.epvLibrary = (() => {
     if (!b) return;
     const menu = $('shelfMark');
     menu.dataset.key = key;
-    $('shelfMarkTitle').textContent = b.title || 'ללא שם';
-    epvCard.favoriteButton($('favoriteBook'), b.bookId);
-    for (const item of menu.querySelectorAll('[data-mark]')) item.setAttribute('aria-pressed', String((markOf(b) || '') === item.dataset.mark));
-    menu.querySelector('[data-contoff]').hidden = !((readAt(b) || progressOf(b)) && !offContinue(b));   // a book begun, still on the lists
-    menu.querySelector('[data-delete] span').textContent = deleteWords(b);
+    // a book marked, while books are: the menu of the marked books - deleting them, or ending the marking
+    const many = bookPicks.has(key);
+    for (const item of menu.children) if (item.id !== 'shelfMarkTitle') item.hidden = many !== item.hasAttribute('data-of-picked');
+    if (many) {
+      const n = bookPicks.size;
+      const mine = [...bookPicks].map(bookAt).every((x) => x && inAppLib(libOf(x)));
+      $('shelfMarkTitle').textContent = n === 1 ? 'ספר אחד מסומן' : n + ' ספרים מסומנים';
+      menu.querySelector('[data-picked-delete] span').textContent = n === 1 ? deleteWords(b)
+        : 'מחק את ' + n + ' הספרים המסומנים' + (mine ? ' מהמכשיר' : '') + '…';
+    } else {
+      $('shelfMarkTitle').textContent = b.title || 'ללא שם';
+      epvCard.favoriteButton($('favoriteBook'), b.bookId);
+      for (const item of menu.querySelectorAll('[data-mark]')) item.setAttribute('aria-pressed', String((markOf(b) || '') === item.dataset.mark));
+      menu.querySelector('[data-contoff]').hidden = !((readAt(b) || progressOf(b)) && !offContinue(b));   // a book begun, still on the lists
+      menu.querySelector('[data-delete] span').textContent = deleteWords(b);
+    }
     menu.showPopover();
     menu.style.left = Math.min(x, innerWidth - menu.offsetWidth - 8) + 'px';
     menu.style.top = Math.min(y, innerHeight - menu.offsetHeight - 8) + 'px';
@@ -2419,9 +2547,10 @@ window.epvLibrary = (() => {
         render();
         return;
       }
+      const b = e.target.closest('.shelf-book');
+      if (b && bookPickClick(e, b)) return;   // marked or unmarked, the "i" too while marking
       const info = e.target.closest('.shelf-info');
       if (info) { openCard(info.closest('.shelf-book').dataset.key); return; }
-      const b = e.target.closest('.shelf-book');
       if (b) openKey(b.dataset.key);
     });
     $('shelfItems').addEventListener('keydown', (e) => {
@@ -2451,6 +2580,21 @@ window.epvLibrary = (() => {
       if (e.target.closest('[data-delete]')) {
         $('shelfMark').hidePopover();
         deleteBook($('shelfMark').dataset.key);
+        return;
+      }
+      if (e.target.closest('[data-pick]')) {
+        $('shelfMark').hidePopover();
+        pickBook($('shelfMark').dataset.key);
+        return;
+      }
+      if (e.target.closest('[data-picked-delete]')) {
+        $('shelfMark').hidePopover();
+        deletePicked();
+        return;
+      }
+      if (e.target.closest('[data-unpick]')) {
+        $('shelfMark').hidePopover();
+        unpickBooks();
         return;
       }
       const item = e.target.closest('[data-mark]');
@@ -2582,6 +2726,20 @@ window.epvLibrary = (() => {
       if (document.querySelector(':popover-open, dialog[open]')) return;
       if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); unpick(); }
       else if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); e.stopPropagation(); forgetPicked(); }
+    }, true);
+    // the books marked: the bar's buttons; Escape ends the marking, Delete deletes them (before the keys of the screen)
+    $('shelfPickAll').addEventListener('click', () => {
+      for (const k of shownKeys()) bookPicks.add(k);
+      bookPicksOf = current?.id;
+      showBookPicks();
+    });
+    $('shelfPickedDelete').addEventListener('click', deletePicked);
+    $('shelfPickDone').addEventListener('click', unpickBooks);
+    addEventListener('keydown', (e) => {
+      if (!bookPicks.size || $('shelf').hidden || document.body.classList.contains('has-book')) return;
+      if (e.target.closest?.('input, textarea, select, [contenteditable]') || document.querySelector(':popover-open, dialog[open]')) return;
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); unpickBooks(); }
+      else if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); e.stopPropagation(); deletePicked(); }
     }, true);
     // what the background reading of a library adds, in its square
     let drawing = null;

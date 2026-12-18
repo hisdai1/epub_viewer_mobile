@@ -632,40 +632,55 @@ window.epvInApp = (() => {
 
   const TRASH = '<svg class="ico" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4.5h6V7M6.5 7l1 13h9l1-13M10 11v5M14 11v5"/></svg>';
 
-  // The question itself: a window of the page (the browser's own has no "don't ask again").
+  // The question itself: a window of the page (the browser's own has no "don't ask again") - for one book, or
+  // for several marked together (library.js: deleteBooks), asked once for all of them, their names listed.
   let askBox = null;
-  function ask(title) {
+  function askDelete(titles) {
     if (!asking()) return Promise.resolve(true);
     if (!askBox) {
       askBox = el('dialog', { id: 'inappDelete' });
       askBox.setAttribute('aria-labelledby', 'inappDeleteTitle');
       askBox.innerHTML = '<form method="dialog"><h2 id="inappDeleteTitle"></h2>'
-        + '<p>המקום בספר, הסימונים וההערות נשמרים, ויחזרו אם תוסיף אותו שוב.</p>'
+        + '<ul id="inappDeleteList" dir="auto"></ul><p id="inappDeleteKept"></p>'
         + '<label class="clear-row"><input type="checkbox" id="inappDeleteQuiet">'
         + '<span><b>לא לשאול שוב</b><small>אפשר להחזיר את השאלה בתפריט ⋯</small></span></label>'
         + '<div class="pick-actions"><button class="btn primary inapp-del" value="delete">מחק</button>'
         + '<button class="btn ghost" value="">ביטול</button></div></form>';
       document.body.append(askBox);
     }
-    $('inappDeleteTitle').textContent = 'למחוק את „' + title + '” מהמכשיר?';
+    const one = titles.length === 1;
+    $('inappDeleteTitle').textContent = one ? 'למחוק את „' + titles[0] + '” מהמכשיר?' : 'למחוק ' + titles.length + ' ספרים מהמכשיר?';
+    $('inappDeleteList').hidden = one;
+    $('inappDeleteList').replaceChildren(...(one ? [] : titles.map((t) => el('li', { textContent: t }))));
+    $('inappDeleteKept').textContent = one ? 'המקום בספר, הסימונים וההערות נשמרים, ויחזרו אם תוסיף אותו שוב.'
+      : 'המקום בכל ספר, הסימונים וההערות נשמרים, ויחזרו אם תוסיף אותם שוב.';
     $('inappDeleteQuiet').checked = false;
     askBox.returnValue = '';
     askBox.showModal();
-    return new Promise((done) => askBox.addEventListener('close', () => {
-      const yes = askBox.returnValue === 'delete';
-      if (yes && $('inappDeleteQuiet').checked) setAsking(false);
-      done(yes);
-    }, { once: true }));
+    return new Promise((done) => {
+      const closed = () => {
+        if (askBox.open) return;   // the closing of the question before, told after this one opened
+        askBox.removeEventListener('close', closed);
+        const yes = askBox.returnValue === 'delete';
+        if (yes && $('inappDeleteQuiet').checked) setAsking(false);
+        done(yes);
+      };
+      askBox.addEventListener('close', closed);
+    });
   }
 
-  // A book of the shelf taken off the device - from its menu or its card (library.js: deleteBook), asked first
-  // unless the reader said not to ask. What the reader kept of it (the place, the marks, the status) stays, and
-  // is there again if the book is added again. True when it is gone; a failure is thrown.
-  async function deleteBook(path, title) {
-    if (!(await ask(title))) return false;
-    await remove(path);
+  // Books of the shelf taken off the device - one from its menu or its card, or several marked together
+  // (library.js: deleteBooks): asked first, once, unless the reader said not to ask (askDelete, above: true to go on),
+  // then each taken off (takeOff; a failure is thrown). What the reader kept of a book (the place, the marks,
+  // the status) stays, and is there again if the book is added again.
+  async function takeOff(path) {
+    try {
+      await remove(path);
+    } catch (e) {
+      if (e?.name !== 'NotFoundError') throw e;
+      await keepSummary(path, null);   // gone already: what was kept beside it goes too
+    }
     await api.dropRecent(path);
-    return true;
   }
   function deleteItem() {
     // in the menu ⋯: whether to ask (a ✓ when it does)
@@ -870,5 +885,5 @@ window.epvInApp = (() => {
     longPress($('shelfItems'), '.shelf-book');
   }
 
-  return { LIB_ID, LIB_NAME, folders, root, revive, deleteBook, isMine, withShelf, add, remove, persist, room, standalone, attach, choose, receive, isSummaries, isAllName, fromFolder };
+  return { LIB_ID, LIB_NAME, folders, root, revive, askDelete, takeOff, isMine, withShelf, add, remove, persist, room, standalone, attach, choose, receive, isSummaries, isAllName, fromFolder };
 })();

@@ -195,5 +195,7 @@ html.inapp #shelf:has(#inappWelcome:not([hidden])) #shelfEmpty { display: none; 
 #inappDelete::backdrop { background: oklch(.2 .02 var(--h) / .45); }
 #inappDelete h2 { margin: 0 0 8px; font-size: 18px; line-height: 1.4; color: var(--heading); }
 #inappDelete p { margin: 0 0 14px; font-size: 14px; line-height: 1.5; color: var(--text-muted); }
+/* several books marked together: their names, in a list that scrolls when long */
+#inappDelete ul { max-height: 30dvh; overflow: auto; margin: 0 0 10px; padding-inline-start: 20px; font-size: 14px; line-height: 1.5; color: var(--text); }
 #inappDelete .pick-actions .btn { flex: 1; justify-content: center; }
 #inappDelete .btn.inapp-del { background: var(--danger); border-color: var(--danger); color: #fff; }
