@@ -426,30 +426,41 @@ window.epvLibrary = (() => {
   const progress = new Map();   // id -> { done, total }
   const touched = new Set();    // the ids of the libraries read since "כל הספרים" last read what is kept
   const notify = () => dispatchEvent(new CustomEvent('epv-libraries'));
-  function scanQuietly(id) {
+  // shy: a reading only to make sure, its square left as it is unless something is new ("הספרים שלי", below)
+  function scanQuietly(id, { shy = false } = {}) {
     if (quietRuns.has(id)) return quietRuns.get(id);
+    let changed = !shy;
     const run = quietQueue.then(async () => {
       const lib = (await list()).find((l) => l.id === id);
       if (!lib || current?.id === id || !(await api.granted(lib.root))) return 0;
       const cache = await cacheOf(id);
+      const was = Array.isArray(cache?.books) ? cache.books : [];
       let saving = Promise.resolve();
       const keep = (list) => { const copy = list.map((b) => ({ ...b })); saving = saving.then(() => api.idbPut('libCache:' + id, { root: lib.root.name, books: copy })); return saving; };
-      progress.set(id, { done: 0, total: 0 });
-      touched.add(id);
-      notify();
-      const { books: read, total } = await gather(lib.root, Array.isArray(cache?.books) ? cache.books : [], {
-        listed(list, n) { progress.set(id, { done: 0, total: n }); keep(list).then(notify); },
+      if (!shy) {
+        progress.set(id, { done: 0, total: 0 });
+        touched.add(id);
+        notify();
+      }
+      const { books: read, total } = await gather(lib.root, was, {
+        listed(list, n) {
+          changed ||= n > 0 || list.length !== was.length;
+          if (!changed) return;
+          progress.set(id, { done: 0, total: n });
+          keep(list).then(notify);
+        },
         read(list, done, n) {
           progress.set(id, { done, total: n });
           if (done % 6 === 0 || done === n) keep(list).then(notify);
         },
       });
-      await keep(read);
+      if (changed) await keep(read);
       checkShared();
       return total;
     }).catch((e) => { console.error(e); return 0; }).finally(() => {
       quietRuns.delete(id);
       progress.delete(id);
+      if (!changed) return;
       touched.add(id);
       notify();
     });
@@ -1383,8 +1394,17 @@ window.epvLibrary = (() => {
   // and on "כל הספריות") - the books being read first, the last read first, then the last added - and on the
   // last, how many more there are; its name, how many books and how many being read; while
   // it is read, how far.
+  // "הספרים שלי" of the site on a computer (inapp.js), read again behind its square once a page: a book added is
+  // counted only once it is read, in the background after it opened (inapp.js: receive) - and a page closed
+  // before that, or reloaded, kept the count of before. Its books are in the browser: what is read again is only
+  // a book not counted yet.
+  let mineChecked = false;
   async function libData() {
     const libs = await list();
+    if (!mineChecked && window.epvInApp?.folders && libs.some((l) => l.id === epvInApp.LIB_ID)) {
+      mineChecked = true;
+      scanQuietly(epvInApp.LIB_ID, { shy: true });
+    }
     return Promise.all(libs.map(async (lib) => {
       const cache = await cacheOf(lib.id);
       return { lib, cached: !!cache, books: Array.isArray(cache?.books) ? cache.books : [], lost: await lostOf(lib) };
