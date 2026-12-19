@@ -755,6 +755,17 @@
     return changed;
   }
   const coverChanged = (bookId, cover) => (bookId ? newCovers(new Map([[bookId, cover]])) : undefined);
+  // The cover of a book just put on the list (open), drawn after it: into its entry as the list is now, the
+  // entry left in its place.
+  function recentCover(id, cover) {
+    return underRecentLock(async () => {
+      const list = await recentList();
+      const e = list.find((x) => x.id === id);
+      if (!e || e.cover === cover) return false;
+      e.cover = cover;
+      return idbPut('recent', list);
+    }).catch(() => false);
+  }
   async function freshCovers(libs) {
     const wanted = new Set((await recentList()).map((e) => e.bookId).filter(Boolean));
     if (!wanted.size) return;
@@ -1228,11 +1239,16 @@
     epvLibrary.hide({ book: true });
     setAddress(null);
     if (source.handle) {
-      const blob = await coverBlob;
-      rememberRecent({
-        name: source.name, title, author, kind: source.kind, handle: source.handle, bookId: state.bookId,
-        cover: blob ? await thumbnail(blob) : null,
-      }).then((id) => {
+      // On the list at once, with the cover it had there - a page closed right after the book opened keeps it
+      // too - and its cover as it is now once drawn small, which a big cover makes wait.
+      const remembered = rememberRecent({
+        name: source.name, title, author, kind: source.kind, handle: source.handle, bookId: state.bookId, cover: null,
+      });
+      coverBlob.then((blob) => (blob ? thumbnail(blob) : null)).then(async (cover) => {
+        const id = await remembered;
+        if (cover && id) await recentCover(id, cover);
+      }).catch(() => {});
+      remembered.then((id) => {
         if (state.source !== source || !id) return;
         state.recentId = id;
         setAddress('?recent=' + encodeURIComponent(id));
