@@ -8,6 +8,9 @@
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
+  "display_override": [
+    "window-controls-overlay"
+  ],
   "background_color": "#f7f9f7",
   "theme_color": "#f7f9f7",
   "icons": [

@@ -551,8 +551,12 @@ window.epvInApp = (() => {
     const one = files.length === 1 ? (r.added[0] || r.updated[0] || r.same[0]) : null;
     if (one) {
       if (!api.busy()) await api.openHandle(new FileHandle(one));
-      // the shelf, read again behind the book: its square on a computer's start screen counts it (folders)
-      if (r.added.length || r.updated.length) epvLibrary.scanQuietly(LIB_ID);
+      // the shelf, read again behind the book: its square on a computer's start screen counts it (folders) - and
+      // where it is still shown here, the book opened in a tab of its own (the strip, app.html), it shows the book
+      if (r.added.length || r.updated.length) {
+        if (epvLibrary.current?.id === LIB_ID && !api.hasBook()) epvLibrary.scan();
+        else epvLibrary.scanQuietly(LIB_ID);
+      }
       return;
     }
     if ((!r.added.length && !r.updated.length) || api.hasBook()) return;

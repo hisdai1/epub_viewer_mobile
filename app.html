@@ -1,0 +1,272 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self' blob: data:; script-src 'self'; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<title>קורא ספרים</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/favicon.ico" sizes="16x16 24x24 32x32 48x48">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<!-- the reader's look - theme and palette - before the strip is drawn -->
+<script src="look.js"></script>
+<style>
+/* A strip of tabs, and under it one frame of index.html per tab: the window of the installed app, and a
+   page of its own when opened from disk. The colours are the reader's, so the active tab runs into the
+   reader's toolbar below it. As md_viewer's app.html. */
+:root {
+  --bg: oklch(.972 var(--t) var(--h));
+  --surface: oklch(.995 calc(var(--t) * .5) var(--h));
+  --surface-2: oklch(.935 calc(var(--t) * 1.4 + .004) var(--h));
+  --border: oklch(.905 calc(var(--t) * 1.8 + .004) var(--h));
+  --text: oklch(.3 .02 var(--h));
+  --text-muted: oklch(.54 .022 var(--h));
+  --primary: oklch(.6 var(--c) var(--h));
+  --dirty: #f0a52a;
+  --strip: oklch(.925 calc(var(--t) * 2 + .006) var(--h));
+  --tab-hover: color-mix(in oklch, var(--strip), var(--surface) 55%);
+  --tab-hover-strong: color-mix(in oklch, var(--strip) 70%, var(--text) 12%);
+  --sep: color-mix(in oklch, var(--text-muted) 45%, transparent);
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: oklch(.2 calc(var(--t) * .5 + .008) var(--h));
+    --surface: oklch(.235 calc(var(--t) * .5 + .01) var(--h));
+    --surface-2: oklch(.28 calc(var(--t) * .5 + .012) var(--h));
+    --border: oklch(.32 calc(var(--t) * .5 + .014) var(--h));
+    --text: oklch(.9 .012 var(--h));
+    --text-muted: oklch(.69 .018 var(--h));
+    --primary: oklch(.76 calc(var(--c) * .85) var(--h));
+    --strip: oklch(.165 calc(var(--t) * .5 + .008) var(--h));
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: oklch(.2 calc(var(--t) * .5 + .008) var(--h));
+  --surface: oklch(.235 calc(var(--t) * .5 + .01) var(--h));
+  --surface-2: oklch(.28 calc(var(--t) * .5 + .012) var(--h));
+  --border: oklch(.32 calc(var(--t) * .5 + .014) var(--h));
+  --text: oklch(.9 .012 var(--h));
+  --text-muted: oklch(.69 .018 var(--h));
+  --primary: oklch(.76 calc(var(--c) * .85) var(--h));
+  --strip: oklch(.165 calc(var(--t) * .5 + .008) var(--h));
+  color-scheme: dark;
+}
+
+/* The tab in front shows a book (body.book, app.js): the strip in the colours of the book's page, as the
+   reader under it (index.html, body.has-book) - the palette's page and text, from look.js, mixed as there */
+body.book {
+  --strip: color-mix(in oklch, var(--page-l) 92%, var(--text-l));
+  --bg: color-mix(in oklch, var(--page-l) 95%, var(--text-l));
+  --surface: var(--page-l);
+  --surface-2: color-mix(in oklch, var(--page-l) 90%, var(--text-l));
+  --border: color-mix(in oklch, var(--page-l) 86%, var(--text-l));
+  --text: var(--text-l);
+  --text-muted: color-mix(in oklch, var(--text-l) 66%, var(--page-l));
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) body.book {
+    --strip: color-mix(in oklch, var(--page-d) 88%, black);
+    --bg: color-mix(in oklch, var(--page-d) 93%, var(--text-d));
+    --surface: var(--page-d);
+    --surface-2: color-mix(in oklch, var(--page-d) 89%, var(--text-d));
+    --border: color-mix(in oklch, var(--page-d) 84%, var(--text-d));
+    --text: var(--text-d);
+    --text-muted: color-mix(in oklch, var(--text-d) 68%, var(--page-d));
+  }
+}
+:root[data-theme="dark"] body.book {
+  --strip: color-mix(in oklch, var(--page-d) 88%, black);
+  --bg: color-mix(in oklch, var(--page-d) 93%, var(--text-d));
+  --surface: var(--page-d);
+  --surface-2: color-mix(in oklch, var(--page-d) 89%, var(--text-d));
+  --border: color-mix(in oklch, var(--page-d) 84%, var(--text-d));
+  --text: var(--text-d);
+  --text-muted: color-mix(in oklch, var(--text-d) 68%, var(--page-d));
+}
+
+* { box-sizing: border-box; }
+html, body { height: 100%; }
+body {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--strip);   /* the window's title bar takes it (app.js, barColour) */
+  color: var(--text);
+  font: 13px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", "Arial Hebrew", Arial, sans-serif;
+}
+button { font: inherit; color: inherit; }
+
+/* The strip, as Chrome's: darker than the reader under it, and the tab in front in the reader's own colour,
+   running into it - rounded on top, its bottom corners curving out into the toolbar. Between the other tabs a
+   thin line, gone beside the tab in front and beside the one under the pointer; under the pointer a tab gets a
+   rounded light. A name too long fades out at its end. */
+#strip {
+  flex: none;
+  display: flex;
+  align-items: flex-end;
+  height: 36px;
+  padding-inline: 4px;
+  background: var(--strip);
+}
+#tabs {
+  display: flex;
+  align-items: flex-end;
+  min-width: 0;
+  height: 100%;
+  padding-inline: 8px;   /* room for the curves of the first and the last tab */
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+}
+/* 240 pixels each while they fit, all narrower together when many are open - the tab in front keeps room for
+   its ×; past that the strip scrolls. Dragged along the strip, a tab goes elsewhere (app.js). */
+.tab {
+  position: relative;
+  isolation: isolate;
+  container-type: inline-size;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex: 0 1 auto;
+  width: 240px;   /* a width, not only a basis: the strip is as wide as its tabs want, the + right after them */
+  min-width: 40px;
+  height: 32px;
+  padding-inline: 12px 8px;
+  border-radius: 9px 9px 0 0;
+  color: var(--text-muted);
+  user-select: none;
+  cursor: default;
+  transition: width .18s ease;
+}
+/* under the pointer: a rounded light, inside the tab */
+.tab:not(.active)::before {
+  content: '';
+  position: absolute;
+  inset: 3px 1px 4px;
+  z-index: -1;
+  border-radius: 8px;
+  background: transparent;
+  transition: background-color .12s;
+}
+.tab:not(.active):hover::before { background: var(--tab-hover); }
+.tab:not(.active):hover { color: var(--text); }
+/* in front: the reader's colour, and its bottom corners curving out */
+.tab.active {
+  min-width: 84px;
+  background: var(--surface);
+  color: var(--text);
+}
+.tab.active::before, .tab.active::after {
+  content: '';
+  position: absolute;
+  bottom: 0;
+  width: 9px;
+  height: 9px;
+  pointer-events: none;
+}
+.tab.active::before { left: -9px; background: radial-gradient(circle at 0 0, transparent 8.5px, var(--surface) 9px); }
+.tab.active::after { right: -9px; background: radial-gradient(circle at 100% 0, transparent 8.5px, var(--surface) 9px); }
+/* the thin line between two tabs */
+.tab .sep {
+  position: absolute;
+  inset-inline-end: -0.5px;
+  top: 50%;
+  width: 1px;
+  height: 18px;
+  margin-top: -11px;
+  background: var(--sep);
+  transition: opacity .12s;
+}
+.tab:is(.active, :hover) .sep, .tab:has(+ .tab:is(.active, :hover)) .sep, .tab:last-child .sep, .tab.dragging .sep { opacity: 0; }
+.tab.dragging { z-index: 2; transition: none; }
+.tab.settling { transition: transform .15s, width .18s ease; }
+.tab .icon { flex: none; display: grid; place-items: center; width: 16px; height: 16px; color: var(--text-muted); }
+.tab.active .icon { color: var(--primary); }
+.tab .icon svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.tab .name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  unicode-bidi: plaintext;
+  text-align: start;
+  /* fades out at its end - the left, in this strip that runs from the right */
+  -webkit-mask-image: linear-gradient(to right, transparent, #000 18px);
+  mask-image: linear-gradient(to right, transparent, #000 18px);
+}
+.tab .dot { display: none; flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--dirty); }
+.tab.dirty .dot { display: block; }
+.tab .close, #newTab {
+  flex: none;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+.tab .close { width: 20px; height: 20px; font-size: 15px; line-height: 1; visibility: hidden; }
+.tab:hover .close, .tab.active .close, .tab .close:focus-visible { visibility: visible; }
+.tab .close:hover { background: var(--tab-hover-strong); color: var(--text); }
+/* narrow: the other tabs keep only their sign, the tab in front only its × */
+@container (max-width: 76px) {
+  .tab .name { display: none; }
+  .tab:not(.active) .close { display: none; }
+  .tab:not(.active) .icon { margin-inline: auto; }
+  .tab.active .icon { display: none; }
+  .tab.active .close { margin-inline: auto; }
+}
+#newTab { align-self: center; width: 28px; height: 28px; margin-inline-start: 2px; font-size: 19px; line-height: 1; }
+#newTab:hover { background: var(--tab-hover); color: var(--text); }
+.tab .close:focus-visible, #newTab:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
+
+/* Every frame keeps the window's size - hidden ones too, so the pages of a book are measured right. */
+#stack { position: relative; flex: 1; min-height: 0; }
+#stack iframe {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background: var(--bg);
+  visibility: hidden;
+}
+#stack iframe.shown { visibility: visible; }
+body.clean #strip { display: none; }
+
+/* The installed app's window may give its title bar to the page (manifest: display_override), and the tabs go
+   up into it, as in Chrome itself: between the window's own buttons - the part left free is env(titlebar-area-*) -
+   and the rest of the bar moves the window. body.wco: app.js, while the window has it so (its own button there
+   turns it on and off). */
+body.wco #strip {
+  height: env(titlebar-area-height, 36px);
+  padding-left: calc(env(titlebar-area-x, 0px) + 8px);
+  padding-right: calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw) + 8px);
+  -webkit-app-region: drag;
+  app-region: drag;
+}
+body.wco #tabs, body.wco #newTab { -webkit-app-region: no-drag; app-region: no-drag; }
+body.wco .tab { height: min(32px, calc(env(titlebar-area-height, 36px) - 4px)); }
+body.wco #newTab { width: 26px; height: 26px; }
+/* clean reading there: the tabs go, the bar stays - the window's buttons are on it, and it moves the window */
+body.wco.clean #strip { display: flex; }
+body.wco.clean #strip > * { visibility: hidden; }
+/* Match the library while keeping each book's own paper colour. */
+:root:not([data-palette]) { --strip: light-dark(#e5ede9, #0c1917); --surface: light-dark(white, #11221f);
+  --text: light-dark(#172f2c, #edf4f2); --primary: light-dark(#105c54, #92ddc6); }
+</style>
+</head>
+<body>
+<nav id="strip">
+  <div id="tabs" role="tablist" aria-label="לשוניות"></div>
+  <button id="newTab" type="button" title="לשונית חדשה" aria-label="לשונית חדשה">+</button>
+</nav>
+<main id="stack"></main>
+<script src="app.js"></script>
+</body>
+</html>

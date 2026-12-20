@@ -5065,6 +5065,8 @@
     },
     canClose: () => (!editDirty() || confirm('התיקונים בטקסט של הספר לא נשמרו. לסגור את הלשונית בכל זאת?'))
       && (!epvPages.dirty() || confirm('השינויים בעמודים לא נשמרו. לסגור את הלשונית בכל זאת?')),
+    // the site's strip (inapp.js): a book from the computer, onto the shelf - opened as one added (openHandle)
+    receive: ONE_WINDOW ? async (handle) => { await started; await epvInApp.receive([handle]); } : undefined,
   };
 
   addEventListener('message', async (e) => {
@@ -5665,13 +5667,31 @@
   window.epvDebug = { renderQuestions, renderDaily };
   renderLook();
   toShell('ready');
+  // A book added to the shelf, to open: here - but in the site's strip on a computer, from a tab that shows a book or
+  // a library, in a tab of its own, as a book chosen in a library (or in the tab that shows it already). Its entry
+  // in the recent books names it to that tab; its title and identifier come with the book itself, once it opens.
+  async function openAdded(handle) {
+    if (inShell && (state.book || epvLibrary.current || epvLibrary.allShown)) {
+      let known = null;
+      for (const e of await recentList()) {
+        if (await sameEntry(handle, e.handle)) { known = e; break; }
+      }
+      const id = await rememberRecent({
+        name: handle.name, title: known?.title || handle.name.replace(/\.(epub|pdf)$/i, ''), author: known?.author || '',
+        kind: epvBook.isPdf(handle) ? 'pdf' : 'zip', handle, bookId: known?.bookId, cover: known?.cover,
+      });
+      if (id) { toShell('open', { query: '?recent=' + encodeURIComponent(id) }); return; }
+    }
+    await openWith(() => sourceOf(handle));
+  }
   // on a phone: adding books from the device, and taking them off it (inapp.js)
   if (ONE_WINDOW) {
     epvInApp.attach({
       toast, reason, busy,
       hasBook: () => !!state.book,
-      openHandle: (handle) => openWith(() => sourceOf(handle)),
-      showShelf: () => showLibraryHere(epvInApp.LIB_ID),
+      openHandle: openAdded,
+      // in the strip, the shelf's own tab (the one that shows it, else this one when it shows nothing, else a new one)
+      showShelf: () => (inShell ? openLibrary(epvInApp.LIB_ID) : showLibraryHere(epvInApp.LIB_ID)),
       // a book taken off the device: off the list of the books read last too (its place and marks stay)
       dropRecent: (path) => underRecentLock(async () => idbPut('recent', (await recentList()).filter((e) => e.handle?.inapp !== path))),
     });

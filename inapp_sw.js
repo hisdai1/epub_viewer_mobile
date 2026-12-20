@@ -1,5 +1,5 @@
-const VERSION = "9a189bf9331978a4";
-const FILES = ["book.js", "bookcard.js", "claude_translate.js", "coverart.js", "design.css", "edit.js", "handoff.js", "icons/apple-touch-icon.png", "icons/favicon.ico", "icons/icon-24.png", "icons/icon-full-192.png", "icons/icon-full-512.png", "icons/icon-maskable-512.png", "icons/icon.svg", "icons/lake.jpg", "inapp.css", "inapp.js", "index.html", "library.js", "look.js", "manifest.webmanifest", "metadata.js", "pages.js", "pdfbook.js", "reader.js", "summaries.js", "sync.js", "vendor/assistant.pack.js", "vendor/foliate.js", "vendor/hebrew-serif.pack.js", "vendor/jsQR.js", "vendor/pdfjs.js", "vendor/pdfjs.worker.js", "vendor/qrcode.js"];
+const VERSION = "6e899b01f8574a52";
+const FILES = ["app.html", "app.js", "book.js", "bookcard.js", "claude_translate.js", "coverart.js", "design.css", "edit.js", "handoff.js", "icons/apple-touch-icon.png", "icons/favicon.ico", "icons/icon-24.png", "icons/icon-full-192.png", "icons/icon-full-512.png", "icons/icon-maskable-512.png", "icons/icon.svg", "icons/lake.jpg", "inapp.css", "inapp.js", "inapp_strip.js", "index.html", "library.js", "look.js", "manifest.webmanifest", "metadata.js", "pages.js", "pdfbook.js", "reader.js", "summaries.js", "sync.js", "vendor/assistant.pack.js", "vendor/foliate.js", "vendor/hebrew-serif.pack.js", "vendor/jsQR.js", "vendor/pdfjs.js", "vendor/pdfjs.worker.js", "vendor/qrcode.js"];
 
 // The service worker of the reader on a phone or a tablet (inapp.js), on its site.
 //
@@ -36,8 +36,10 @@ self.addEventListener('fetch', (event) => {
   const request = event.request;
   const url = new URL(request.url);
   if (request.method !== 'GET' || url.origin !== BASE.origin || !url.pathname.startsWith(BASE.pathname)) return;
-  // The page under any address of its own (?recent=, ?library=) is the one page; a file, by its path alone.
-  const page = request.mode === 'navigate' || url.pathname === BASE.pathname;
+  // The page under any address of its own (?recent=, ?library=) is the one page - but the tab strip of a computer's
+  // window (app.html) is a page of its own; a file, by its path alone.
+  const strip = url.pathname === BASE.pathname + 'app.html';
+  const page = !strip && (request.mode === 'navigate' || url.pathname === BASE.pathname);
   const key = page ? new URL('index.html', BASE).href : url.origin + url.pathname;
   event.respondWith(caches.open(CACHE)
     .then((cache) => cache.match(key))
