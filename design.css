@@ -287,8 +287,10 @@ body:not(.waiting-book) .empty-card > img { display: block; width: 44px; height:
 .empty-card p { font-size: 17px; line-height: 1.5; max-width: 41%; color: inherit; }
 .empty-card .row { justify-content: flex-start; flex-wrap: wrap; }
 .empty-card .btn, .resume .btn { min-height: 44px; padding-inline: 18px; font-size: 16px; }
-.empty-card #emptyLibAdd { color: var(--text); }
+.empty-card :where(#emptyLibAdd) { color: var(--text); border-color: var(--text-muted); }
 #empty:has(#homeResume:not([hidden])):not(.with-shelf) .empty-card:not(:has(#reopen:not([hidden]))) {
+  /* Only the illustrated card needs clipping. In this row the buttons and their focus rings reach the edges. */
+  overflow: visible;
   background: none; color: var(--text); padding: 0; display: flex; gap: 14px; align-items: center; flex-wrap: wrap;
 }
 #empty:has(#homeResume:not([hidden])) .empty-card:not(:has(#reopen:not([hidden])))::before,

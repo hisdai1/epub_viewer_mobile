@@ -69,7 +69,9 @@ window.epvPdf = (() => {
   // the file has one - else such a file is not opened.
   async function openDocument(source, ask = true) {
     const lib = await load();
-    const file = source.file;
+    // A file handed down by the tab strip produces ArrayBuffers from its window, which PDF.js rejects
+    // in this one. Clone the File into this window once, keeping the bytes on disk and reading only ranges.
+    const file = source.file instanceof Blob ? source.file : structuredClone(source.file);
     const transport = new lib.PDFDataRangeTransport(file.size, []);
     transport.requestDataRange = (begin, end) => {
       file.slice(begin, end).arrayBuffer().then((chunk) => transport.onDataRange(begin, chunk), (e) => {
