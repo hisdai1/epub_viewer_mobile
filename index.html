@@ -420,6 +420,41 @@ body:not(.has-book) #flowSeg { visibility: hidden; }
 #stage { position: relative; flex: 1; min-width: 0; display: flex; flex-direction: column; background: var(--surface); }
 #stage.drop { outline: 3px dashed var(--primary); outline-offset: -10px; }
 #viewHost { position: relative; flex: 1; min-height: 0; }
+#stage:has(#pageSource:not([hidden])) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) clamp(280px, 32%, 440px);
+  grid-template-rows: minmax(0, 1fr) auto;
+}
+#stage:has(#pageSource:not([hidden])) #foot { grid-column: 1 / -1; }
+#pageSource {
+  min-height: 0; min-width: 0; display: flex; flex-direction: column;
+  border-inline-start: 1px solid var(--border); color: var(--text); background: var(--surface);
+}
+#pageSource header { display: flex; align-items: center; justify-content: space-between;
+  padding: 4px 16px 4px 8px; border-bottom: 1px solid var(--border); }
+#sourceRows { overflow: auto; overscroll-behavior: contain; overflow-wrap: anywhere; padding: 0 16px 16px; }
+#sourceRows h3 { font-size: 15px; margin: 14px 0 0; color: var(--primary-strong); }
+#sourceRows article { padding-block: 12px; line-height: 1.55; }
+#sourceRows article + article { border-top: 1px solid var(--border); }
+#sourceRows article[aria-current] { background: var(--primary-soft); box-shadow: 4px 0 var(--primary); }
+#sourceRows p { margin: 0; font: 17px/1.55 Georgia, "Times New Roman", serif; }
+#sourceRows p + p { margin-top: 6px; font-family: inherit; font-size: 15px; line-height: 1.5; color: var(--text-muted); }
+#sourceRows .empty-source { margin-top: 14px; font: inherit; }
+body:not(.foot-pinned) #stage:has(#foot.up) #sourceRows { padding-bottom: calc(var(--foot-height, 48px) + 12px); }
+html.inapp body:not(.foot-pinned) #stage:has(#foot.up) #pageSource { padding-top: var(--bar-h, 60px); }
+@media (max-width: 820px) and (orientation: portrait), (max-width: 620px) {
+  #stage:has(#pageSource:not([hidden])) {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) 40% auto;
+  }
+  #pageSource { border-inline-start: 0; border-top: 1px solid var(--border); }
+  html.inapp body:not(.foot-pinned) #stage:has(#foot.up) #pageSource { padding-top: 0; }
+}
+@media (max-width: 820px) {
+  body.fixed-book #btnParallel .mode-label { display: inline; }
+  body.fixed-book #btnParallel .ico { display: none; }
+  body.fixed-book #btnParallel { padding-inline: 6px; min-height: 40px; }
+}
 foliate-view { display: block; width: 100%; height: 100%; }
 .nav {
   position: absolute;
@@ -1683,6 +1718,12 @@ body:not(.has-book) #btnEditBook, body:not(.has-book) #btnHandoff { display: non
         </div>
       </div>
     </div>
+    <aside id="pageSource" hidden aria-labelledby="pageSourceTitle">
+      <header><strong id="pageSourceTitle">המקור והתרגום</strong>
+        <button class="btn ghost" type="button" id="closePageSource" aria-label="סגור את המקור">סגור</button>
+      </header>
+      <div id="sourceRows" tabindex="0" role="region" aria-label="קטעי מקור ותרגום"></div>
+    </aside>
     <footer id="foot">
       <button class="bar-icon phone-tool" id="footContents" type="button" aria-label="תוכן העניינים" title="תוכן העניינים"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h12M3 12h12M3 19h12M19 5h2M19 12h2M19 19h2"/></svg></button>
       <span id="chapter"></span>

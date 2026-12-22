@@ -388,6 +388,7 @@
     state.columns = Number(b.dataset.columns);
     store.set('epv.columns', String(state.columns));
     state.view?.renderer?.setAttribute('max-column-count', String(state.columns));
+    renderPageSource();
     pagesLater();
     if (toPages) setFlow('paginated');
     renderLook();
@@ -1146,6 +1147,8 @@
     if (!book.sections?.length) throw new Error(book.pdf ? 'אין בקובץ עמודים' : 'אין בספר פרקים');
     endEdit();
 
+    closePageSource();
+    state.pageSources = null;
     if (state.view) {
       state.view.close?.();
       state.view.remove();
@@ -1161,7 +1164,10 @@
     state.pending = null;
     state.docs = new WeakMap();
     state.generated = await isGenerated(source);
-    state.ctBook = state.generated ? await bookSourceOf(book, source) : null;
+    const embedded = await bookSourceOf(book, source);
+    if (state.book !== book) return;
+    state.ctBook = state.generated && embedded?.he ? embedded : null;
+    state.pageSources = embedded?.pages || null;
     // its identifier, else its file's name - and both, when its identifier is one several books share
     await epvLibrary.sharedReady();
     state.bookId = epvLibrary.idOf(book.metadata?.identifier, source.name);
@@ -1521,6 +1527,7 @@
   document.addEventListener('pointerdown', () => { footKeep = 0; }, true);
   let lastPlace = '';   // the place of the page shown, as last told
   function onRelocate(e) {
+    renderPageSource();
     const { fraction, tocItem, cfi, time } = e.detail;
     if (state.editing?.picked) placePicDelete();   // the button with its picture, or gone with it
     // A finger's tap ends with the page put back where it was (foliate-js: snap) - the same place, not the next
@@ -2043,11 +2050,31 @@
     tapsFromBook(doc);
     bookPinch(doc);
     picturesFromBook(doc);
+    if (state.pageSources) pageSourceFromBook(doc, index);
     footFromBook(doc);
     let pending = 0;
     doc.addEventListener('selectionchange', () => {
       cancelAnimationFrame(pending);
       pending = requestAnimationFrame(() => onSelection(doc));
+    });
+  }
+
+  function pageSourceFromBook(doc, index) {
+    // A move within a spread can reveal a hidden frame without a new location event.
+    const frame = doc.defaultView?.frameElement;
+    if (frame) new ResizeObserver(() => renderPageSource()).observe(frame);
+    doc.addEventListener('click', (e) => {
+      if ($('pageSource').hidden || footClickOff || e.target.closest?.(TAP_OWN)
+        || (placed(e) && turnSideAt(bookClickX(doc, e)))) return;
+      const id = e.target.closest?.('[data-i]')?.dataset.i;
+      if (!id || !/^\d+$/.test(id)) return;
+      if (state.flow === 'scrolled') renderPageSource(index);
+      const row = $('sourceRows').querySelector(`[data-page="${index}"][data-block="${id}"]`);
+      if (!row) return;
+      e.stopImmediatePropagation();
+      $('sourceRows').querySelector('[aria-current]')?.removeAttribute('aria-current');
+      row.setAttribute('aria-current', 'true');
+      row.scrollIntoView({ block: 'start' });
     });
   }
 
@@ -2092,6 +2119,10 @@
 
   // ---------- keys ----------
   function onKey(e) {
+    if (e.target.closest?.('#pageSource')) {
+      if (e.key === 'Escape') $('closePageSource').click();
+      return;
+    }
     // the tab strip's keys, as in Chrome (app.js): pressed here, done by the strip
     const stripKey = inShell && keyOfStrip(e);
     if (stripKey) {
@@ -3125,7 +3156,7 @@
         e.preventDefault();   // tell tapsFrom that this tap already turned the page
         return;
       }
-      const s = $('stage').getBoundingClientRect();
+      const s = $('viewHost').getBoundingClientRect();
       if (!footPinned() && x >= s.left + s.width / 3 && x <= s.right - s.width / 3) footUp(!foot.classList.contains('up'), true);
     });
   }
@@ -3163,7 +3194,7 @@
   // the side of the page a click at x (in this page) turns to - 'left', 'right' - or null
   function turnSideAt(x) {
     if (!state.view) return null;
-    const s = $('stage').getBoundingClientRect();
+    const s = $('viewHost').getBoundingClientRect();
     if (SHELF_HOME && matchMedia('(pointer: coarse)').matches) {
       const band = s.width * TOUCH_TURN_FRACTION;
       if (x >= s.left && x < s.left + band) return 'left';
@@ -3171,7 +3202,7 @@
       return null;
     }
     if (state.flow !== 'paginated') return null;
-    const t = textSpan();
+    const t = state.view.isFixedLayout ? null : textSpan();
     if (x < s.left + Math.max(TURN_BAND, t ? t.lo - s.left : 0)) return 'left';
     if (x > s.right - Math.max(TURN_BAND, t ? s.right - t.hi : 0)) return 'right';
     return null;
@@ -4381,6 +4412,17 @@
     if (!item) return null;
     try {
       const data = JSON.parse(await source.loadText(item.href));
+      if (data?.version === 1 && data.bookId && data.bookId === book.metadata?.identifier && data.pages) {
+        const pages = new Map();
+        book.sections.forEach(({ id }, index) => {
+          const rows = data.pages[id];
+          if (!Array.isArray(rows)) return;
+          const valid = rows.filter(b => Number.isInteger(b?.i) && typeof b.src === 'string' && b.src.trim()
+            && typeof b.he === 'string');
+          if (valid.length) pages.set(index, valid);
+        });
+        return pages.size ? { pages } : null;
+      }
       return Array.isArray(data?.he) && Array.isArray(data?.src) ? { he: data.he, src: data.src } : null;
     } catch (e) {
       return null;
@@ -4475,7 +4517,7 @@
     return blockFragment(html).map((n) => n.textContent).join('').replace(/\s+/g, ' ').trim();
   }
   async function annotateParallel(doc) {
-    if (!state.parallel || !state.generated || !doc) return;
+    if (!state.parallel || !state.generated || !doc || state.pageSources) return;
     let data = state.ctBook;
     if (!data) {
       if (!state.ct.root || !(await granted(state.ct.root))) return;
@@ -4502,7 +4544,77 @@
   function clearParallel() {
     for (const c of state.view?.renderer?.getContents?.() || []) c.doc.querySelectorAll('[data-epv-src]').forEach((el) => el.removeAttribute('data-epv-src'));
   }
+  // Fixed text boxes cannot expand to include another paragraph. Read the pairs outside
+  // the page and follow the actual spine resources, including both pages of a spread.
+  function closePageSource() {
+    $('pageSource').hidden = true;
+    $('sourceRows').replaceChildren();
+    delete $('sourceRows').dataset.pages;
+  }
+  function renderPageSource(selectedIndex) {
+    if ($('pageSource').hidden || !state.pageSources || !state.view?.isFixedLayout) return;
+    const r = state.view.renderer;
+    const indices = state.flow === 'scrolled' ? [selectedIndex ?? r.index] : r.getContents()
+      .filter(({ doc }) => doc?.defaultView?.frameElement?.offsetWidth)
+      .map(({ doc }) => state.docs.get(doc)).filter(Number.isInteger).sort((a, b) => a - b);
+    const rows = $('sourceRows');
+    if (!indices.length || rows.dataset.pages === indices.join()) return;
+    rows.dataset.pages = indices.join();
+    rows.replaceChildren();
+    for (const index of indices) {
+      const heading = document.createElement('h3');
+      heading.textContent = 'עמוד ' + (index + 1);
+      rows.append(heading);
+      const blocks = state.pageSources.get(index);
+      if (!blocks) {
+        const empty = document.createElement('p');
+        empty.className = 'empty-source';
+        empty.textContent = 'לעמוד הזה אין טקסט מקור.';
+        rows.append(empty);
+        const next = [...state.pageSources.keys()].find(i => i > index);
+        if (next != null && indices.length === 1) {
+          const jump = document.createElement('button');
+          jump.className = 'btn ghost';
+          jump.textContent = 'לעמוד הבא עם מקור (' + (next + 1) + ')';
+          jump.addEventListener('click', () => state.view.goTo(next));
+          rows.append(jump);
+        }
+        continue;
+      }
+      for (const block of blocks) {
+        const pair = document.createElement('article');
+        pair.dataset.page = index;
+        pair.dataset.block = block.i;
+        for (const [text, dir] of [[block.src, 'auto'], [block.he, 'rtl']]) {
+          if (!text) continue;
+          const p = document.createElement('p');
+          p.dir = dir;
+          p.append(...blockFragment(text));
+          pair.append(p);
+        }
+        rows.append(pair);
+      }
+    }
+    rows.scrollTop = 0;
+    if (indices.length > 1 && indices.includes(r.index)) {
+      rows.querySelectorAll('h3')[indices.indexOf(r.index)].scrollIntoView({ block: 'start' });
+    }
+  }
+  $('closePageSource').addEventListener('click', () => {
+    closePageSource();
+    renderParallel();
+    footUp(true, true);
+    $('btnParallel').focus({ preventScroll: true });
+  });
   async function toggleParallel() {
+    if (state.pageSources && state.view?.isFixedLayout) {
+      if ($('pageSource').hidden) {
+        $('pageSource').hidden = false;
+        renderPageSource();
+      } else closePageSource();
+      renderParallel();
+      return;
+    }
     if (!state.generated || editPause()) return;
     if (!state.parallel) {
       if (!(await sourceData())) return;
@@ -4533,6 +4645,16 @@
     $('btnHandoff').hidden = !state.bookId;
   }
   function renderParallel() {
+    if (state.pageSources && state.view?.isFixedLayout) {
+      const on = !$('pageSource').hidden;
+      const button = $('btnParallel');
+      button.hidden = false;
+      button.setAttribute('aria-pressed', String(on));
+      button.setAttribute('aria-controls', 'pageSource');
+      button.title = button.ariaLabel = on ? 'הסתר את המקור' : 'הצג את המקור והתרגום של העמוד';
+      return;
+    }
+    $('btnParallel').removeAttribute('aria-controls');
     $('btnParallel').hidden = !sourceAtHand();
     const on = !!(state.parallel && state.generated);
     $('btnParallel').setAttribute('aria-pressed', String(on));
