@@ -501,12 +501,16 @@ body.fixed-book #lookPanel .text-only, body:not(.fixed-book) #lookPanel .fixed-o
 #picView::backdrop { background: transparent; }
 #picStage { position: absolute; inset: 0; overflow: hidden; cursor: grab; touch-action: none; outline: none; }
 #picStage.dragging { cursor: grabbing; }
-#picImg { position: absolute; left: 0; top: 0; max-width: none; transform-origin: 0 0; user-select: none; -webkit-user-drag: none; }
+#picImg, #picPage { position: absolute; left: 0; top: 0; max-width: none; transform-origin: 0 0; user-select: none; -webkit-user-drag: none; }
+#picPage { border: 0; pointer-events: none; background: white; }
 #picBar { position: absolute; bottom: 16px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 2px; padding: 5px 6px;
   border: 1px solid var(--border); border-radius: 12px; background: var(--surface); color: var(--text); box-shadow: var(--shadow); white-space: nowrap; }
 #picBar .btn[aria-pressed="true"] { color: var(--primary-strong); background: var(--primary-soft); }
 #picBar .pic-step { min-width: 32px; font-size: 17px; line-height: 1; }
 #picZoom { min-width: 52px; text-align: center; font-variant-numeric: tabular-nums; color: var(--text-muted); font-size: 13px; }
+@media (max-width: 370px) {
+  #picBar .btn { padding-inline: 5px; }
+}
 /* "נקה היסטוריה": what can be cleared, each with how much there is */
 /* the place read, to the other device: its code (handoff.js) */
 #handoffDialog, #scanDialog { width: min(400px, 94vw); padding: 22px 24px 18px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface); color: var(--text); box-shadow: var(--shadow); text-align: center; }
@@ -1788,13 +1792,13 @@ body:not(.has-book) #btnEditBook, body:not(.has-book) #btnHandoff { display: non
 <div id="lookPanel" popover aria-label="מראה">
   <header class="panel-title">מראה הקריאה<button class="bar-icon" type="button" aria-label="סגירה" popovertarget="lookPanel" popovertargetaction="hide"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5l14 14M5 19 19 5"/></svg></button></header>
   <div class="fixed-only">
-    <div class="view-label">גודל העמוד</div>
+    <div class="view-label">גודל העמוד <span id="pageScale" dir="ltr"></span></div>
     <div class="choice" id="fitChoice">
       <button type="button" data-fit="">כל העמוד בחלון</button>
       <button type="button" data-fit="width">ברוחב החלון</button>
       <button type="button" data-fit="original">גודל מקורי</button>
     </div>
-    <p class="view-note">לחיצה כפולה על עמוד פותחת אותו לבד, לזום.</p>
+    <p class="view-note">צביטה מעל הספר משנה את גודל העמוד. לחיצה כפולה פותחת אותו בנפרד להגדלה.</p>
   </div>
   <div class="text-only">
     <div class="view-label">גודל הטקסט</div>

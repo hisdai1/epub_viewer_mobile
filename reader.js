@@ -209,9 +209,10 @@
     for (const b of $('fontChoice').children) b.setAttribute('aria-pressed', String(b.dataset.font === state.font));
     for (const [box, key, value] of [['lhChoice', 'lh', state.lineHeight], ['alignChoice', 'align', state.align],
       ['marginChoice', 'margin', state.margin], ['widthChoice', 'width', state.width], ['hyphChoice', 'hyph', state.hyphens ? '1' : ''],
-      ['fitChoice', 'fit', state.fit], ['discreetChoice', 'discreet', state.discreet ? '1' : '']]) {
+      ['discreetChoice', 'discreet', state.discreet ? '1' : '']]) {
       for (const b of $(box).children) b.setAttribute('aria-pressed', String(b.dataset[key] === value));
     }
+    showPageSize();
     // in scrolling there are no pages, so no number of them is marked - and a choice of one turns the book
     // to pages (columnsChoice, below)
     const scrolled = state.flow === 'scrolled';
@@ -219,6 +220,12 @@
       b.setAttribute('aria-pressed', String(!scrolled && Number(b.dataset.columns) === state.columns));
     }
     for (const b of $('flowSeg').children) b.setAttribute('aria-pressed', String(b.dataset.flow === state.flow));
+  }
+
+  function showPageSize() {
+    const zoom = state.view?.renderer?.getAttribute('zoom') || zoomOf(state.fit);
+    for (const b of $('fitChoice').children) b.setAttribute('aria-pressed', String(zoomOf(b.dataset.fit) === zoom));
+    $('pageScale').textContent = Number(zoom) > 0 ? Math.round(Number(zoom) * 100) + '%' : '';
   }
 
   for (const p of window.mdvLook.PALETTES) {
@@ -244,9 +251,9 @@
   });
   matchMedia('(prefers-color-scheme: dark)').addEventListener('change', lookChanged);
   addEventListener('storage', (e) => { if (e.key?.startsWith('mdv.')) lookChanged(); });
-  function setSize(size) {
+  function setSize(size, remember = true) {
     state.size = Math.min(200, Math.max(70, size));
-    store.set('epv.size', state.size === 100 ? null : String(state.size));
+    if (remember) store.set('epv.size', state.size === 100 ? null : String(state.size));
     renderLook();
     applyBookStyles();
   }
@@ -1176,6 +1183,7 @@
     view.addEventListener('link', onLink);
     watchMarks(view);
     await view.open(book);
+    state.size = settings().size;   // a temporary pinch belongs to the previous book
     state.columns = columnCount(view.isFixedLayout);
     renderLook();
     // "מה היה עד כאן?" at the foot of the page: until a page is turned, or the book is moved in
@@ -1195,6 +1203,7 @@
     view.renderer.setAttribute('gap', state.margin);
     view.renderer.setAttribute('max-inline-size', state.width);
     view.renderer.setAttribute('zoom', zoomOf(state.fit));
+    showPageSize();
     // a book of fixed pages: the look panel shows what applies to it - its pages' size, not the text's settings
     document.body.classList.toggle('fixed-book', !!view.isFixedLayout);
     // a PDF: read only - no editing of its text or its pages (index.html)
@@ -2032,6 +2041,7 @@
     doc.addEventListener('keydown', onKey);
     doc.addEventListener('mouseup', onMouseNav);
     tapsFromBook(doc);
+    bookPinch(doc);
     picturesFromBook(doc);
     footFromBook(doc);
     let pending = 0;
@@ -3200,15 +3210,17 @@
     if (!win) return;
     let down = null;   // the finger on the page: where and when
     let made = null;   // the click made from the last tap: where and when
+    let lastTap = null;
     doc.addEventListener('touchstart', (e) => {
       const t = e.touches.length === 1 ? e.touches[0] : null;
+      if (!t) lastTap = null;
       down = t && { x: t.clientX, y: t.clientY, at: e.timeStamp, off: !!document.querySelector('[popover]:popover-open, dialog[open]') };
     }, { passive: true });
     doc.addEventListener('touchmove', (e) => {
       const t = e.touches[0];
       if (down && (e.touches.length > 1 || !t || Math.hypot(t.clientX - down.x, t.clientY - down.y) > TAP_MOVE)) down = null;
     }, { passive: true });
-    doc.addEventListener('touchcancel', () => { down = null; }, { passive: true });
+    doc.addEventListener('touchcancel', () => { down = lastTap = null; }, { passive: true });
     doc.addEventListener('touchend', (e) => {
       const d = down;
       down = null;
@@ -3222,8 +3234,16 @@
         handled = true;
       } else {
         if (!target?.dispatchEvent || target.closest?.(TAP_OWN)) return;
-        handled = !target.dispatchEvent(new MouseEvent('click', {
-          bubbles: true, cancelable: true, composed: true, detail: 1, button: 0,
+        const previous = lastTap;
+        lastTap = null;
+        if (!d.off && state.view?.isFixedLayout && !turnSideAt(bookClickX(doc, t))) {
+          lastTap = { x: t.screenX, y: t.screenY, at: e.timeStamp };
+        }
+        const twice = previous && lastTap && e.timeStamp - previous.at < 350
+          && Math.hypot(t.screenX - previous.x, t.screenY - previous.y) < 24;
+        if (twice) lastTap = null;
+        handled = !target.dispatchEvent(new MouseEvent(twice ? 'dblclick' : 'click', {
+          bubbles: true, cancelable: true, composed: true, detail: twice ? 2 : 1, button: 0,
           clientX: t.clientX, clientY: t.clientY, screenX: t.screenX, screenY: t.screenY,
         }));
       }
@@ -3252,6 +3272,80 @@
     return turnAt(t.clientX);
   });
 
+  // Chromium delivers a trackpad pinch as Ctrl + wheel, Safari as a cumulative gesture scale.
+  // Chapter events do not bubble through the iframe. Leave browser zoom alone outside the book.
+  function pinches(target, enabled, zoom, touch) {
+    const options = { passive: false, capture: true };
+    let gesture = 0;
+    let distance = 0;
+    target.addEventListener('wheel', (e) => {
+      if (!e.ctrlKey || !enabled()) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (!gesture) zoom(Math.exp(-e.deltaY * 0.01), e.clientX, e.clientY);
+    }, options);
+    target.addEventListener('gesturestart', (e) => {
+      if (!enabled()) return;
+      e.preventDefault();
+      gesture = e.scale || 1;
+    }, options);
+    target.addEventListener('gesturechange', (e) => {
+      if (!gesture) return;
+      e.preventDefault();
+      if (!distance && enabled() && e.scale > 0) zoom(e.scale / gesture, e.clientX, e.clientY);
+      gesture = e.scale || 1;
+    }, options);
+    target.addEventListener('gestureend', () => { gesture = 0; });
+    if (!touch) return;
+    // The frame itself changes size under the fingers. Measure distance in screen coordinates.
+    function fingers(e) {
+      const [a, b] = e.touches;
+      if (e.touches.length !== 2 || !enabled()) { distance = 0; return; }
+      e.preventDefault();
+      const next = Math.hypot(b.screenX - a.screenX, b.screenY - a.screenY);
+      if (distance && next) zoom(next / distance, (a.clientX + b.clientX) / 2, (a.clientY + b.clientY) / 2);
+      distance = next;
+    }
+    target.addEventListener('touchstart', fingers, options);
+    target.addEventListener('touchmove', fingers, options);
+    for (const name of ['touchend', 'touchcancel']) target.addEventListener(name, () => { distance = 0; });
+  }
+
+  function bookPinch(doc) {
+    const active = () => state.view && !state.editing && !$('picView').open;
+    pinches(doc || $('viewHost'), active, (factor, x, y) => {
+      if (!state.view.isFixedLayout) {
+        const size = Math.min(200, Math.max(70, Math.round(state.size * factor)));
+        if (size !== state.size) setSize(size, false);
+        return;
+      }
+      const renderer = state.view.renderer;
+      // Over a margin use the closest visible page, including in a spread or a scrolling column.
+      const frames = doc ? [doc.defaultView?.frameElement] :
+        renderer.getContents().map(c => c.doc?.defaultView?.frameElement);
+      let frame, box, best = Infinity;
+      for (const f of frames) {
+        const r = f?.getBoundingClientRect();
+        if (!r?.width) continue;
+        const d = Math.hypot(Math.max(0, r.left - x, x - r.right), Math.max(0, r.top - y, y - r.bottom));
+        if (d < best) { frame = f; box = r; best = d; }
+      }
+      if (!frame) return;
+      // EPUB frames are transformed. PDF pages are redrawn at the new resolution instead.
+      const pdfScale = state.book?.pdf && Number(frame.contentDocument.documentElement.style.getPropertyValue('--scale-factor'));
+      const scale = pdfScale || box.width / frame.offsetWidth;
+      const u = doc ? x / frame.offsetWidth : (x - box.left) / box.width;
+      const v = doc ? y / frame.offsetHeight : (y - box.top) / box.height;
+      const next = Math.min(8, Math.max(0.025, scale * factor));
+      renderer.setAttribute('zoom', String(next));
+      const after = frame.getBoundingClientRect();
+      renderer.scrollLeft += after.left - box.left + u * (after.width - box.width);
+      renderer.scrollTop += after.top - box.top + v * (after.height - box.height);
+      showPageSize();
+    }, !!doc && state.view?.isFixedLayout);
+  }
+  bookPinch();
+
   // ---------- a picture of the book, larger: over the page ----------
   // A click on a picture in a book of text (not a link, not a small sign in a line), or a double click on a
   // page of a book of fixed pages, opens the picture over the book - only the picture grows, the page stays
@@ -3271,6 +3365,7 @@
     const src = pictureSrc(el);
     if (!src) return false;
     hideBubble();
+    $('picView').ariaLabel = 'תמונה מהספר';
     const img = $('picImg');
     img.alt = el.getAttribute('alt') || '';
     img.style.visibility = 'hidden';
@@ -3284,6 +3379,31 @@
     if (!$('picView').open) $('picView').showModal();
     $('picStage').focus();
     return true;
+  }
+  // The illustration in a fixed EPUB may be just the background. Keep the already sanitised
+  // document, its styles, embedded fonts and text together in an inert, scriptless frame.
+  function openPage(doc) {
+    const source = doc.defaultView.frameElement;
+    hideBubble();
+    const frame = document.createElement('iframe');
+    frame.id = 'picPage';
+    frame.title = 'עמוד מהספר';
+    frame.setAttribute('sandbox', 'allow-same-origin');
+    frame.setAttribute('scrolling', 'no');
+    frame.inert = true;
+    frame.width = pic.w = source.offsetWidth;
+    frame.height = pic.h = source.offsetHeight;
+    $('picImg').hidden = true;
+    $('picStage').append(frame);
+    const page = frame.contentDocument;
+    page.open();
+    page.write('<!doctype html><html><head></head><body></body></html>');
+    page.close();
+    page.replaceChild(page.importNode(doc.documentElement, true), page.documentElement);
+    $('picView').ariaLabel = frame.title;
+    $('picView').showModal();
+    pictureFit();
+    $('picStage').focus();
   }
   const picBox = () => $('picStage').getBoundingClientRect();
   // the whole picture in the window, around the bar
@@ -3300,10 +3420,11 @@
     const h = pic.h * scale;
     const roomH = b.height - PIC_ROOM.top - PIC_ROOM.bottom;
     pic.x = w <= b.width ? (b.width - w) / 2 : Math.min(0, Math.max(b.width - w, x));
-    pic.y = h <= roomH ? PIC_ROOM.top + (roomH - h) / 2 : Math.min(0, Math.max(b.height - h, y));
+    pic.y = h <= roomH ? PIC_ROOM.top + (roomH - h) / 2 : Math.min(0, Math.max(b.height - PIC_ROOM.bottom - h, y));
     pic.scale = scale;
     pic.fitted = fitted;
-    $('picImg').style.transform = `translate(${pic.x}px, ${pic.y}px) scale(${scale})`;
+    const content = $('picPage') || $('picImg');
+    content.style.transform = `translate(${pic.x}px, ${pic.y}px) scale(${scale})`;
     $('picZoom').textContent = Math.round(scale * 100) + '%';
     $('picFit').setAttribute('aria-pressed', String(fitted));
     $('picOwn').setAttribute('aria-pressed', String(Math.abs(scale - 1) < 0.005));
@@ -3324,16 +3445,31 @@
   $('picIn').addEventListener('click', () => pictureZoom(1.25));
   $('picOut').addEventListener('click', () => pictureZoom(1 / 1.25));
   $('picClose').addEventListener('click', () => $('picView').close());
-  $('picView').addEventListener('close', () => { $('picImg').removeAttribute('src'); });
+  $('picView').addEventListener('close', () => {
+    if ($('picView').open) return;
+    $('picPage')?.remove();
+    $('picImg').hidden = false;
+    $('picImg').removeAttribute('src');
+    pic.drag = null;
+    $('picStage').classList.remove('dragging');
+  });
+  pinches($('picStage'), () => $('picView').open, (factor, x, y) => {
+    pic.drag = null;
+    const b = picBox();
+    pictureZoom(factor, x - b.left, y - b.top);
+  }, true);
   $('picStage').addEventListener('wheel', (e) => {
+    if (e.ctrlKey) return;
     e.preventDefault();
     const b = picBox();
-    // a pinch comes as the wheel with ctrl, in small steps
-    pictureZoom(Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0025)), e.clientX - b.left, e.clientY - b.top);
+    pictureZoom(Math.exp(-e.deltaY * 0.0025), e.clientX - b.left, e.clientY - b.top);
   }, { passive: false });
   $('picStage').addEventListener('pointerdown', (e) => {
     if (e.button !== 0) return;
-    pic.drag = { id: e.pointerId, sx: e.clientX, sy: e.clientY, x: pic.x, y: pic.y, moved: false };
+    if (pic.drag) { pic.drag = null; return; }
+    const box = ($('picPage') || $('picImg')).getBoundingClientRect();
+    const outside = e.clientX < box.left || e.clientX > box.right || e.clientY < box.top || e.clientY > box.bottom;
+    pic.drag = { id: e.pointerId, sx: e.clientX, sy: e.clientY, x: pic.x, y: pic.y, moved: false, outside };
     try { $('picStage').setPointerCapture(e.pointerId); } catch (err) { /* a pointer the page made */ }
   });
   $('picStage').addEventListener('pointermove', (e) => {
@@ -3351,7 +3487,7 @@
     pic.drag = null;
     $('picStage').classList.remove('dragging');
     // a click beside the picture closes it
-    if (d && !d.moved && e.target === $('picStage')) $('picView').close();
+    if (d?.outside && !d.moved && e.target === $('picStage')) $('picView').close();
   });
   $('picStage').addEventListener('pointercancel', () => { pic.drag = null; $('picStage').classList.remove('dragging'); });
   $('picStage').addEventListener('dblclick', (e) => {
@@ -3387,12 +3523,17 @@
       e.preventDefault();
       e.stopImmediatePropagation();   // not also the bar under the book
     }, true);
-    // a book of fixed pages: a double click on a page - its picture (the largest, when the click is beside it)
+    // A whole fixed EPUB page, or the rendered picture of a PDF or a single scan.
     doc.addEventListener('dblclick', (e) => {
-      if (!state.view?.isFixedLayout) return;
+      if (!state.view?.isFixedLayout || $('picView').open || e.target?.closest?.(TAP_OWN)) return;
       if (e.target?.closest?.('.textLayer span')) return;   // a word of a PDF's text: selected, as anywhere
       if (placed(e) && turnSideAt(bookClickX(doc, e))) return;   // two turns, not a picture
       const all = [...doc.querySelectorAll('img, image')];
+      if (!state.book.pdf && (all.length !== 1 || doc.body.innerText.trim() || doc.querySelector('svg'))) {
+        e.preventDefault();
+        openPage(doc);
+        return;
+      }
       const area = (x) => { const r = x.getBoundingClientRect(); return r.width * r.height; };
       const el = e.target?.closest?.('img, image') || all.sort((a, b) => area(b) - area(a))[0];
       if (el && openPicture(el)) e.preventDefault();
