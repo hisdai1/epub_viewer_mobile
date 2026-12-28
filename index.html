@@ -1323,6 +1323,11 @@ body.editing #sofarNote, body.clean #sofarNote { display: none; }
 #jumpBar .btn { padding: 3px 10px; font-size: 12.5px; }
 #jumpBar .bar-icon { width: 24px; height: 24px; font-size: 16px; }
 body.editing #jumpBar, body.clean #jumpBar { display: none; }
+/* back to the words read aloud, after a page was turned: above the footer's place whether it is up or not, so it
+   does not move under the pointer. In the place of the way back from a jump, which would lead there too. */
+#ttsBack { position: absolute; bottom: 14px; inset-inline-start: 18px; z-index: 13; min-height: 44px; box-shadow: var(--shadow); }
+body.has-book:not(.foot-pinned) #ttsBack { bottom: calc(var(--foot-height, 46px) + 6px); }
+#stage:has(#ttsBack:not([hidden])) #jumpBar { display: none; }
 /* clean reading: the text alone */
 #cleanExit { display: none; position: absolute; top: 8px; inset-inline-end: 8px; z-index: 13; opacity: .25; }
 #cleanExit:hover { opacity: 1; }
@@ -1692,6 +1697,7 @@ body:not(.has-book) #btnEditBook, body:not(.has-book) #btnHandoff { display: non
         <button class="btn" id="jumpForward" type="button" title="קדימה, למקום שאליו קפצת (⌘])">קדימה ←</button>
         <button class="bar-icon" id="jumpHide" type="button" title="הסתר" aria-label="הסתר">×</button>
       </div>
+      <button class="btn" id="ttsBack" type="button" title="חזרה למקום שמוקרא עכשיו" hidden>→ חזרה להקראה</button>
       <div id="sofarNote" role="status" hidden>
         <span id="sofarNoteText"></span>
         <button class="btn ghost" id="sofarNoteGo" type="button">מה היה עד כאן?</button>
