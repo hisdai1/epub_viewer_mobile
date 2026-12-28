@@ -51,6 +51,7 @@
     pending: null,    // the entry this tab is waiting to open, until the reader allows reading it again
     generated: false, // a book claude_translate builds: an edit here is lost when it is built again
     docs: new WeakMap(), // chapter document -> its index in the book
+    recordings: [],   // the voices the Mac app recorded into this copy of it (book.js: recordingsOf)
     editing: null,
     ...settings(),
   };
@@ -1174,6 +1175,9 @@
     if (state.book !== book) return;
     state.ctBook = state.generated && embedded?.he ? embedded : null;
     state.pageSources = embedded?.pages || null;
+    const recordings = await epvBook.recordingsOf(source);
+    if (state.book !== book) return;
+    state.recordings = recordings;
     // its identifier, else its file's name - and both, when its identifier is one several books share
     await epvLibrary.sharedReady();
     state.bookId = epvLibrary.idOf(book.metadata?.identifier, source.name);
@@ -1898,11 +1902,14 @@
     if (device?.paused) device.resume();
     blue?.cancel();
   }
-  // the paragraphs of a chapter that are shown and have words
+  // The paragraphs of a chapter, shown or not, with words or not: a recording's times count them (book.js), so the list
+  // may not depend on the device, the look or the mode.
+  const paragraphsOf = (doc) => [...doc.body.querySelectorAll('p, h1, h2, h3, h4, h5, h6, li, blockquote, dd, dt, td, th, figcaption, pre, div')]
+    .filter((el) => epvEdit.paragraphOf(el) === el);
+  // those that are shown and have words
   function speakable(doc) {
-    return [...doc.body.querySelectorAll('p, h1, h2, h3, h4, h5, h6, li, blockquote, dd, dt, td, th, figcaption, pre, div')]
-      .filter((el) => epvEdit.paragraphOf(el) === el && el.getClientRects().length && el.textContent.trim()
-        && !(state.discreet && el.closest(HEADS)));   // a heading hidden in private is not read aloud either
+    return paragraphsOf(doc).filter((el) => el.getClientRects().length && el.textContent.trim()
+      && !(state.discreet && el.closest(HEADS)));   // a heading hidden in private is not read aloud either
   }
   // its text, without note numbers, and where each piece of it is, for lighting the word being read
   function speechOf(el) {
@@ -1917,6 +1924,15 @@
       text += n.data;
     }
     return { text, parts };
+  }
+  // What a chapter that is shown says, for recording it: its file, how many paragraphs it has, and the text of each one
+  // that is read aloud. (record.js: only in the Mac app)
+  if (window.epvRecord) {
+    epvRecord.textOf = (doc) => {
+      const all = paragraphsOf(doc);
+      return { file: state.book.sections[state.docs.get(doc)].id, count: all.length,
+        paragraphs: speakable(doc).map((el) => ({ n: all.indexOf(el), text: speechOf(el).text })) };
+    };
   }
   function ttsMark(el) {
     tts.word = null;
@@ -1984,7 +2000,7 @@
     tts.speech = speechOf(tts.blocks[tts.i]);
     ttsMark(tts.blocks[tts.i]);
     const { track } = tts;
-    for (const cue of track?.cues || []) cue.el = doc.getElementById(cue.id);
+    for (const cue of track?.cues || []) if (cue.id) cue.el = doc.getElementById(cue.id);
     if (track?.current && !tts.device) {
       const cue = track.current;
       track.current = null;
@@ -2002,8 +2018,9 @@
     if (!tts.away && document.activeElement === back) $('ttsPause').focus({ preventScroll: true });
     back.hidden = !tts.away;
   }
-  function ttsWord(speech, index, length) {
-    if (!tts.doc || index < 0 || index >= speech.text.length) return;
+  // a word of a paragraph, by its place in the paragraph's text; with no length, to the next space
+  function wordRange(speech, index, length) {
+    if (!tts.doc || index < 0 || index >= speech.text.length) return null;
     const at = (k) => {
       for (let p = speech.parts.length - 1; p >= 0; p--) {
         if (speech.parts[p].start <= k) return [speech.parts[p].node, Math.min(k - speech.parts[p].start, speech.parts[p].node.length)];
@@ -2014,10 +2031,15 @@
     let len = length;
     if (!len) len = (/^\S+/.exec(speech.text.slice(index)) || [''])[0].length;
     const to = at(index + len);
-    if (!from || !to || !len) return;
+    if (!from || !to || !len) return null;
     const r = tts.doc.createRange();
     r.setStart(...from);
     r.setEnd(...to);
+    return r;
+  }
+  function ttsWord(speech, index, length) {
+    const r = wordRange(speech, index, length);
+    if (!r) return;
     tts.offset = index;
     ttsHighlight(r);
   }
@@ -2038,7 +2060,13 @@
   // EPUB 3 plays. A chapter may have only one, so every other voice is a file of times in the same form, listed as
   // plain XML. The book's details say whose each is (media:narrator), a man's or a woman's (voice:gender) and which
   // chapter it reads (voice:of).
+  // And a recording made by the Mac app, which is beside the book and not part of it (book.js: recordingsOf).
   function narrators(section) {
+    const all = [...overlays(section), ...state.recordings.filter((v) => v.chapters.has(section?.id))
+      .map((v) => ({ name: v.name, gender: v.gender, ...v.chapters.get(section.id) }))];
+    return all.filter((v, i) => !i || (v.name && all.findIndex((o) => o.name === v.name) === i));
+  }
+  function overlays(section) {
     const own = section?.mediaOverlay;
     if (!own) return [];
     const { resources } = state.book;
@@ -2049,17 +2077,50 @@
     const others = metas.filter((m) => m.getAttribute('property') === 'voice:of' && m.textContent.trim() === chapter)
       .map((m) => resources.getItemByID((m.getAttribute('refines') || '').slice(1)));
     return [own, ...others].filter((item, i, all) => item && all.indexOf(item) === i)
-      .map((item) => ({ href: item.href, name: about(item.id, 'media:narrator'), gender: about(item.id, 'voice:gender') }))
-      .filter((v, i, all) => !i || (v.name && all.findIndex((o) => o.name === v.name) === i));
+      .map((item) => ({ href: item.href, name: about(item.id, 'media:narrator'), gender: about(item.id, 'voice:gender') }));
   }
   // the voice chosen, in every book that has it; else the book's first
   function narrator(section) {
     const all = narrators(section);
     return all.find((v) => v.name && v.name === store.get('epv.narrator')) || all[0];
   }
-  async function readTrack(section, doc, blocks) {
+  // A cue is a stretch of the sound: { i: the paragraph, start, end, offset: its place in the paragraph's text }, and what
+  // to mark - el, an element of its own, or length, a word by its place; with neither, the paragraph alone.
+  const readTrack = (section, doc, blocks) => {
+    const voice = narrator(section);
+    return voice.times ? readRecording(voice, doc, blocks) : readOverlay(section, voice, doc, blocks);
+  };
+  // The chapter may have been edited since. A paragraph whose text is not the one recorded is marked as a whole, and one
+  // that is not shown here is passed over in the sound too (followTrack). With another number of paragraphs, nothing
+  // says which is which: no recording.
+  async function readRecording({ name, sound, times }, doc, blocks) {
+    const { source } = state;
+    const said = await epvBook.timesOf(source, times);
+    const all = paragraphsOf(doc);
+    if (said?.paragraphs !== all.length) return null;
+    const indices = new Map(blocks.map((el, i) => [el, i]));
+    const starts = said.read.flatMap((p) => p.words.map((w) => w[2]));
+    const cues = [];
+    let k = 0;
+    for (const { n, mark, words } of said.read) {
+      const i = indices.get(all[n]);
+      const { text } = speechOf(all[n]);
+      const same = epvBook.markOf(text) === mark && words.every(([at, length]) => at + length <= text.length);
+      const mine = same ? words : [[0, 0, words[0][2]]];
+      const after = starts[k + words.length] ?? said.end;
+      if (i != null) {
+        mine.forEach(([offset, length, start], w) => {
+          const end = mine[w + 1]?.[2] ?? after;
+          if (end > start) cues.push({ i, start, end, offset, length });
+        });
+      }
+      k += words.length;
+    }
+    const blob = cues.length && await source.loadBlob(sound, 'audio/mp4');
+    return blob?.size ? { cues, blob, name } : null;
+  }
+  async function readOverlay(section, { href: file, name }, doc, blocks) {
     const { source, book } = state;
-    const { href: file, name } = narrator(section);
     if (!source.has(file)) return null;
     const base = new URL(file, 'https://epub.invalid/');
     const local = (el) => {
@@ -2153,10 +2214,18 @@
   }
   function showCue(track, cue) {
     if (track.current === cue) return;
-    if (tts.i !== cue.i || !track.current) ttsMark(tts.blocks[cue.i]);
+    if (tts.i !== cue.i || !track.current) {
+      ttsMark(tts.blocks[cue.i]);
+      tts.speech = speechOf(tts.blocks[cue.i]);
+    }
     track.current = cue;
     tts.i = cue.i;
     tts.offset = cue.offset;
+    if (!cue.el) {
+      if (cue.length) ttsWord(tts.speech, cue.offset, cue.length);
+      else ttsFollow(ttsPlace());
+      return;
+    }
     const range = tts.doc.createRange();
     range.selectNodeContents(cue.el);
     ttsHighlight(range);
@@ -2177,6 +2246,8 @@
       else hi = mid;
     }
     const cue = cues[lo];
+    // what is not shown in this chapter is not heard either
+    if (time >= cue.end && cues[lo + 1].start - cue.end > 0.05) { audio.currentTime = cues[lo + 1].start; return; }
     showCue(track, cue);
     track.timer = setTimeout(() => followTrack(track), Math.max(20, (cue.end - time) * 1000 / audio.playbackRate));
   }
@@ -2277,7 +2348,7 @@
     tts.away = false;
     tts.narrator = '';
     tts.failed = false;
-    if (!state.discreet && state.book.sections.some((sec) => sec.mediaOverlay)) trackPlayer();
+    if (!state.discreet && (state.recordings.length || state.book.sections.some((sec) => sec.mediaOverlay))) trackPlayer();
     $('ttsBar').hidden = false;
     $('btnTts').setAttribute('aria-pressed', 'true');
     if (document.activeElement === $('btnTts')) $('ttsPause').focus({ preventScroll: true });
@@ -2288,7 +2359,11 @@
     tts.section = state.docs.get(doc);
     tts.blocks = speakable(doc);
     const from = Math.max(0, fromEl ? tts.blocks.indexOf(fromEl) : shown ? tts.blocks.findIndex(b => shown.intersectsNode(b)) : 0);
-    return readChapter(from, 0, (cues) => shown && cues.find(c => shown.intersectsNode(c.el)));
+    // the first word shown: a paragraph may have begun on the page before
+    const speech = shown && tts.blocks[from] && speechOf(tts.blocks[from]);
+    const seen = (c) => (c.el ? shown.intersectsNode(c.el) : c.i > from
+      || (c.i === from && (!c.length || wordRange(speech, c.offset, c.length)?.compareBoundaryPoints(Range.START_TO_END, shown) > 0)));
+    return readChapter(from, 0, (cues) => shown && cues.find(seen));
   }
   // Another voice of the book, from the word being read: the same words, each at its own time.
   function changeNarrator() {
@@ -2301,7 +2376,7 @@
   // from: the paragraph, and offset: the word in it; place finds the word in a recording
   async function readChapter(from, offset, place) {
     const section = state.book.sections[tts.section];
-    if (section?.mediaOverlay && !state.discreet && !state.view.isFixedLayout) {
+    if (narrators(section).length && !state.discreet && !state.view.isFixedLayout) {
       // the voice chosen has a recording here: the recording
       const same = tts.device && ownVoice()?.name;
       if (same && narrators(section).some((v) => v.name === same)) {

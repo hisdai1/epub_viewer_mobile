@@ -39,6 +39,46 @@ window.epvBook = (() => {
     return null;
   }
 
+  // ---------- a recording inside the book ----------
+  // Chapters read aloud in one of the Mac app's voices (record.js), for a device without them. It is all beside the
+  // book, in META-INF, as the summary is: the chapters and the package stay byte for byte, so marks and places, which
+  // count the elements and the text nodes of a chapter, are the same with a recording and without one.
+  //   RECORDING: { epvRecording: 1, voices: [{ name, gender, chapters: { <the chapter's file>: { sound, times } } }] }
+  //   times:     { epvTimes: 1, paragraphs, end, read: [{ n, mark, words: [[at, length, start], ...] }] }
+  // paragraphs: how many the chapter has, and n: which of them, both by paragraphsOf (reader.js), shown or not. mark: its
+  // text, as markOf has it. at and length: a word's place in that text. start and end: seconds in the sound.
+  const RECORDING = 'META-INF/epub-viewer-recording.json';
+  const markOf = (text) => text.length + '-' + crc32(new TextEncoder().encode(text)).toString(16);
+  const parsed = async (source, name) => { try { return JSON.parse(await source.loadText(name)); } catch (e) { return null; } };
+  // [{ name, gender, chapters: Map(file -> { sound, times }) }], only of files the book does have
+  async function recordingsOf(source) {
+    if (!source?.has?.(RECORDING)) return [];
+    const list = await parsed(source, RECORDING);
+    if (list?.epvRecording !== 1 || !Array.isArray(list.voices)) return [];
+    return list.voices.filter((v) => v && isText(v.name) && v.name && v.chapters && typeof v.chapters === 'object').map((v) => ({
+      name: v.name,
+      gender: /^(?:fe)?male$/.test(v.gender) ? v.gender : '',
+      chapters: new Map(Object.entries(v.chapters).filter(([, c]) => isText(c?.sound) && isText(c.times) && source.has(c.sound) && source.has(c.times))),
+    }));
+  }
+  // The times of a chapter, or null when they are not whole and in order.
+  async function timesOf(source, name) {
+    const t = await parsed(source, name);
+    const count = (x) => Number.isInteger(x) && x >= 0;
+    if (t?.epvTimes !== 1 || !count(t.paragraphs) || !Number.isFinite(t.end) || !Array.isArray(t.read) || !t.read.length) return null;
+    let n = -1;
+    let time = 0;
+    for (const p of t.read) {
+      if (!count(p?.n) || p.n <= n || p.n >= t.paragraphs || !isText(p.mark) || !Array.isArray(p.words) || !p.words.length) return null;
+      n = p.n;
+      for (const w of p.words) {
+        if (!Array.isArray(w) || !count(w[0]) || !count(w[1]) || !w[1] || !Number.isFinite(w[2]) || w[2] < time) return null;
+        time = w[2];
+      }
+    }
+    return t.end > time ? t : null;
+  }
+
   async function zipMap(file) {
     const entries = await new ZipReader(new BlobReader(file)).getEntries();
     return { entries, map: new Map(entries.map((e) => [e.filename, e])) };
@@ -174,7 +214,7 @@ window.epvBook = (() => {
 
   // The archive with the entries numbered in `changes` (index in the order of its central directory -> the
   // new bytes) replaced, those numbered in `removed` left out, and the files of `added` ([{ name, data }])
-  // put at its end. Every other entry - its local header, its compressed bytes, its descriptor - is copied as
+  // put at its end - compressed, or with `stored` as they are: sound is compressed already. Every other entry - its local header, its compressed bytes, its descriptor - is copied as
   // it is, so the first entry stays the uncompressed "mimetype" an EPUB must start with.
   // The archive is not read whole: only its list of files at its end, and the header of each entry. The new
   // one is made of slices of the old file - a book of pictures of two gigabytes is more than the browser lets
@@ -234,8 +274,8 @@ window.epvBook = (() => {
     for (const index of [...changes.keys(), ...removed]) if (index < 0 || index >= records.length) throw new Error('הקובץ לא נמצא בארכיון');
     if (removed.has(0)) throw new Error('הקובץ הראשון של הספר לא נמחק');
     // a new entry, or a changed one: compressed, with its sizes known (no descriptor)
-    const entry = async (nameBytes, data, flags) => {
-      const packed = await deflate(data);
+    const entry = async (nameBytes, data, flags, stored) => {
+      const packed = stored ? data : await deflate(data);
       const crc = crc32(data);
       const [time, date] = dosTime(new Date());
       const head = new Uint8Array(30 + nameBytes.length);
@@ -243,7 +283,7 @@ window.epvBook = (() => {
       hdv.setUint32(0, SIG_LOCAL, true);
       hdv.setUint16(4, 20, true);
       hdv.setUint16(6, flags, true);
-      hdv.setUint16(8, 8, true);
+      hdv.setUint16(8, stored ? 0 : 8, true);
       hdv.setUint16(10, time, true);
       hdv.setUint16(12, date, true);
       hdv.setUint32(14, crc, true);
@@ -299,9 +339,9 @@ window.epvBook = (() => {
       }
       central.push(rec);
     }
-    for (const { name, data } of added) {
+    for (const { name, data, stored } of added) {
       const nameBytes = new TextEncoder().encode(name);
-      const { head, packed, crc, time, date } = await entry(nameBytes, data, 0x0800);
+      const { head, packed, crc, time, date } = await entry(nameBytes, data, 0x0800, stored);
       parts.push(head, packed);
       const rec = new Uint8Array(46 + nameBytes.length);
       const rdv = new DataView(rec.buffer);
@@ -309,7 +349,7 @@ window.epvBook = (() => {
       rdv.setUint16(4, 20, true);
       rdv.setUint16(6, 20, true);
       rdv.setUint16(8, 0x0800, true);
-      rdv.setUint16(10, 8, true);
+      rdv.setUint16(10, stored ? 0 : 8, true);
       rdv.setUint16(12, time, true);
       rdv.setUint16(14, date, true);
       rdv.setUint32(16, crc, true);
@@ -348,10 +388,38 @@ window.epvBook = (() => {
     return writeFiles(source, [{ name, data: text }]);
   }
 
+  const inBytes = (files) => files.map((f) => ({ ...f, data: typeof f.data === 'string' ? new TextEncoder().encode(f.data) : f.data }));
+  // The archive with these files in it and those of `removed` out, read back before anyone writes it: the same entries
+  // and the new ones, each with its new bytes, and none of those taken out.
+  async function changed(source, bytes, removed = []) {
+    const changes = new Map();
+    const added = [];
+    for (const f of bytes) {
+      const index = source.indexOf(f.name);
+      if (index >= 0) changes.set(index, f.data); else added.push(f);
+    }
+    const gone = new Set(removed.map((name) => source.indexOf(name)));
+    if (gone.has(-1)) throw new Error('קובץ שהיה אמור לצאת מהספר לא נמצא בו');
+    const blob = await rewriteZip(source.file, changes, added, gone);
+    const check = await zipMap(blob);
+    if (check.entries.length !== source.count() + added.length - gone.size) throw new Error('הבדיקה של הארכיון החדש נכשלה: מספר הקבצים השתנה');
+    if (removed.some((name) => check.map.has(name))) throw new Error('הבדיקה של הארכיון החדש נכשלה: קובץ שהוצא נשאר בו');
+    for (const { name, data } of bytes) {
+      const back = new Uint8Array(await (await check.map.get(name)?.getData(new BlobWriter()))?.arrayBuffer() ?? new ArrayBuffer(0));
+      if (back.length !== data.length || back.some((x, k) => x !== data[k])) throw new Error('הבדיקה של הארכיון החדש נכשלה: ' + name + ' לא נקרא בחזרה');
+    }
+    return blob;
+  }
+  // The book with these files in it, as a new file. The one it was opened from is not written.
+  async function copyWith(source, files) {
+    if (source.kind !== 'zip') throw new Error('רק ספר שהוא קובץ אחד אפשר להעתיק עם הקלטה');
+    return changed(source, inBytes(files));
+  }
+
   // Writes files into the book - new ones (a cover) or ones it has - each { name, data: text or bytes } - and
   // takes the files named in `removed` out of it (pages taken out of a book of pictures).
   async function writeFiles(source, files, removed = []) {
-    const bytes = files.map((f) => ({ name: f.name, data: typeof f.data === 'string' ? new TextEncoder().encode(f.data) : f.data }));
+    const bytes = inBytes(files);
     if (source.kind === 'folder') {
       if (!source.handle) throw new Error('אין לדפדפן גישה לכתוב לתיקייה הזו. פתח אותה מתוך ספרייה.');
       if (!(await canWrite(source.handle))) throw new Error('לא ניתנה הרשאה לכתוב לתיקייה.');
@@ -382,25 +450,7 @@ window.epvBook = (() => {
         throw new Error('הספר השתנה בדיסק מאז שנפתח. פתח אותו מחדש ונסה שוב.');
       }
     }
-    const changes = new Map();
-    const added = [];
-    for (const f of bytes) {
-      const index = source.indexOf(f.name);
-      if (index >= 0) changes.set(index, f.data); else added.push(f);
-    }
-    const gone = new Set(removed.map((name) => source.indexOf(name)));
-    if (gone.has(-1)) throw new Error('קובץ שהיה אמור לצאת מהספר לא נמצא בו');
-    const blob = await rewriteZip(source.file, changes, added, gone);
-    // read back before anything is written: the same entries and the new ones, each with its new bytes, and
-    // none of those taken out
-    const check = await zipMap(blob);
-    if (check.entries.length !== source.count() + added.length - gone.size) throw new Error('הבדיקה של הארכיון החדש נכשלה: מספר הקבצים השתנה');
-    if (removed.some((name) => check.map.has(name))) throw new Error('הבדיקה של הארכיון החדש נכשלה: קובץ שהוצא נשאר בו');
-    for (const { name, data } of bytes) {
-      const back = new Uint8Array(await (await check.map.get(name)?.getData(new BlobWriter()))?.arrayBuffer() ?? new ArrayBuffer(0));
-      if (back.length !== data.length || back.some((x, k) => x !== data[k])) throw new Error('הבדיקה של הארכיון החדש נכשלה: ' + name + ' לא נקרא בחזרה');
-    }
-
+    const blob = await changed(source, bytes, removed);
     if (source.handle) {
       const w = await source.handle.createWritable();
       await w.write(blob);
@@ -420,5 +470,5 @@ window.epvBook = (() => {
     return 'download';
   }
 
-  return { embeddedSummary, chaptersOf, fromZip, fromPdf, fromFile, isPdf, bookOf, fromFolder, fromEntry, writeText, writeFiles, replaceInZip, rewriteZip, crc32, canWrite };
+  return { embeddedSummary, chaptersOf, RECORDING, markOf, recordingsOf, timesOf, fromZip, fromPdf, fromFile, isPdf, bookOf, fromFolder, fromEntry, writeText, writeFiles, copyWith, replaceInZip, rewriteZip, crc32, canWrite };
 })();
