@@ -2011,9 +2011,32 @@
     return value.replace(/m?s$/, '').split(':').reduce((n, part) => n * 60 + Number(part), 0)
       / (value.endsWith('ms') ? 1000 : 1);
   }
+  // Whose recordings of a chapter the book has. The first is the chapter's own media overlay, the one any reader of
+  // EPUB 3 plays. A chapter may have only one, so every other voice is a file of times in the same form, listed as
+  // plain XML. The book's details say whose each is (media:narrator), a man's or a woman's (voice:gender) and which
+  // chapter it reads (voice:of).
+  function narrators(section) {
+    const own = section?.mediaOverlay;
+    if (!own) return [];
+    const { resources } = state.book;
+    const metas = [...resources.opf.getElementsByTagNameNS('*', 'meta')];
+    const about = (id, property) => metas.find((m) => m.getAttribute('refines') === '#' + id
+      && m.getAttribute('property') === property)?.textContent.trim() || '';
+    const chapter = resources.getItemByHref(section.id)?.id;
+    const others = metas.filter((m) => m.getAttribute('property') === 'voice:of' && m.textContent.trim() === chapter)
+      .map((m) => resources.getItemByID((m.getAttribute('refines') || '').slice(1)));
+    return [own, ...others].filter((item, i, all) => item && all.indexOf(item) === i)
+      .map((item) => ({ href: item.href, name: about(item.id, 'media:narrator'), gender: about(item.id, 'voice:gender') }))
+      .filter((v, i, all) => !i || (v.name && all.findIndex((o) => o.name === v.name) === i));
+  }
+  // the voice chosen, in every book that has it; else the book's first
+  function narrator(section) {
+    const all = narrators(section);
+    return all.find((v) => v.name && v.name === store.get('epv.narrator')) || all[0];
+  }
   async function readTrack(section, doc, blocks) {
     const { source, book } = state;
-    const file = section.mediaOverlay.href;
+    const { href: file, name } = narrator(section);
     if (!source.has(file)) return null;
     const base = new URL(file, 'https://epub.invalid/');
     const local = (el) => {
@@ -2049,7 +2072,7 @@
     const item = book.resources.getItemByHref(path);
     if (!item?.mediaType?.startsWith('audio/') || !source.has(path)) return null;
     const blob = await source.loadBlob(path, item.mediaType);
-    return blob?.size ? { cues, blob } : null;
+    return blob?.size ? { cues, blob, name } : null;
   }
   function releaseTrack() {
     const track = tts.track;
@@ -2212,19 +2235,32 @@
     if (document.activeElement === $('btnTts')) $('ttsPause').focus({ preventScroll: true });
     beginChapter(content.doc, fromEl, fromEl ? null : state.view.lastLocation?.range);
   }
-  async function beginChapter(doc, fromEl, shown) {
+  function beginChapter(doc, fromEl, shown) {
     tts.doc = doc;
     tts.section = state.docs.get(doc);
     tts.blocks = speakable(doc);
     const from = Math.max(0, fromEl ? tts.blocks.indexOf(fromEl) : shown ? tts.blocks.findIndex(b => shown.intersectsNode(b)) : 0);
+    return readChapter(from, 0, (cues) => shown && cues.find(c => shown.intersectsNode(c.el)));
+  }
+  // Another voice of the book, from the word being read: the same words, each at its own time.
+  function changeNarrator() {
+    const { i, offset } = tts;
+    tts.utter = null;
+    synth()?.cancel();
+    if (synth()?.paused) synth().resume();
+    releaseTrack();
+    return readChapter(i, offset, (cues) => cues.findLast(c => c.i === i && c.offset <= offset));
+  }
+  // from: the paragraph, and offset: the word in it; place finds the word in a recording
+  async function readChapter(from, offset, place) {
     const section = state.book.sections[tts.section];
     if (section?.mediaOverlay && !state.discreet && !state.view.isFixedLayout) {
-      const pending = tts.pending = readTrack(section, doc, tts.blocks).catch(() => null);
+      const pending = tts.pending = readTrack(section, tts.doc, tts.blocks).catch(() => null);
       renderTts();
       const track = await pending;
       if (tts.pending !== pending) return;
       tts.pending = null;
-      const cue = track && ((shown && track.cues.find(c => shown.intersectsNode(c.el))) || track.cues.find(c => c.i >= from));
+      const cue = track && (place(track.cues) || track.cues.find(c => c.i >= from));
       if (cue) {
         attachTrack(track);
         if (!tts.device) {
@@ -2237,7 +2273,7 @@
     if (!synth()) { ttsStop(); toast('אין שמע זמין לפרק הזה והדפדפן לא תומך בהקראה', 'error'); return; }
     renderTts();
     if (!ttsVoices().length) toast('לא נמצא קול להקראה במכשיר');
-    ttsSpeak(from);
+    ttsSpeak(from, offset);
   }
   function ttsStop() {
     clearTimeout(sleepTimer);
@@ -2305,14 +2341,24 @@
     }
     const voices = ttsVoices();
     const now = ttsVoice();
-    $('ttsVoice').replaceChildren(...voices.map((v) => {
-      const o = document.createElement('option');
-      o.value = v.voiceURI;
-      o.textContent = v.name;
-      o.selected = v === now;
-      return o;
-    }));
-    if (tts.track) $('ttsVoice').prepend(new Option('שמע מהספר', 'epv:book', false, !tts.device));
+    const mine = voices.map((v) => new Option(v.name, v.voiceURI, false, v === now && (tts.device || !tts.track)));
+    const book = tts.track ? narrators(state.book.sections[tts.section]) : [];
+    if (book.length < 2) {
+      if (book.length) mine.unshift(new Option('שמע מהספר', 'epv:book', false, !tts.device));
+      $('ttsVoice').replaceChildren(...mine);
+      return;
+    }
+    // several voices in the book: by name, the men's and the women's apart, and the device's own after them
+    const group = (label, options) => {
+      const g = document.createElement('optgroup');
+      g.label = label;
+      g.append(...options);
+      return options.length ? [g] : [];
+    };
+    const named = (gender) => book.filter((v) => (/^(?:fe)?male$/.test(v.gender) ? v.gender : '') === gender)
+      .map((v) => new Option(v.name || 'שמע מהספר', 'epv:book:' + v.name, false, !tts.device && v.name === tts.track.name));
+    $('ttsVoice').replaceChildren(...group('קולות של גברים', named('male')), ...group('קולות של נשים', named('female')),
+      ...group('קולות הספר', named('')), ...group('קולות המכשיר', mine));
   }
   $('btnTts').addEventListener('click', () => (tts.on ? ttsStop() : ttsStart()));
   function ttsFrom(doc, para) {
@@ -2332,7 +2378,13 @@
     if (!tts.track || tts.device) ttsJump(0);
   });
   $('ttsVoice').addEventListener('change', () => {
-    tts.device = $('ttsVoice').value !== 'epv:book';
+    const { value } = $('ttsVoice');
+    tts.device = !value.startsWith('epv:book');
+    const name = value.slice('epv:book:'.length);
+    if (!tts.device && name) {
+      store.set('epv.narrator', name);
+      if (tts.track?.name !== name) { changeNarrator(); return; }
+    }
     if (tts.device) {
       tts.track?.audio.pause();
       store.set('epv.voice', $('ttsVoice').value);
