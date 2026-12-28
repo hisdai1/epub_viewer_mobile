@@ -984,7 +984,7 @@ body:is(.on-shelf, .on-all) .bar-end { flex: 0 1 auto; flex-wrap: wrap; row-gap:
 body.has-book:not(.foot-pinned) #foot {
   position: absolute;
   inset-inline: 0;
-  bottom: 0;
+  bottom: var(--tts-height, 0px);
   z-index: 3;
   background: var(--surface);
   opacity: 0;
@@ -992,9 +992,9 @@ body.has-book:not(.foot-pinned) #foot {
   transition: opacity .18s;
 }
 body.has-book:not(.foot-pinned) #foot.up { opacity: 1; pointer-events: auto; }
-/* what floats at the bottom of the page (back after a jump, read aloud) rises over the bar while it is up */
-body.has-book:not(.foot-pinned) #stage:has(#foot.up) :is(#jumpBar, #ttsBar, #sofarNote) { bottom: calc(var(--foot-height, 46px) + 6px); }
-#jumpBar, #ttsBar, #sofarNote { transition: bottom .18s; }
+/* what floats at the bottom of the page rises over the bar while it is up */
+body.has-book:not(.foot-pinned) #stage:has(#foot.up) :is(#jumpBar, #sofarNote) { bottom: calc(var(--foot-height, 46px) + 6px); }
+#jumpBar, #sofarNote { transition: bottom .18s; }
 #chapter { flex: 0 1 auto; max-width: 34%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; unicode-bidi: isolate; }
 /* reading in private ("מראה" ← "קריאה פרטית"): nothing names the book - "קורא ספרים" in its place (reader.js:
    shownTitle), and no author, no library and folders, no chapter at the foot, no cover beside the contents */
@@ -1352,8 +1352,23 @@ body.clean .nav:hover { opacity: .6; }
 .marks-empty { padding: 10px; color: var(--text-muted); font-size: 13px; }
 /* the book's own notes, under the reader's: a line between, and their numbers */
 .book-notes-head { margin: 12px 8px 4px; padding-top: 10px; border-top: 1px solid var(--border); color: var(--text-muted); font-size: 12px; font-weight: 600; }
-#ttsBar { position: absolute; inset-inline: 0; bottom: 14px; z-index: 14; display: flex; justify-content: center; pointer-events: none; }
-#ttsBar select { padding: 4px 6px; border: 1px solid var(--border-strong); border-radius: var(--radius); background: var(--surface); color: var(--text); font: inherit; font-size: 12.5px; max-width: 150px; }
+/* Playback has its own row below the book. Keep pause in place when the footer hides or the label changes. */
+#ttsBar {
+  flex: none; grid-column: 1 / -1; position: relative; background: var(--surface); border-top: 1px solid var(--border);
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px 18px;
+  padding: 6px max(8px, env(safe-area-inset-right)) max(6px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
+}
+#ttsBar > div { display: flex; gap: 6px; align-items: center; justify-content: center; min-width: 0; max-width: 100%; }
+#ttsBar .btn { min-width: 44px; min-height: 44px; justify-content: center; font-size: 16px; padding-inline: 8px; }
+#ttsBar #ttsPause { min-width: 7em; gap: 9px; }
+#ttsPause::before { content: ""; width: 5px; height: 14px; border-inline: 4px solid; }
+#ttsPause[data-paused]::before { width: 0; height: 0; border: solid transparent; border-width: 8px 0 8px 13px; border-left-color: currentColor; }
+#ttsBar #ttsStop { margin-inline-start: 6px; }
+#ttsBar select {
+  height: max(44px, 2.5em); min-width: 0; max-width: 150px; padding: 4px 6px; font: inherit;
+  border: 1px solid var(--border-strong); border-radius: var(--radius); background: var(--surface); color: var(--text);
+}
+#ttsBar :is(#ttsRate, #ttsSleep) { flex: none; }
 body.editing #ttsBar { display: none; }
 body:not(.has-book) #btnTts, body:not(.has-book) #btnDiscreet { display: none; }
 /* what belongs to a book alone - its contents, a bookmark, reading the text alone - is not there without one */
@@ -1400,7 +1415,7 @@ body:not(.has-book) #btnEditBook, body:not(.has-book) #btnHandoff { display: non
 #toast {
   position: fixed;
   left: 50%;
-  bottom: 64px;
+  bottom: max(64px, calc(var(--tts-height, 0px) + 8px));
   z-index: 30;
   max-width: min(560px, calc(100% - 40px));
   padding: 9px 16px;
@@ -1685,23 +1700,6 @@ body:not(.has-book) #btnEditBook, body:not(.has-book) #btnHandoff { display: non
       <button class="bar-icon" id="cleanExit" type="button" title="יציאה מקריאה נקייה (F או Esc)" aria-label="יציאה מקריאה נקייה">
         <svg class="ico" viewBox="0 0 24 24"><path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/></svg>
       </button>
-      <div id="ttsBar" hidden>
-        <div class="edit-card">
-          <span class="hint">הקראה</span>
-          <button class="btn" id="ttsPrev" type="button" title="הפסקה הקודמת">→</button>
-          <button class="btn primary" id="ttsPause" type="button">השהה</button>
-          <button class="btn" id="ttsNext" type="button" title="הפסקה הבאה">←</button>
-          <select id="ttsRate" title="מהירות">
-            <option value="0.8">איטי</option><option value="1">רגיל</option><option value="1.2">מהיר</option><option value="1.5">מהיר מאוד</option>
-          </select>
-          <select id="ttsVoice" title="קול"></select>
-          <select id="ttsSleep" title="שעון שינה: ההקראה תיעצר">
-            <option value="">שעון שינה</option><option value="15">15 דקות</option><option value="30">30 דקות</option>
-            <option value="45">45 דקות</option><option value="60">שעה</option><option value="chapter">סוף הפרק</option>
-          </select>
-          <button class="btn" id="ttsStop" type="button">עצור</button>
-        </div>
-      </div>
       <!-- over the picture marked in the editing (reader.js: placePicDelete) -->
       <button class="btn danger" id="picDelete" type="button" hidden>מחק תמונה</button>
       <div id="editBar" hidden>
@@ -1736,6 +1734,24 @@ body:not(.has-book) #btnEditBook, body:not(.has-book) #btnHandoff { display: non
       </button>
       <button class="bar-icon phone-tool" id="footSearch" type="button" aria-label="חיפוש בספר" title="חיפוש בספר"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0ZM15 15l6 6"/></svg></button>
     </footer>
+    <div id="ttsBar" role="group" aria-label="הקראה" hidden>
+      <div>
+        <button class="btn" id="ttsPrev" type="button" aria-label="הפסקה הקודמת" title="הפסקה הקודמת">→</button>
+        <button class="btn primary" id="ttsPause" type="button" title="השהיה והמשך (רווח)" aria-keyshortcuts="Space">השהה</button>
+        <button class="btn" id="ttsNext" type="button" aria-label="הפסקה הבאה" title="הפסקה הבאה">←</button>
+        <button class="btn ghost" id="ttsStop" type="button" aria-label="סיום ההקראה" title="סיום ההקראה">סיום</button>
+      </div>
+      <div>
+        <select id="ttsRate" title="מהירות" aria-label="מהירות ההקראה">
+          <option value="0.8">איטי</option><option value="1">רגיל</option><option value="1.2">מהיר</option><option value="1.5">מהיר מאוד</option>
+        </select>
+        <select id="ttsVoice" title="קול" aria-label="קול"></select>
+        <select id="ttsSleep" title="שעון שינה: ההקראה תיעצר" aria-label="שעון שינה">
+          <option value="">שעון שינה</option><option value="15">15 דקות</option><option value="30">30 דקות</option>
+          <option value="45">45 דקות</option><option value="60">שעה</option><option value="chapter">סוף הפרק</option>
+        </select>
+      </div>
+    </div>
   </section>
 </div>
 

@@ -1194,6 +1194,8 @@
     renderLook();
     // "מה היה עד כאן?" at the foot of the page: until a page is turned, or the book is moved in
     view.renderer.addEventListener('relocate', (e) => {
+      // Reflow (for example, turning a phone) can separate a paused word from the old page anchor.
+      if (e.detail?.reason === 'anchor' && tts.word && view === state.view) ttsFollow(tts.word);
       if (!/^(page|scroll|snap|navigation)$/.test(e.detail?.reason || '')) return;
       hideSoFarNote();
       sofarAway = 0;
@@ -1844,7 +1846,10 @@
   // The browser's own voices (on the Mac, Carmit reads Hebrew). From the first paragraph on the page, one
   // paragraph at a time: the paragraph is marked, the word being read lit, the page turns with it, and at
   // the end of a chapter the next one comes. Note numbers are not read.
-  const tts = { on: false, paused: false, doc: null, blocks: [], i: 0, utter: null, waitNext: false };
+  const tts = { on: false, paused: false, doc: null, blocks: [], i: 0, offset: 0, word: null, utter: null, waitNext: false };
+  // The footer can float over the book, but never over the playback controls.
+  new ResizeObserver(() => document.body.style.setProperty('--tts-height', $('ttsBar').offsetHeight + 'px'))
+    .observe($('ttsBar'), { box: 'border-box' });
   const synth = () => window.speechSynthesis;
   function ttsVoices() {
     const lang = ([].concat(state.book?.metadata?.language || [])[0] || 'he').toLowerCase().split('-')[0];
@@ -1877,13 +1882,38 @@
     return { text, parts };
   }
   function ttsMark(el) {
+    tts.word = null;
     tts.doc?.querySelectorAll('[data-epv-speaking]').forEach((x) => x.removeAttribute('data-epv-speaking'));
     try { tts.doc?.defaultView.CSS.highlights.delete('epv-word'); } catch (e) { /* no highlights */ }
     if (el) el.setAttribute('data-epv-speaking', '');
   }
+  // A chapter lives in one long frame. Compare the word with the visible spread (or scrolling
+  // viewport), then let the paginator find the right page in either direction. No move per word.
+  function ttsFollow(range) {
+    const view = state.view;
+    const frame = tts.doc?.defaultView?.frameElement;
+    if (!frame || !view || view.isFixedLayout) return;
+    const { size, scrollProp } = view.renderer;
+    if (!size) return;
+    const word = [...range.getClientRects()].find((r) => r.width && r.height);
+    if (!word) return;
+    const origin = frame.getBoundingClientRect();
+    const bounds = view.renderer.getBoundingClientRect();
+    if (scrollProp === 'scrollLeft') {
+      // On wide screens the outer margins can be wider than a column. They clip the next page.
+      const left = bounds.left + (bounds.width - size) / 2;
+      const x = origin.left + word.left + word.width / 2;
+      if (x >= left && x < left + size) return;
+    } else {
+      const bottom = Math.min(bounds.bottom, $('viewHost').getBoundingClientRect().bottom,
+        foot.classList.contains('up') ? foot.getBoundingClientRect().top : Infinity);
+      if (origin.top + word.top >= bounds.top - 1 && origin.top + word.bottom <= bottom + 1) return;
+    }
+    view.renderer.scrollToAnchor(range);
+  }
   function ttsWord(speech, index, length) {
     const win = tts.doc?.defaultView;
-    if (!win?.CSS?.highlights || !win.Highlight) return;
+    if (!win || index < 0 || index >= speech.text.length) return;
     const at = (k) => {
       for (let p = speech.parts.length - 1; p >= 0; p--) {
         if (speech.parts[p].start <= k) return [speech.parts[p].node, Math.min(k - speech.parts[p].start, speech.parts[p].node.length)];
@@ -1894,13 +1924,16 @@
     let len = length;
     if (!len) len = (/^\S+/.exec(speech.text.slice(index)) || [''])[0].length;
     const to = at(index + len);
-    if (!from || !to) return;
+    if (!from || !to || !len) return;
     const r = tts.doc.createRange();
     r.setStart(...from);
     r.setEnd(...to);
-    win.CSS.highlights.set('epv-word', new win.Highlight(r));
+    tts.offset = index;
+    tts.word = r;
+    if (win.CSS?.highlights && win.Highlight) win.CSS.highlights.set('epv-word', new win.Highlight(r));
+    ttsFollow(r);
   }
-  function ttsSpeak(i) {
+  function ttsSpeak(i, offset = 0) {
     const s = synth();
     if (!tts.on || !s) return;
     if (i >= tts.blocks.length) {
@@ -1915,19 +1948,32 @@
       return;
     }
     tts.i = Math.max(0, i);
+    tts.offset = offset;
     const el = tts.blocks[tts.i];
     const speech = speechOf(el);
     ttsMark(el);
-    const r = tts.doc.createRange();
-    r.selectNodeContents(el);
-    state.view?.renderer?.scrollToAnchor?.(r);
-    const u = new SpeechSynthesisUtterance(speech.text);
+    if (offset) ttsWord(speech, offset);
+    else {
+      const r = tts.doc.createRange();
+      r.selectNodeContents(el);
+      state.view?.renderer?.scrollToAnchor?.(r);
+    }
+    if (tts.paused) return;
+    const u = new SpeechSynthesisUtterance(speech.text.slice(offset));
     const voice = ttsVoice();
     try { if (voice) u.voice = voice; } catch (e) { /* not one of the browser's voices */ }
     u.lang = voice?.lang || [].concat(state.book?.metadata?.language || [])[0] || 'he-IL';
     u.rate = Number(store.get('epv.rate')) || 1;
-    u.addEventListener('boundary', (e) => { if (tts.utter === u && e.name !== 'sentence') ttsWord(speech, e.charIndex, e.charLength); });
-    u.addEventListener('end', () => { if (tts.utter === u && tts.on) ttsSpeak(tts.i + 1); });
+    u.addEventListener('boundary', (e) => {
+      if (tts.utter === u && !tts.paused && e.name !== 'sentence') ttsWord(speech, offset + e.charIndex, e.charLength);
+    });
+    u.addEventListener('end', () => {
+      if (tts.utter !== u) return;
+      tts.utter = null;
+      if (!tts.paused) ttsSpeak(tts.i + 1);
+    });
+    // Some engines cancel the utterance on pause. Resume from the last word they reported.
+    u.addEventListener('error', () => { if (tts.utter === u && tts.paused) tts.utter = null; });
     tts.utter = u;
     s.speak(u);
   }
@@ -1954,6 +2000,7 @@
     renderTts();
     $('ttsBar').hidden = false;
     $('btnTts').setAttribute('aria-pressed', 'true');
+    if (document.activeElement === $('btnTts')) $('ttsPause').focus({ preventScroll: true });
     if (!ttsVoices().length) toast('אין במחשב קול להקראה בשפה של הספר — מוקרא בקול אחר');
     ttsSpeak(from);
   }
@@ -1966,23 +2013,26 @@
     tts.waitNext = false;
     tts.utter = null;
     synth()?.cancel();
+    if (synth()?.paused) synth().resume();
     ttsMark(null);
+    if ($('ttsBar').contains(document.activeElement)) {
+      ($('btnTts').offsetWidth ? $('btnTts') : $('btnFile')).focus({ preventScroll: true });
+    }
     $('ttsBar').hidden = true;
     $('btnTts').setAttribute('aria-pressed', 'false');
   }
   function ttsJump(step) {
-    if (!tts.on) return;
+    if (!tts.on || tts.waitNext) return;
     tts.utter = null;
     synth().cancel();
-    tts.paused = false;
-    renderTts();
-    ttsSpeak(Math.min(tts.blocks.length - 1, Math.max(0, tts.i + step)));
+    ttsSpeak(Math.min(tts.blocks.length - 1, Math.max(0, tts.i + step)), step ? 0 : tts.offset);
   }
   function ttsPause() {
     if (!tts.on) return;
     if (tts.paused) {
       tts.paused = false;
       synth().resume();
+      if (!tts.utter && !tts.waitNext) ttsSpeak(tts.i, tts.offset);
     } else {
       tts.paused = true;
       synth().pause();
@@ -1991,6 +2041,7 @@
   }
   function renderTts() {
     $('ttsPause').textContent = tts.paused ? 'המשך' : 'השהה';
+    $('ttsPause').toggleAttribute('data-paused', tts.paused);
     $('ttsRate').value = store.get('epv.rate') || '1';
     const voices = ttsVoices();
     const now = ttsVoice();
@@ -2012,7 +2063,7 @@
   $('ttsPause').addEventListener('click', ttsPause);
   $('ttsPrev').addEventListener('click', () => ttsJump(-1));
   $('ttsNext').addEventListener('click', () => ttsJump(1));
-  // speed and voice take effect from the paragraph being read, read again
+  // Changing speed or voice keeps the last known word and the pause state.
   $('ttsRate').addEventListener('change', () => { store.set('epv.rate', $('ttsRate').value); ttsJump(0); });
   $('ttsVoice').addEventListener('change', () => { store.set('epv.voice', $('ttsVoice').value); ttsJump(0); });
   $('ttsSleep').addEventListener('change', () => {
@@ -2034,9 +2085,10 @@
     // the book's frame)
     doc.addEventListener('pointerdown', dismissPopovers);
     if (tts.on && tts.waitNext) {
-      tts.waitNext = false;
-      tts.doc = doc;
       requestAnimationFrame(() => {
+        if (!tts.on || !tts.waitNext || !doc.defaultView) return;
+        tts.waitNext = false;
+        tts.doc = doc;
         tts.blocks = speakable(doc);
         ttsSpeak(0);
       });
@@ -2155,7 +2207,14 @@
       case 'ArrowUp': scrolled ? view.prev(80) : view.prev(); break;
       case 'PageDown': view.next(); break;
       case 'PageUp': view.prev(); break;
-      case ' ': e.shiftKey ? view.prev() : view.next(); break;
+      case ' ':
+        if (tts.on && !e.shiftKey) {
+          if (e.defaultPrevented || e.isComposing || t.isContentEditable || t.closest?.('input, textarea, select, a[href], [role="button"]')
+            || document.querySelector('[popover]:popover-open, dialog[open]')) return;
+          if (!e.repeat) ttsPause();
+        } else if (e.shiftKey) view.prev();
+        else view.next();
+        break;
       case 'Home': view.goTo(0); break;
       case 'Escape': if (!document.body.classList.contains('clean')) return; setClean(false); break;
       default:
@@ -3123,7 +3182,7 @@
   // the pointer's height in this page (from a chapter's frame: the frame's top added)
   function footNear(y) {
     if (!state.book || footPinned()) return;
-    const r = $('stage').getBoundingClientRect();
+    const r = (tts.on ? foot : $('stage')).getBoundingClientRect();
     if (y > r.bottom - 56 && y <= r.bottom) footUp(true, footByClick);
     else if (foot.classList.contains('up') && !footByClick && !footHeld() && !footTimer) {
       footTimer = setTimeout(() => {
