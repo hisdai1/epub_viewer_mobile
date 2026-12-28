@@ -1417,6 +1417,9 @@
     $('searchResults').replaceChildren();
     $('searchResults').hidden = true;
     $('searchStatus').hidden = true;
+    $('searchNear').hidden = true;
+    $('replaceOpen').hidden = true;
+    closeReplace();
   }
   async function runSearch(query) {
     clearSearch();
@@ -1466,7 +1469,10 @@
       if (run === searchRun) status.textContent = 'החיפוש נכשל: ' + reason(e);
       return;
     }
-    if (run === searchRun) status.textContent = count ? 'נמצאו ' + count : 'לא נמצא';
+    if (run !== searchRun) return;
+    status.textContent = count ? 'נמצאו ' + count : 'לא נמצא';
+    $('replaceOpen').hidden = !count || !canReplace();
+    offerNear(query.trim(), run);
   }
   $('searchInput').addEventListener('input', () => {
     clearTimeout(searchTimer);
@@ -5156,6 +5162,7 @@
         epvEdit.settle(a.session, a.para);
         if (!ed.orig.has(a.href)) ed.orig.set(a.href, ed.texts.get(a.href));
         ed.texts.set(a.href, text);
+        bookWords = null;
         if (text === ed.orig.get(a.href)) ed.pending.delete(a.href);
         else ed.pending.set(a.href, text);
         ed.touched.add(a.para);
@@ -5428,6 +5435,9 @@
       for (const el of c.doc.querySelectorAll('[data-epv-fix]')) el.removeAttribute('data-epv-fix');
     }
     state.editing = null;
+    repDone = null;
+    bookWords = null;
+    if (rep) renderReplaceDo();
     $('editBar').hidden = true;
     $('editSave').textContent = 'שמור בספר';
     document.body.classList.remove('editing');
@@ -5524,6 +5534,379 @@
   }
   $('editSave').addEventListener('click', saveEdit);
   $('editCancel').addEventListener('click', closeEdit);
+
+  // ---------- replacing words in the whole book ----------
+  // From the search of a book: "החלפה בכל הספר…" finds the words searched for as whole words in every chapter
+  // (replace.js), with the letters a Hebrew word may have before it, and offers the words of the book close to them
+  // in meaning (words.js) - each with what to put in its place, none of them marked. Every place is shown as it is
+  // and as it will be, and can be left out. "החלף" puts them all into the editing of the book (beginEdit), as if
+  // each paragraph was edited by hand: nothing is written until "שמור בספר", and the last replacing can be undone.
+  //
+  // rep: { query, forms: [{ word, prefix, on, to, head }], places: [{ index, href, number, text, hit, form, off }],
+  // shown: how many places are listed }
+  const PLACES = 200;    // listed at a time
+  let rep = null;
+  let repRun = 0;
+  let repDone = null;    // the last replacing, to be undone: { ed, chapters, count }
+  let bookWords = null;  // { source, counts }: the words of the book, counted once - again after a change
+  const canReplace = () => !!state.book && !state.book.pdf && !!state.view && !state.view.isFixedLayout;
+  const oneWord = (q) => /^[א-ת]{2,}$/.test(epvReplace.plain(q).s);
+
+  // every chapter, as its text stands now (with the changes not saved yet), one after another
+  async function* chaptersNow(stop) {
+    for (const [index, section] of state.book.sections.entries()) {
+      if (!section.createDocument) continue;
+      const doc = await section.createDocument();
+      if (stop()) return;
+      if (!doc?.body) continue;
+      for (const s of doc.querySelectorAll('script')) s.remove();
+      yield { index, href: section.id, doc };
+    }
+  }
+  async function wordsOfBook(stop) {
+    if (bookWords?.source === state.source) return bookWords.counts;
+    const source = state.source;
+    const counts = new Map();
+    for await (const { doc } of chaptersNow(stop)) epvReplace.countWords(doc.body, counts);
+    if (stop()) return null;
+    bookWords = { source, counts };
+    return counts;
+  }
+  // The words of the book close in meaning to the one word searched for, under what was found.
+  async function offerNear(query, run) {
+    if (!canReplace() || !oneWord(query)) return;
+    const stop = () => run !== searchRun;
+    try {
+      if (!(await epvWords.ready()) || stop()) return;
+      const counts = await wordsOfBook(stop);
+      if (!counts) return;
+      const list = (await epvWords.near(epvReplace.plain(query).s, counts)).filter((x) => !x.form);
+      if (stop()) return;
+      const box = $('searchNear');
+      box.replaceChildren('קרובות במשמעות:', ...list.map(({ word }) => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.dataset.word = word;
+        b.append(word);
+        return b;
+      }));
+      box.hidden = !list.length;
+    } catch (e) { console.error(e); }
+  }
+  $('searchNear').addEventListener('click', (e) => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    $('searchInput').value = b.dataset.word;
+    $('searchInput').focus();
+    runSearch(b.dataset.word);
+  });
+
+  function closeReplace() {
+    repRun++;
+    rep = null;
+    $('replacePane').hidden = true;
+    $('replaceOpen').setAttribute('aria-expanded', 'false');
+  }
+  async function openReplace() {
+    const query = $('searchInput').value.trim();
+    if (!query || !canReplace()) return;
+    editPause();
+    state.view.clearSearch?.();   // the places outlined on the page: the text under them is about to change
+    $('replaceTo').value = '';
+    $('replacePane').hidden = false;
+    $('replaceOpen').setAttribute('aria-expanded', 'true');
+    $('replaceTo').focus();
+    await scanReplace(query);
+  }
+  // The places in the book, read again: with `kept`, the words marked and what replaces them stay.
+  async function scanReplace(query, kept) {
+    const run = ++repRun;
+    const stop = () => run !== repRun || !canReplace();
+    rep = null;
+    renderReplace();
+    const plain = epvReplace.plain(query).s;
+    try {
+      let near = [];
+      if (oneWord(query) && await epvWords.ready() && !stop()) near = await epvWords.near(plain, (await wordsOfBook(stop)) || new Map());
+      if (stop()) return;
+      const words = [query, ...near.map((x) => x.word)];
+      // letters before a short word often make another word ("לב" in "שלב"): then they are not marked at first
+      const forms = [{ word: query, prefix: false, on: true }, { word: query, prefix: true, on: plain.length > 3 }];
+      for (const x of near) forms.push({ word: x.word, near: true, on: false, to: '', head: x.form ? 'צורות אחרות של המילה' : 'מילים קרובות במשמעות' });
+      const places = [];
+      for await (const { index, href, doc } of chaptersNow(stop)) {
+        for (const { number, text, hits } of epvReplace.find(doc.body, words)) {
+          for (const hit of hits) {
+            const form = forms.find((f) => f.word === hit.word && (f.near || f.prefix === !!hit.prefix));
+            places.push({ index, href, number, text, hit, form, off: false });
+          }
+        }
+      }
+      if (stop()) return;
+      for (const f of forms) {
+        const was = kept?.find((k) => k.word === f.word && !!k.prefix === !!f.prefix);
+        if (was) Object.assign(f, { on: was.on, to: was.to });
+        f.count = places.filter((p) => p.form === f).length;
+        f.seen = [...new Set(places.filter((p) => p.form === f).map((p) => p.hit.prefix + p.hit.word))];
+      }
+      rep = { query, forms: forms.filter((f) => f.count), places, shown: PLACES };
+    } catch (e) {
+      console.error(e);
+      if (!stop()) toast('הספר לא נקרא: ' + reason(e), 'error');
+      return;
+    }
+    renderReplace();
+  }
+  const toOf = (form) => (form.near ? form.to : $('replaceTo').value.trim());
+  const chosen = () => (rep?.places || []).filter((p) => p.form.on && !p.off && toOf(p.form));
+
+  function renderReplace() {
+    const forms = $('replaceForms');
+    forms.replaceChildren();
+    if (!rep) {
+      forms.textContent = 'קורא את הספר…';
+      $('replacePlaces').replaceChildren();
+      renderReplaceDo();
+      return;
+    }
+    let head = '';
+    rep.forms.forEach((f, i) => {
+      const name = f.head || 'מה להחליף';
+      if (name !== head) {
+        const h = document.createElement('div');
+        h.className = 'replace-head';
+        h.textContent = head = name;
+        forms.append(h);
+      }
+      const row = document.createElement('div');
+      row.className = 'replace-form';
+      const box = document.createElement('input');
+      box.type = 'checkbox';
+      box.id = 'replaceForm' + i;
+      box.checked = f.on;
+      const label = document.createElement('label');
+      label.htmlFor = box.id;
+      label.textContent = f.prefix ? 'עם אותיות לפניה: ' + f.seen.slice(0, 4).join(', ') + (f.seen.length > 4 ? '…' : '') : f.word;
+      const n = document.createElement('small');
+      n.textContent = f.count;
+      row.append(box, label, n);
+      if (f.near) {   // a word of its own, with what replaces it: "חברים" is not replaced as "חבר" is
+        const to = document.createElement('input');
+        to.type = 'text';
+        to.dir = 'auto';
+        to.autocomplete = 'off';
+        to.value = f.to;
+        to.hidden = !f.on;
+        to.setAttribute('aria-label', 'להחליף את „' + f.word + '” ב־');
+        to.placeholder = 'להחליף ב־';
+        to.addEventListener('input', () => { f.to = to.value.trim(); renderPlaces(); });
+        row.append(to);
+        box.addEventListener('change', () => { to.hidden = !box.checked; if (box.checked) to.focus(); });
+      }
+      box.addEventListener('change', () => { f.on = box.checked; renderPlaces(); });
+      forms.append(row);
+    });
+    if (!rep.forms.length) forms.textContent = '„' + rep.query + '” לא נמצא בספר כמילה שלמה.';
+    renderPlaces();
+  }
+  function renderReplaceDo() {
+    const n = chosen().length;
+    $('replaceDo').disabled = !n || !!state.editing?.saving || !!state.editing?.replacing;
+    $('replaceDo').textContent = !n ? 'החלף' : n === 1 ? 'החלף מקום אחד' : 'החלף ' + n + ' מקומות';
+    const done = repDone && repDone.ed === state.editing ? repDone : null;
+    $('replaceDone').hidden = !done;
+    if (done) $('replaceDone').firstElementChild.textContent = (done.count === 1 ? 'הוחלף מקום אחד' : 'הוחלפו ' + done.count + ' מקומות') + ' · עוד לא נשמר בקובץ';
+  }
+  function renderPlaces() {
+    const list = $('replacePlaces');
+    list.replaceChildren();
+    renderReplaceDo();
+    const all = rep.places.filter((p) => p.form.on);
+    let chapter = -1;
+    for (const p of all.slice(0, rep.shown)) {
+      if (p.index !== chapter) {
+        chapter = p.index;
+        const h = document.createElement('div');
+        h.className = 'replace-head';
+        h.textContent = state.view.getProgressOf(p.index)?.tocItem?.label?.trim() || '—';
+        list.append(h);
+      }
+      const row = document.createElement('div');
+      row.className = 'replace-place';
+      const box = document.createElement('input');
+      box.type = 'checkbox';
+      box.checked = !p.off;
+      const { start, end, from, prefix } = p.hit;
+      const a = Math.max(0, p.text.lastIndexOf(' ', from - 30) + 1);
+      const z = p.text.indexOf(' ', end + 30);
+      const go = document.createElement('button');
+      go.type = 'button';
+      go.dir = 'auto';
+      const was = document.createElement('del');
+      was.textContent = p.text.slice(from, end);
+      const to = toOf(p.form);
+      const now = document.createElement('ins');
+      now.textContent = to ? p.text.slice(from, start) + epvReplace.joined(prefix, to) : '';
+      go.append((a ? '…' : '') + p.text.slice(a, from), was, ...(to ? [' ', now] : []), p.text.slice(end, z < 0 ? undefined : z) + (z < 0 ? '' : '…'));
+      go.title = 'למקום בספר';
+      go.addEventListener('click', () => goPlace(p));
+      box.setAttribute('aria-label', 'להחליף כאן: ' + was.textContent);
+      box.addEventListener('change', () => { p.off = !box.checked; renderReplaceDo(); });
+      row.append(box, go);
+      list.append(row);
+    }
+    if (all.length > rep.shown) {
+      const more = document.createElement('button');
+      more.type = 'button';
+      more.className = 'btn';
+      more.textContent = 'הצג עוד (' + (all.length - rep.shown) + ')';
+      more.addEventListener('click', () => { rep.shown += PLACES; renderPlaces(); });
+      list.append(more);
+    }
+  }
+  async function goPlace(p) {
+    editPause();
+    try {
+      const section = state.book.sections[p.index];
+      const doc = await section.createDocument();
+      for (const s of doc.querySelectorAll('script')) s.remove();
+      const para = doc.body.querySelectorAll('*')[p.number];
+      const cfi = foliate.CFI.joinIndir(section.cfi ?? foliate.CFI.fake.fromIndex(p.index), foliate.CFI.fromRange(epvReplace.rangeOf(para, p.hit)));
+      if (innerWidth <= 820) setSide(false);
+      await state.view?.goTo(cfi);
+    } catch (e) { console.error(e); toast('המקום לא נמצא בספר', 'error'); }
+  }
+
+  const shownDoc = (href) => (state.view?.renderer?.getContents?.() || []).find((c) => hrefOfDoc(c.doc) === href)?.doc;
+  // the paragraph's record in the editing: its words before the first change and now (as leavePara keeps it)
+  function recordFix(ed, href, para, shown, before, after) {
+    let fix = para.dataset.epvFix ? ed.fixes.find((f) => String(f.id) === para.dataset.epvFix) : ed.fixes.find((f) => f.href === href && f.after === before);
+    const was = fix ? fix.after : null;
+    if (!fix) {
+      fix = { id: ed.nextId++, href, before, after };
+      ed.fixes.push(fix);
+    }
+    fix.after = after;
+    if (shown) para.dataset.epvFix = String(fix.id);
+    return { fix, was };
+  }
+
+  async function replaceNow() {
+    const list = chosen().map((p) => ({ ...p, to: toOf(p.form) }));
+    if (!list.length || state.editing?.saving || state.editing?.replacing) return;
+    const kept = rep.forms.map(({ word, prefix, on, to }) => ({ word, prefix, on, to }));
+    const query = rep.query;
+    const ed = beginEdit();
+    if (!ed) return;
+    ed.replacing = true;
+    renderReplaceDo();
+    const chapters = [];
+    const failed = [];
+    let count = 0;
+    try {
+      for (const href of new Set(list.map((p) => p.href))) {
+        const here = list.filter((p) => p.href === href);
+        const index = here[0].index;
+        const type = state.book.resources?.manifest?.find((m) => m.href === href)?.mediaType || 'application/xhtml+xml';
+        await chapterText(href);
+        const read = await state.book.sections[index].createDocument();
+        for (const s of read.querySelectorAll('script')) s.remove();
+        if (state.editing !== ed) return;
+        // from here to the end of the chapter nothing waits: the page and the text cannot change meanwhile
+        leavePara(true);
+        const shown = shownDoc(href);
+        const doc = shown || read;
+        const all = doc.body.querySelectorAll('*');
+        const numbers = [...new Set(here.map((p) => p.number))];
+        const paras = numbers.map((number) => ({ number, para: all[number], hits: here.filter((p) => p.number === number) }));
+        const start = ed.texts.get(href);
+        let text = start;
+        const done = [];
+        try {
+          if (typeof text !== 'string') throw new epvEdit.EditError('המקור של הפרק לא נמצא בספר');
+          if (paras.some((x) => !x.para || !epvReplace.find(doc.body, [...new Set(x.hits.map((p) => p.hit.word))]).some((f) => f.para === x.para && f.text === x.hits[0].text))) {
+            throw new epvEdit.EditError('הטקסט השתנה מאז החיפוש');
+          }
+          // a paragraph inside another (in an item of a list) waits for the next round
+          let left = paras;
+          while (left.length) {
+            const now = left.filter((x) => !left.some((y) => y !== x && y.para.contains(x.para)));
+            for (const x of now) done.push(Object.assign(x, { kept: epvReplace.keep(x.para), before: x.para.textContent, nodes: [...x.para.childNodes].map((n) => n.cloneNode(true)) }));
+            text = epvEdit.changeMany(doc.body, now.map((x) => x.para), text, type,
+              (para) => epvReplace.put(para, now.find((x) => x.para === para).hits.map((p) => ({ ...p.hit, to: p.to }))));
+            left = left.filter((x) => !now.includes(x));
+          }
+        } catch (e) {
+          console.error(e);
+          for (const x of done.reverse()) epvReplace.putBack(x.para, x.kept);
+          failed.push((state.view.getProgressOf(index)?.tocItem?.label?.trim() || href) + ' — ' + reason(e));
+          continue;
+        }
+        if (!ed.orig.has(href)) ed.orig.set(href, start);
+        ed.texts.set(href, text);
+        if (text === ed.orig.get(href)) ed.pending.delete(href);
+        else ed.pending.set(href, text);
+        for (const x of done) {
+          if (shown) {
+            if (!ed.origNodes.has(x.para)) ed.origNodes.set(x.para, x.nodes);
+            ed.touched.add(x.para);
+          }
+          Object.assign(x, recordFix(ed, href, x.para, !!shown, x.before, x.para.textContent));
+        }
+        chapters.push({ href, before: start, after: text, paras: done.map(({ number, kept, fix, was }) => ({ number, kept, fix, was })) });
+        count += here.length;
+      }
+    } finally {
+      ed.replacing = false;
+    }
+    if (count) {
+      repDone = { ed, chapters, count };
+      bookWords = null;
+    }
+    editChanged();
+    if (failed.length) toast('לא הוחלף ב' + (failed.length === 1 ? 'פרק אחד' : '־' + failed.length + ' פרקים') + ': ' + failed[0], 'error');
+    await scanReplace(query, kept);
+  }
+
+  // The last replacing undone: each chapter back to its text before it - unless it was edited since.
+  async function undoReplace() {
+    const done = repDone;
+    const ed = state.editing;
+    if (!done || done.ed !== ed || ed.saving || ed.replacing) return;
+    leavePara(true);
+    const later = done.chapters.filter((c) => ed.texts.get(c.href) !== c.after);
+    if (later.length) {
+      toast('אחרי ההחלפה תוקנו פסקאות באותם פרקים, ולכן אי אפשר לבטל אותה לבדה. „סגור” בלי לשמור מחזיר את כל הספר.', 'error');
+      return;
+    }
+    for (const c of done.chapters) {
+      ed.texts.set(c.href, c.before);
+      if (c.before === ed.orig.get(c.href)) ed.pending.delete(c.href);
+      else ed.pending.set(c.href, c.before);
+      const all = shownDoc(c.href)?.body.querySelectorAll('*');
+      for (const x of [...c.paras].reverse()) {
+        if (x.was === null) ed.fixes.splice(ed.fixes.indexOf(x.fix), 1);
+        else x.fix.after = x.was;
+        const para = all?.[x.number];
+        if (!para) continue;
+        epvReplace.putBack(para, x.kept);
+        if (x.was === null) delete para.dataset.epvFix;
+      }
+    }
+    repDone = null;
+    bookWords = null;
+    editChanged();
+    if (rep) await scanReplace(rep.query, rep.forms.map(({ word, prefix, on, to }) => ({ word, prefix, on, to })));
+  }
+  $('replaceOpen').addEventListener('click', openReplace);
+  $('replaceClose').addEventListener('click', () => { closeReplace(); runSearch($('searchInput').value); $('searchInput').focus(); });
+  $('replacePane').addEventListener('submit', (e) => { e.preventDefault(); replaceNow(); });
+  $('replacePane').addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') { e.preventDefault(); $('replaceClose').click(); }
+    if (!((e.metaKey || e.ctrlKey) && e.code === 'KeyS')) e.stopPropagation();
+  });
+  $('replaceTo').addEventListener('input', () => { if (rep) renderPlaces(); });
+  $('replaceUndo').addEventListener('click', undoReplace);
 
   // ---------- a fix in a book claude_translate builds ----------
   // Such a book is built again from claude_translate's own text, and a build overwrites it, so a fix is

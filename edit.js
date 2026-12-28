@@ -229,6 +229,80 @@ window.epvEdit = (() => {
     if (a.count !== b.count || a.text !== b.text) throw new EditError('הבדיקה נכשלה: השינוי נגע גם מחוץ לפסקה');
   }
 
+  // Where the content of every element is in the text, by its number in document order: one reading of the tags.
+  function allRanges(text) {
+    const out = [];
+    const open = [];
+    for (const tag of scanTags(text, false)) {
+      if (!tag.close) {
+        const r = { open: tag, contentStart: tag.end, contentEnd: tag.end };
+        out.push(r);
+        if (!tag.selfClosing) open.push(r);
+      } else {
+        const r = open.pop();
+        if (!r || r.open.name !== tag.name) throw new EditError('מבנה הפרק לא נקרא (תגית לא נסגרה)');
+        r.contentEnd = tag.start;
+      }
+    }
+    if (open.length) throw new EditError('מבנה הפרק לא נקרא (תגית לא נסגרה)');
+    return out;
+  }
+
+  // Many paragraphs of a chapter changed at once (reader.js: replacing in the whole book): as prepare, commit and
+  // verify, with the chapter read once and checked once, however many they are. change(paragraph) changes the
+  // text of a paragraph shown, and only its text; no paragraph may be inside another. Back: the chapter's new
+  // source. When anything does not match, an EditError - what was changed in `body` is the caller's to put back.
+  function changeMany(body, paras, sourceText, mediaType, change) {
+    const srcDoc = /xml/.test(mediaType || '') ? parse(sourceText, true) : null;
+    if (!srcDoc) throw new EditError('עריכה אפשרית רק בפרקים שכתובים ב־XHTML תקין');
+    const shownAll = [...body.querySelectorAll('*')];
+    const srcAll = [...srcDoc.body.querySelectorAll('*')].filter((e) => e.localName !== 'script');
+    if (shownAll.length !== srcAll.length || shownAll.some((e, i) => e.localName !== srcAll[i].localName)) {
+      throw new EditError('הפרק המוצג אינו תואם למקור שלו');
+    }
+    const srcOf = new Map(shownAll.map((e, i) => [e, srcAll[i]]));
+    const numberOf = new Map([...srcDoc.querySelectorAll('*')].map((e, i) => [e, i]));
+    const ranges = allRanges(sourceText);
+    if (ranges.length !== numberOf.size) throw new EditError('הפרק המוצג אינו תואם למקור שלו');
+    const cuts = [];
+    for (const para of paras) {
+      const srcEl = srcOf.get(para);
+      const range = srcEl && ranges[numberOf.get(srcEl)];
+      if (!range || range.open.local !== srcEl.localName) throw new EditError('הפסקה לא נמצאה במקור של הפרק');
+      if (range.open.selfClosing || srcEl.querySelector('script')) throw new EditError('בפסקה יש תסריט, ולכן אי אפשר לערוך אותה');
+      if (srcEl.textContent !== para.textContent) throw new EditError('הטקסט המוצג אינו תואם למקור');
+      change(para);
+      const fresh = srcEl.cloneNode(false);
+      rebuild(fresh, para, srcOf, srcDoc);
+      const inner = innerOf(new XMLSerializer().serializeToString(fresh)).replace(/\s+xmlns(?::([\w.-]+))?="([^"]*)"/g,
+        (decl, prefix, uri) => (srcEl.lookupNamespaceURI(prefix || null) === uri ? '' : decl));
+      cuts.push({ number: numberOf.get(srcEl), start: range.contentStart, end: range.contentEnd, inner, expected: para.textContent });
+    }
+    cuts.sort((a, b) => a.start - b.start);
+    if (cuts.some((c, i) => i && c.start < cuts[i - 1].end)) throw new EditError('הפסקאות נמצאות זו בתוך זו');
+    let text = '';
+    let at = 0;
+    for (const c of cuts) {
+      text += sourceText.slice(at, c.start) + c.inner;
+      at = c.end;
+    }
+    text += sourceText.slice(at);
+
+    // the same chapter: each paragraph holds what it should, and outside them nothing changed
+    const doc = parse(text, true);
+    if (!doc) throw new EditError('הטקסט החדש שבר את מבנה הפרק');
+    const was = [...srcDoc.querySelectorAll('*')];
+    const now = [...doc.querySelectorAll('*')];
+    if (was.length !== now.length || was.some((e, i) => e.nodeName !== now[i].nodeName)) throw new EditError('הבדיקה נכשלה: מבנה הפרק השתנה');
+    for (const c of cuts) {
+      if (now[c.number].textContent !== c.expected) throw new EditError('הבדיקה נכשלה: הטקסט שנשמר אינו הטקסט שנכתב');
+      was[c.number].replaceChildren();
+      now[c.number].replaceChildren();
+    }
+    if (srcDoc.documentElement.outerHTML !== doc.documentElement.outerHTML) throw new EditError('הבדיקה נכשלה: השינוי נגע גם מחוץ לפסקאות');
+    return text;
+  }
+
   // Taking an element out of a chapter - a picture, with its frame when the frame holds nothing else (reader.js:
   // pictureUnit). The shown element is matched to the source as a paragraph is (prepare), and the source text
   // from its start tag to the end of its end tag is cut out: every other character stays. The result is parsed
@@ -261,5 +335,5 @@ window.epvEdit = (() => {
     return { text, refs };
   }
 
-  return { BLOCKS, paragraphOf, prepare, commit, settle, cut, scanTags, elementRange, EditError };
+  return { BLOCKS, paragraphOf, prepare, commit, settle, changeMany, cut, scanTags, elementRange, EditError };
 })();

@@ -398,6 +398,42 @@ body:not(.has-book) #flowSeg { visibility: hidden; }
 #searchStatus { margin: 4px 14px 6px; color: var(--text-muted); font-size: 12px; }
 #searchResults { flex: 1; overflow: auto; padding: 0 6px 16px; }
 #side:has(#searchResults:not([hidden])) #toc { display: none; }
+/* the close words, each a button that searches for it; and replacing, which takes the results' place */
+#searchNear { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 2px 14px 8px; color: var(--text-muted); font-size: 12px; }
+#searchNear button { min-height: 26px; padding: 2px 9px; border: 1px solid var(--border-strong); border-radius: 13px; background: var(--bg); color: var(--text); font: inherit; font-size: 12.5px; cursor: pointer; }
+#searchNear button:hover { background: var(--surface-2); }
+#searchNear button:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
+#searchNear small, .replace-form small { color: var(--text-muted); font-size: 11.5px; font-variant-numeric: tabular-nums; }
+#replaceOpen { align-self: flex-start; margin: 0 14px 8px; }
+#replacePane { flex: 1; min-height: 0; overflow: auto; margin: 0; padding: 4px 14px 16px; font-size: 13px; }
+#replacePane > label { display: block; margin-bottom: 4px; color: var(--text-muted); font-size: 12px; }
+#replacePane input[type="text"] { width: 100%; padding: 6px 10px; border: 1px solid var(--border-strong); border-radius: 8px; background: var(--bg); color: var(--text); font: inherit; font-size: 13.5px; }
+#replacePane input[type="text"]:focus { outline: 2px solid var(--primary); outline-offset: -1px; border-color: transparent; }
+#side:has(#replacePane:not([hidden])) :is(#searchResults, #searchNear, #replaceOpen, #searchStatus) { display: none; }
+.replace-head { margin: 14px 0 4px; color: var(--text-muted); font-size: 12px; font-weight: 600; }
+.replace-form { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 2px 8px; padding: 5px 0; }
+.replace-form label { overflow-wrap: anywhere; cursor: pointer; }
+.replace-form input[type="checkbox"], .replace-place input { width: 16px; height: 16px; margin: 0; accent-color: var(--primary); }
+.replace-form input[type="text"] { grid-column: 2 / -1; margin-top: 3px; }
+.replace-do, #replaceDone { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 12px 0; }
+#replaceDone { padding: 8px 10px; border-radius: 8px; background: var(--primary-soft); }
+#replaceDone span { flex: 1 0 100%; }
+.replace-place { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: 8px; padding: 6px 0; }
+.replace-place input { margin-top: 3px; }
+.replace-place button { padding: 0; border: 0; background: none; color: var(--text); font: inherit; line-height: 1.5; text-align: start; overflow-wrap: anywhere; cursor: pointer; }
+.replace-place button:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; border-radius: 3px; }
+.replace-place del { color: var(--text-muted); }
+.replace-place ins { background: var(--primary-light); border-radius: 2px; padding: 0 2px; text-decoration: none; }
+.replace-place:has(input:not(:checked)) ins { display: none; }
+.replace-place:has(input:not(:checked)) del { color: inherit; text-decoration: none; }
+/* on a phone the bar of the editing lies over the end of this list */
+@media (max-width: 820px) { body.editing #replacePane { padding-bottom: 96px; } }
+@media (pointer: coarse) {
+  #searchNear button { min-height: 36px; }
+  .replace-form, .replace-place { min-height: 40px; }
+  .replace-form input[type="checkbox"], .replace-place input { width: 20px; height: 20px; }
+  #replacePane input[type="text"] { font-size: 16px; }
+}
 .search-group { margin: 10px 10px 4px; color: var(--text-muted); font-size: 12px; font-weight: 600; }
 .search-hit {
   display: block;
@@ -1294,7 +1330,7 @@ details[open] > .card-ch-head::before { transform: translateY(-1px) rotate(-90de
 .side-tabs button { flex: 1; padding: 4px 6px; border: 0; border-radius: 6px; background: none; color: var(--text-muted); font-size: 12.5px; cursor: pointer; }
 .side-tabs button[aria-pressed="true"] { background: var(--surface); color: var(--text); font-weight: 600; box-shadow: 0 1px 2px oklch(.2 .02 var(--h) / .16); }
 /* three panes, as Readest's: the contents (and the search in the book), the notes and marks, the bookmarks */
-#side:is([data-pane="marks"], [data-pane="bookmarks"], [data-pane="sofar"]) :is(.side-search, #searchStatus, #searchResults, #toc) { display: none !important; }
+#side:is([data-pane="marks"], [data-pane="bookmarks"], [data-pane="sofar"]) :is(.side-search, #searchStatus, #searchNear, #replaceOpen, #replacePane, #searchResults, #toc) { display: none !important; }
 #side:not([data-pane="marks"]):not([data-pane="bookmarks"]) :is(#marksList, #marksTools) { display: none; }
 #side:not([data-pane="sofar"]) #sofar { display: none; }
 /* "עד כאן": the chapters read, each with what is written in it (reader.js: renderSoFar) */
@@ -1589,6 +1625,23 @@ body:not(.has-book) #btnEditBook, body:not(.has-book) #btnHandoff { display: non
       <input id="searchInput" type="search" placeholder="חיפוש בספר" aria-label="חיפוש בספר" autocomplete="off" spellcheck="false">
     </div>
     <div id="searchStatus" hidden></div>
+    <!-- words of the book close in meaning to the word searched for (words.js), and replacing in the whole book
+         (replace.js; reader.js: openReplace) -->
+    <div id="searchNear" hidden></div>
+    <button class="btn" id="replaceOpen" type="button" aria-expanded="false" aria-controls="replacePane" hidden>החלפה בכל הספר…</button>
+    <form id="replacePane" hidden aria-label="החלפת מילים בכל הספר">
+      <label for="replaceTo">להחליף ב־</label>
+      <input id="replaceTo" type="text" dir="auto" autocomplete="off" spellcheck="false">
+      <div id="replaceForms"></div>
+      <div class="replace-do">
+        <button class="btn primary" id="replaceDo" type="submit" disabled>החלף</button>
+        <button class="btn" id="replaceClose" type="button">חזרה לתוצאות</button>
+      </div>
+      <div id="replaceDone" role="status" hidden><span></span>
+        <button class="btn" id="replaceUndo" type="button">בטל את ההחלפה</button>
+      </div>
+      <div id="replacePlaces"></div>
+    </form>
     <div id="searchResults" hidden></div>
     <nav id="toc" aria-label="תוכן העניינים"></nav>
     <div id="marksTools"><button class="btn ghost" id="marksExport" type="button" title="שמירת הסימונים, ההערות והסימניות כקובץ Markdown">ייצוא ל־Markdown</button></div>
@@ -2376,6 +2429,8 @@ body:not(.has-book) #btnEditBook, body:not(.has-book) #btnHandoff { display: non
 <script src="pdfbook.js"></script>
 <script src="book.js"></script>
 <script src="edit.js"></script>
+<script src="words.js"></script>
+<script src="replace.js"></script>
 <script src="claude_translate.js"></script>
 <script src="sync.js"></script>
 <script src="metadata.js"></script>
