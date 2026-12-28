@@ -93,7 +93,11 @@
     el.className = kind;
     el.hidden = false;
     clearTimeout(toastTimer);
+    if (kind === 'wait') return;   // until what it waits for is done: toastOff
     toastTimer = setTimeout(() => { el.hidden = true; }, kind === 'error' ? 6000 : 3200);
+  }
+  function toastOff() {
+    if ($('toast').className === 'wait') $('toast').hidden = true;
   }
   const reason = (e) => (e && e.message) || String(e);
 
@@ -1860,20 +1864,39 @@
   // highlight and paginator. Only the device voice can omit hidden headings in private mode.
   // away: the reader turned to another page. The voice goes on, and the page stays until "חזרה להקראה".
   const tts = { on: false, paused: false, doc: null, section: null, blocks: [], i: 0, offset: 0, word: null, speech: null,
-    utter: null, waitNext: false, audio: null, track: null, pending: null, device: false, away: false };
+    utter: null, waitNext: false, audio: null, track: null, pending: null, device: false, away: false, narrator: '', failed: false };
   // The footer can float over the book, but never over the playback controls.
   new ResizeObserver(() => document.body.style.setProperty('--tts-height', $('ttsBar').offsetHeight + 'px'))
     .observe($('ttsBar'), { box: 'border-box' });
-  const synth = () => window.speechSynthesis;
-  function ttsVoices() {
+  // Two makers of a voice, used the same way: the browser, and in the Mac app also the voices of blue.js.
+  const blue = window.epvBlue;
+  const synth = () => (ownVoice() ? blue : window.speechSynthesis);
+  function ttsLang() {
     const lang = ([].concat(state.book?.metadata?.language || [])[0] || 'he').toLowerCase().split('-')[0];
-    const all = synth()?.getVoices() || [];
-    const mine = all.filter((v) => v.lang.toLowerCase().split('-')[0] === (lang === 'iw' ? 'he' : lang));
+    return lang === 'iw' ? 'he' : lang;
+  }
+  function ttsVoices() {
+    const all = window.speechSynthesis?.getVoices() || [];
+    const mine = all.filter((v) => v.lang.toLowerCase().split('-')[0] === ttsLang());
     return mine.length ? mine : all;
+  }
+  const ownVoices = () => (blue?.here && ttsLang() === 'he' ? blue.voices : []);
+  // The voice chosen - or, in a chapter with no recording, the one whose recording was heard in the chapter before it.
+  function ownVoice() {
+    if (tts.failed) return undefined;   // it did not load: the device's voice, until one is chosen again
+    const all = ownVoices();
+    return (!tts.device && all.find((v) => v.name === tts.narrator)) || all.find((v) => v.voiceURI === store.get('epv.voice'));
   }
   function ttsVoice() {
     const voices = ttsVoices();
-    return voices.find((v) => v.voiceURI === store.get('epv.voice')) || voices.find((v) => v.default) || voices[0] || null;
+    return ownVoice() || voices.find((v) => v.voiceURI === store.get('epv.voice')) || voices.find((v) => v.default) || voices[0] || null;
+  }
+  // Silence, whichever of them is speaking: the voice may have been changed in between.
+  function hush() {
+    const device = window.speechSynthesis;
+    device?.cancel();
+    if (device?.paused) device.resume();
+    blue?.cancel();
   }
   // the paragraphs of a chapter that are shown and have words
   function speakable(doc) {
@@ -2196,8 +2219,9 @@
     else if (tts.away) ttsFollow(ttsPlace());
     else state.view?.renderer?.scrollToAnchor?.(ttsPlace());
     if (tts.paused) return;
-    const u = new SpeechSynthesisUtterance(speech.text.slice(offset));
     const voice = ttsVoice();
+    const own = s === blue;
+    const u = new (own ? blue.Utterance : SpeechSynthesisUtterance)(speech.text.slice(offset));
     try { if (voice) u.voice = voice; } catch (e) { /* not one of the browser's voices */ }
     u.lang = voice?.lang || [].concat(state.book?.metadata?.language || [])[0] || 'he-IL';
     u.rate = Number(store.get('epv.rate')) || 1;
@@ -2210,9 +2234,31 @@
       if (!tts.paused) ttsSpeak(tts.i + 1);
     });
     // Some engines cancel the utterance on pause. Resume from the last word they reported.
-    u.addEventListener('error', () => { if (tts.utter === u && tts.paused) tts.utter = null; });
+    u.addEventListener('error', () => {
+      if (tts.utter !== u) return;
+      if (tts.paused || own) tts.utter = null;
+      if (!own) return;
+      tts.failed = true;
+      toast(`הקול של ${voice.name} לא נטען. ההקראה ממשיכה בקול המכשיר. אפשר לבחור בו שוב ברשימת הקולות.`, 'error');
+      renderTts();
+      if (!tts.paused) ttsSpeak(tts.i, tts.offset);
+    });
     tts.utter = u;
     s.speak(u);
+    if (!own) return;
+    tellLoading();
+    // The next paragraphs are made while this one is heard: a few when they are short.
+    const ahead = [];
+    for (let k = tts.i + 1, length = 0; k < tts.blocks.length && ahead.length < 5 && length < 400; k++) {
+      ahead.push(speechOf(tts.blocks[k]).text);
+      length += ahead.at(-1).length;
+    }
+    blue.prepare(ahead, voice);
+  }
+  // The first words wait some seconds for the voice itself, and then it stays loaded while one listens.
+  function tellLoading() {
+    if (tts.on && tts.utter instanceof blue.Utterance && blue.state === 'loading') toast(`טוען את הקול של ${tts.utter.voice.name}…`, 'wait');
+    else toastOff();
   }
   // the sleep timer: after some minutes, or at the end of the chapter, the reading stops
   let sleepTimer = 0;
@@ -2229,6 +2275,8 @@
     tts.paused = false;
     tts.device = false;
     tts.away = false;
+    tts.narrator = '';
+    tts.failed = false;
     if (!state.discreet && state.book.sections.some((sec) => sec.mediaOverlay)) trackPlayer();
     $('ttsBar').hidden = false;
     $('btnTts').setAttribute('aria-pressed', 'true');
@@ -2246,8 +2294,7 @@
   function changeNarrator() {
     const { i, offset } = tts;
     tts.utter = null;
-    synth()?.cancel();
-    if (synth()?.paused) synth().resume();
+    hush();
     releaseTrack();
     return readChapter(i, offset, (cues) => cues.findLast(c => c.i === i && c.offset <= offset));
   }
@@ -2255,6 +2302,12 @@
   async function readChapter(from, offset, place) {
     const section = state.book.sections[tts.section];
     if (section?.mediaOverlay && !state.discreet && !state.view.isFixedLayout) {
+      // the voice chosen has a recording here: the recording
+      const same = tts.device && ownVoice()?.name;
+      if (same && narrators(section).some((v) => v.name === same)) {
+        store.set('epv.narrator', same);
+        tts.device = false;
+      }
       const pending = tts.pending = readTrack(section, tts.doc, tts.blocks).catch(() => null);
       renderTts();
       const track = await pending;
@@ -2264,15 +2317,16 @@
       if (cue) {
         attachTrack(track);
         if (!tts.device) {
+          tts.narrator = track.name;
           renderTts();
           seekTrack(track, cue);
           return;
         }
-      } else if (synth()) toast('השמע שבפרק לא זמין. ההקראה תשתמש בקול המכשיר.');
+      } else if (synth()) toast(`השמע שבפרק לא זמין. ההקראה תשתמש ב${ownVoice() ? 'קול של ' + ownVoice().name : 'קול המכשיר'}.`);
     }
     if (!synth()) { ttsStop(); toast('אין שמע זמין לפרק הזה והדפדפן לא תומך בהקראה', 'error'); return; }
     renderTts();
-    if (!ttsVoices().length) toast('לא נמצא קול להקראה במכשיר');
+    if (!ttsVoice()) toast('לא נמצא קול להקראה במכשיר');
     ttsSpeak(from, offset);
   }
   function ttsStop() {
@@ -2285,8 +2339,9 @@
     tts.pending = null;
     releaseTrack();
     tts.utter = null;
-    synth()?.cancel();
-    if (synth()?.paused) synth().resume();
+    hush();
+    blue?.stop();
+    toastOff();
     ttsMark(null);
     tts.doc = null;
     tts.speech = null;
@@ -2303,9 +2358,8 @@
     if (!tts.on || tts.waitNext || tts.pending) return;
     const i = Math.min(tts.blocks.length - 1, Math.max(0, tts.i + step));
     tts.utter = null;
-    synth()?.cancel();
+    hush();
     if (tts.track && !tts.device) {
-      if (synth()?.paused) synth().resume();
       const { cues } = tts.track;
       const cue = !step && cues.findLast(c => c.i === i && c.offset <= tts.offset);
       tts.track.current = null;
@@ -2341,24 +2395,27 @@
     }
     const voices = ttsVoices();
     const now = ttsVoice();
-    const mine = voices.map((v) => new Option(v.name, v.voiceURI, false, v === now && (tts.device || !tts.track)));
+    const choice = (v) => new Option(v.name, v.voiceURI, false, v.voiceURI === now?.voiceURI && (tts.device || !tts.track));
+    const mine = voices.map(choice);
     const book = tts.track ? narrators(state.book.sections[tts.section]) : [];
-    if (book.length < 2) {
+    const made = ownVoices().filter((v) => !book.some((b) => b.name === v.name));   // recorded in this chapter: once, the recording
+    if (!made.length && book.length < 2) {
       if (book.length) mine.unshift(new Option('שמע מהספר', 'epv:book', false, !tts.device));
       $('ttsVoice').replaceChildren(...mine);
       return;
     }
-    // several voices in the book: by name, the men's and the women's apart, and the device's own after them
+    // several voices, the book's or made here: by name, the men's and the women's apart, and the device's own after them
     const group = (label, options) => {
       const g = document.createElement('optgroup');
       g.label = label;
       g.append(...options);
       return options.length ? [g] : [];
     };
-    const named = (gender) => book.filter((v) => (/^(?:fe)?male$/.test(v.gender) ? v.gender : '') === gender)
-      .map((v) => new Option(v.name || 'שמע מהספר', 'epv:book:' + v.name, false, !tts.device && v.name === tts.track.name));
-    $('ttsVoice').replaceChildren(...group('קולות של גברים', named('male')), ...group('קולות של נשים', named('female')),
-      ...group('קולות הספר', named('')), ...group('קולות המכשיר', mine));
+    const named = (gender) => [...book.filter((v) => (/^(?:fe)?male$/.test(v.gender) ? v.gender : '') === gender)
+      .map((v) => new Option(v.name || 'שמע מהספר', 'epv:book:' + v.name, false, !tts.device && v.name === tts.track.name)),
+    ...made.filter((v) => v.gender === gender).map(choice)];
+    $('ttsVoice').replaceChildren(...group('קולות הספר', named('')), ...group('קולות של גברים', named('male')),
+      ...group('קולות של נשים', named('female')), ...group('קולות המכשיר', mine));
   }
   $('btnTts').addEventListener('click', () => (tts.on ? ttsStop() : ttsStart()));
   function ttsFrom(doc, para) {
@@ -2375,10 +2432,14 @@
   $('ttsRate').addEventListener('change', () => {
     store.set('epv.rate', $('ttsRate').value);
     if (tts.track) tts.track.audio.playbackRate = Number($('ttsRate').value);
-    if (!tts.track || tts.device) ttsJump(0);
+    if (tts.track && !tts.device) return;
+    if (synth() === blue && tts.utter) blue.rate = Number($('ttsRate').value);   // at once, with no new sound to make
+    else ttsJump(0);
   });
   $('ttsVoice').addEventListener('change', () => {
     const { value } = $('ttsVoice');
+    toastOff();
+    tts.failed = false;
     tts.device = !value.startsWith('epv:book');
     const name = value.slice('epv:book:'.length);
     if (!tts.device && name) {
@@ -2396,6 +2457,15 @@
     if (tts.sleep) toast(tts.sleep === 'chapter' ? 'ההקראה תיעצר בסוף הפרק' : 'ההקראה תיעצר בעוד ' + $('ttsSleep').selectedOptions[0].textContent);
   });
   window.speechSynthesis?.addEventListener?.('voiceschanged', () => { if (tts.on) renderTts(); });
+  if (blue) {
+    blue.ready.then(() => { if (tts.on) renderTts(); });
+    blue.onstate = tellLoading;
+    blue.onpaused = (stopped) => {
+      if (!tts.on || !tts.utter || tts.paused === stopped) return;
+      tts.paused = stopped;
+      renderTts();
+    };
+  }
 
   // every chapter that comes into view: keys from inside it, and the selection that offers editing
   function onLoad(e) {

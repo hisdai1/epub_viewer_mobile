@@ -568,7 +568,8 @@
         });
       }
       if ((await caches.keys()).includes('epub-viewer-' + version)) {
-        await fetch('kept?version=' + encodeURIComponent(version), { cache: 'no-store' });
+        const voices = INSTALLING && window.epvKeepVoices ? await window.epvKeepVoices() : '';
+        await fetch('kept?version=' + encodeURIComponent(version) + '&voices=' + voices, { cache: 'no-store' });
       }
     } catch (e) { /* no server: nothing to update, nobody to tell */ }
   }
