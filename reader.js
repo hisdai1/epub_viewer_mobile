@@ -302,6 +302,7 @@
   const NEUTRAL_TITLE = 'קורא ספרים';
   const shownTitle = () => (state.discreet ? NEUTRAL_TITLE : state.title);
   function discreetChanged() {
+    if (state.discreet && (tts.track || tts.pending)) ttsStop();
     document.body.classList.toggle('discreet', state.discreet);
     $('btnDiscreet').setAttribute('aria-pressed', String(state.discreet));
     if (!state.book) { homeResume(); epvLibrary.render(); }
@@ -912,6 +913,7 @@
   });
   addEventListener('pagehide', () => {
     leaving = true;
+    if (tts.track || tts.pending) ttsStop();
     forgetPageCount();
   });
   addEventListener('pageshow', (e) => {
@@ -1843,10 +1845,10 @@
   $('navRight').addEventListener('click', () => { if (!editPause()) state.view?.goRight(); });
 
   // ---------- read aloud ----------
-  // The browser's own voices (on the Mac, Carmit reads Hebrew). From the first paragraph on the page, one
-  // paragraph at a time: the paragraph is marked, the word being read lit, the page turns with it, and at
-  // the end of a chapter the next one comes. Note numbers are not read.
-  const tts = { on: false, paused: false, doc: null, blocks: [], i: 0, offset: 0, word: null, utter: null, waitNext: false };
+  // An EPUB's synchronized narration, or the browser's own voices. Both use the same controls,
+  // highlight and paginator. Only the device voice can omit hidden headings in private mode.
+  const tts = { on: false, paused: false, doc: null, blocks: [], i: 0, offset: 0, word: null,
+    utter: null, waitNext: false, track: null, pending: null, device: false };
   // The footer can float over the book, but never over the playback controls.
   new ResizeObserver(() => document.body.style.setProperty('--tts-height', $('ttsBar').offsetHeight + 'px'))
     .observe($('ttsBar'), { box: 'border-box' });
@@ -1929,24 +1931,155 @@
     r.setStart(...from);
     r.setEnd(...to);
     tts.offset = index;
+    ttsHighlight(r);
+  }
+  function ttsHighlight(r) {
+    const win = tts.doc.defaultView;
     tts.word = r;
     if (win.CSS?.highlights && win.Highlight) win.CSS.highlights.set('epv-word', new win.Highlight(r));
     ttsFollow(r);
   }
+  // EPUB 3 Media Overlays. A continuous track for this chapter, with a text ID per clip.
+  // Read only manifest files from the open publication. Never give a book-supplied URL to Audio.
+  function clipTime(value) {
+    if (!value || !/^(?:\d+:){0,2}\d+(?:\.\d+)?(?:ms|s)?$/.test(value)) return NaN;
+    return value.replace(/m?s$/, '').split(':').reduce((n, part) => n * 60 + Number(part), 0)
+      / (value.endsWith('ms') ? 1000 : 1);
+  }
+  async function readTrack(section, doc, blocks) {
+    const { source, book } = state;
+    const file = section.mediaOverlay.href;
+    if (!source.has(file)) return null;
+    const base = new URL(file, 'https://epub.invalid/');
+    const local = (el) => {
+      const src = el?.getAttribute('src');
+      if (!src || /^(?:[a-z][a-z\d+.-]*:|[\/\\])/i.test(src)) return null;
+      const url = new URL(src, base);
+      return url.origin === 'https://epub.invalid' ? decodeURI(url.pathname.slice(1)) + decodeURIComponent(url.hash) : null;
+    };
+    const xml = new DOMParser().parseFromString(await source.loadText(file), 'application/xml');
+    const cues = [];
+    const indices = new Map(blocks.map((el, i) => [el, i]));
+    let path, offsets;
+    for (const par of xml.getElementsByTagNameNS('*', 'par')) {
+      const text = local(par.getElementsByTagNameNS('*', 'text')[0]);
+      const clip = par.getElementsByTagNameNS('*', 'audio')[0];
+      const src = local(clip);
+      if (!text?.startsWith(section.id + '#') || !src || (path && path !== src)) return null;
+      path = src;
+      const el = doc.getElementById(text.slice(section.id.length + 1));
+      const block = epvEdit.paragraphOf(el);
+      const i = indices.get(block);
+      const start = clipTime(clip.getAttribute('clipBegin') || '0');
+      const end = clipTime(clip.getAttribute('clipEnd'));
+      const prev = cues.at(-1);
+      if (i == null || !(end > start) || !Number.isFinite(end)
+        || (prev && (prev.i > i || Math.abs(prev.end - start) > 0.002 || start <= prev.start))) return null;
+      if (prev?.i !== i) offsets = new Map(speechOf(block).parts.map(p => [p.node, p.start]));
+      const first = doc.createTreeWalker(el, NodeFilter.SHOW_TEXT).nextNode();
+      if (!offsets.has(first)) return null;
+      cues.push({ el, i, start, end, offset: offsets.get(first) });
+    }
+    if (!cues.length) return null;
+    const item = book.resources.getItemByHref(path);
+    if (!item?.mediaType?.startsWith('audio/') || !source.has(path)) return null;
+    const blob = await source.loadBlob(path, item.mediaType);
+    return blob?.size ? { cues, blob } : null;
+  }
+  function releaseTrack() {
+    const track = tts.track;
+    tts.track = null;
+    if (!track) return;
+    clearTimeout(track.timer);
+    track.audio.pause();
+    track.audio.removeAttribute('src');
+    track.audio.load();
+    URL.revokeObjectURL(track.url);
+  }
+  function attachTrack(track) {
+    tts.track = track;
+    track.url = URL.createObjectURL(track.blob);
+    const audio = track.audio = new Audio(track.url);
+    audio.playbackRate = Number(store.get('epv.rate')) || 1;
+    for (const event of ['playing', 'timeupdate', 'seeked', 'ratechange']) {
+      audio.addEventListener(event, () => followTrack(track));
+    }
+    audio.onpause = () => {
+      // An interruption outside the reader can also pause playback.
+      if (tts.track !== track || tts.device || tts.paused || !audio.paused || audio.ended) return;
+      tts.paused = true;
+      renderTts();
+    };
+    audio.onended = () => { if (tts.track === track && !tts.device) ttsChapterEnd(); };
+    audio.onerror = () => {
+      if (tts.track !== track) return;
+      releaseTrack();
+      if (!tts.device && !synth()) {
+        ttsStop();
+        toast('אי אפשר לנגן את השמע שבספר. בדקו את קובץ הספר.', 'error');
+        return;
+      }
+      renderTts();
+      if (!tts.device) ttsSpeak(tts.i, tts.offset);
+      toast('השמע שבפרק לא זמין. ההקראה תשתמש בקול המכשיר.');
+    };
+  }
+  function showCue(track, cue) {
+    if (track.current === cue) return;
+    if (tts.i !== cue.i || !track.current) ttsMark(tts.blocks[cue.i]);
+    track.current = cue;
+    tts.i = cue.i;
+    tts.offset = cue.offset;
+    const range = tts.doc.createRange();
+    range.selectNodeContents(cue.el);
+    ttsHighlight(range);
+  }
+  // The audio clock is authoritative, even after a seek, speed change or a suspended tab.
+  // A timer at the next boundary avoids polling every frame or restarting audio per word.
+  function followTrack(track) {
+    if (tts.track !== track || tts.device || tts.paused) return;
+    clearTimeout(track.timer);
+    const { audio, cues } = track;
+    if (audio.paused || audio.seeking || !audio.readyState) return;
+    const time = audio.currentTime;
+    if (time >= cues.at(-1).end) { ttsChapterEnd(); return; }
+    let lo = 0, hi = cues.length;
+    while (lo + 1 < hi) {
+      const mid = (lo + hi) >> 1;
+      if (cues[mid].start <= time) lo = mid;
+      else hi = mid;
+    }
+    const cue = cues[lo];
+    showCue(track, cue);
+    track.timer = setTimeout(() => followTrack(track), Math.max(20, (cue.end - time) * 1000 / audio.playbackRate));
+  }
+  function playTrack(track) {
+    track.audio.play().catch((e) => {
+      if (tts.track !== track || tts.paused || tts.device || e.name === 'AbortError') return;
+      tts.paused = true;
+      renderTts();
+      toast('השמע לא התחיל. לחצו על ״המשך״ כדי לנסות שוב.', 'error');
+    });
+  }
+  function seekTrack(track, cue) {
+    showCue(track, cue);
+    track.audio.currentTime = cue.start;
+    if (!tts.paused && track.audio.paused) playTrack(track);
+  }
+  function ttsChapterEnd() {
+    releaseTrack();
+    ttsMark(null);
+    if (tts.sleep === 'chapter') { ttsStop(); toast('שעון השינה עצר את ההקראה בסוף הפרק'); return; }
+    const cur = state.docs.get(tts.doc);
+    const next = state.book.sections.findIndex((sec, k) => k > cur && sec.linear !== 'no');
+    if (next < 0) { ttsStop(); toast('ההקראה הגיעה לסוף הספר'); return; }
+    tts.waitNext = true;
+    state.view.goTo(next);
+  }
   function ttsSpeak(i, offset = 0) {
     const s = synth();
     if (!tts.on || !s) return;
-    if (i >= tts.blocks.length) {
-      // the chapter is read: the next one, when it is in (onLoad)
-      ttsMark(null);
-      if (tts.sleep === 'chapter') { ttsStop(); toast('שעון השינה עצר את ההקראה בסוף הפרק'); return; }
-      const cur = state.docs.get(tts.doc);
-      const next = state.book.sections.findIndex((sec, k) => k > cur && sec.linear !== 'no');
-      if (next < 0) { ttsStop(); toast('ההקראה הגיעה לסוף הספר'); return; }
-      tts.waitNext = true;
-      state.view.goTo(next);
-      return;
-    }
+    if (i >= tts.blocks.length) { ttsChapterEnd(); return; }
     tts.i = Math.max(0, i);
     tts.offset = offset;
     const el = tts.blocks[tts.i];
@@ -1985,23 +2118,41 @@
     if (/^\d+$/.test(tts.sleep)) sleepTimer = setTimeout(() => { ttsStop(); toast('שעון השינה עצר את ההקראה'); }, Number(tts.sleep) * 60000);
   }
   function ttsStart(fromEl) {
-    if (!synth()) { toast('הדפדפן הזה לא יודע להקריא', 'error'); return; }
     if (state.editing || !state.view || state.book?.pdf) return;   // a PDF is not read aloud (index.html)
     const content = state.view.renderer.getContents()[0];
     if (!content) return;
     tts.on = true;
     tts.paused = false;
-    tts.doc = content.doc;
-    tts.blocks = speakable(tts.doc);
-    // from the paragraph asked for, else the first paragraph that is on the page
-    const shown = state.view.lastLocation?.range;
-    let from = fromEl ? tts.blocks.indexOf(fromEl) : shown ? tts.blocks.findIndex((b) => shown.intersectsNode(b)) : 0;
-    if (from < 0) from = 0;
-    renderTts();
+    tts.device = false;
     $('ttsBar').hidden = false;
     $('btnTts').setAttribute('aria-pressed', 'true');
     if (document.activeElement === $('btnTts')) $('ttsPause').focus({ preventScroll: true });
-    if (!ttsVoices().length) toast('אין במחשב קול להקראה בשפה של הספר — מוקרא בקול אחר');
+    beginChapter(content.doc, fromEl, fromEl ? null : state.view.lastLocation?.range);
+  }
+  async function beginChapter(doc, fromEl, shown) {
+    tts.doc = doc;
+    tts.blocks = speakable(doc);
+    const from = Math.max(0, fromEl ? tts.blocks.indexOf(fromEl) : shown ? tts.blocks.findIndex(b => shown.intersectsNode(b)) : 0);
+    const section = state.book.sections[state.docs.get(doc)];
+    if (section?.mediaOverlay && !state.discreet && !state.view.isFixedLayout) {
+      const pending = tts.pending = readTrack(section, doc, tts.blocks).catch(() => null);
+      renderTts();
+      const track = await pending;
+      if (tts.pending !== pending) return;
+      tts.pending = null;
+      const cue = track && ((shown && track.cues.find(c => shown.intersectsNode(c.el))) || track.cues.find(c => c.i >= from));
+      if (cue) {
+        attachTrack(track);
+        if (!tts.device) {
+          renderTts();
+          seekTrack(track, cue);
+          return;
+        }
+      } else if (synth()) toast('השמע שבפרק לא זמין. ההקראה תשתמש בקול המכשיר.');
+    }
+    if (!synth()) { ttsStop(); toast('אין שמע זמין לפרק הזה והדפדפן לא תומך בהקראה', 'error'); return; }
+    renderTts();
+    if (!ttsVoices().length) toast('לא נמצא קול להקראה במכשיר');
     ttsSpeak(from);
   }
   function ttsStop() {
@@ -2011,10 +2162,14 @@
     tts.on = false;
     tts.paused = false;
     tts.waitNext = false;
+    tts.pending = null;
+    releaseTrack();
     tts.utter = null;
     synth()?.cancel();
     if (synth()?.paused) synth().resume();
     ttsMark(null);
+    tts.doc = null;
+    tts.blocks = [];
     if ($('ttsBar').contains(document.activeElement)) {
       ($('btnTts').offsetWidth ? $('btnTts') : $('btnFile')).focus({ preventScroll: true });
     }
@@ -2022,14 +2177,26 @@
     $('btnTts').setAttribute('aria-pressed', 'false');
   }
   function ttsJump(step) {
-    if (!tts.on || tts.waitNext) return;
+    if (!tts.on || tts.waitNext || tts.pending) return;
+    const i = Math.min(tts.blocks.length - 1, Math.max(0, tts.i + step));
     tts.utter = null;
-    synth().cancel();
-    ttsSpeak(Math.min(tts.blocks.length - 1, Math.max(0, tts.i + step)), step ? 0 : tts.offset);
+    synth()?.cancel();
+    if (tts.track && !tts.device) {
+      if (synth()?.paused) synth().resume();
+      const { cues } = tts.track;
+      const cue = !step && cues.findLast(c => c.i === i && c.offset <= tts.offset);
+      tts.track.current = null;
+      seekTrack(tts.track, cue || cues.find(c => c.i >= i) || cues.at(-1));
+    } else ttsSpeak(i, step ? 0 : tts.offset);
   }
   function ttsPause() {
     if (!tts.on) return;
-    if (tts.paused) {
+    if (tts.pending || tts.waitNext) tts.paused = !tts.paused;
+    else if (tts.track && !tts.device) {
+      tts.paused = !tts.paused;
+      if (tts.paused) tts.track.audio.pause();
+      else playTrack(tts.track);
+    } else if (tts.paused) {
       tts.paused = false;
       synth().resume();
       if (!tts.utter && !tts.waitNext) ttsSpeak(tts.i, tts.offset);
@@ -2043,6 +2210,11 @@
     $('ttsPause').textContent = tts.paused ? 'המשך' : 'השהה';
     $('ttsPause').toggleAttribute('data-paused', tts.paused);
     $('ttsRate').value = store.get('epv.rate') || '1';
+    $('ttsPrev').disabled = $('ttsNext').disabled = $('ttsVoice').disabled = !!tts.pending;
+    if (tts.pending) {
+      $('ttsVoice').replaceChildren(new Option('טוען שמע…'));
+      return;
+    }
     const voices = ttsVoices();
     const now = ttsVoice();
     $('ttsVoice').replaceChildren(...voices.map((v) => {
@@ -2052,6 +2224,7 @@
       o.selected = v === now;
       return o;
     }));
+    if (tts.track) $('ttsVoice').prepend(new Option('שמע מהספר', 'epv:book', false, !tts.device));
   }
   $('btnTts').addEventListener('click', () => (tts.on ? ttsStop() : ttsStart()));
   function ttsFrom(doc, para) {
@@ -2064,8 +2237,19 @@
   $('ttsPrev').addEventListener('click', () => ttsJump(-1));
   $('ttsNext').addEventListener('click', () => ttsJump(1));
   // Changing speed or voice keeps the last known word and the pause state.
-  $('ttsRate').addEventListener('change', () => { store.set('epv.rate', $('ttsRate').value); ttsJump(0); });
-  $('ttsVoice').addEventListener('change', () => { store.set('epv.voice', $('ttsVoice').value); ttsJump(0); });
+  $('ttsRate').addEventListener('change', () => {
+    store.set('epv.rate', $('ttsRate').value);
+    if (tts.track) tts.track.audio.playbackRate = Number($('ttsRate').value);
+    if (!tts.track || tts.device) ttsJump(0);
+  });
+  $('ttsVoice').addEventListener('change', () => {
+    tts.device = $('ttsVoice').value !== 'epv:book';
+    if (tts.device) {
+      tts.track?.audio.pause();
+      store.set('epv.voice', $('ttsVoice').value);
+    }
+    ttsJump(0);
+  });
   $('ttsSleep').addEventListener('change', () => {
     setSleep($('ttsSleep').value);
     if (tts.sleep) toast(tts.sleep === 'chapter' ? 'ההקראה תיעצר בסוף הפרק' : 'ההקראה תיעצר בעוד ' + $('ttsSleep').selectedOptions[0].textContent);
@@ -2088,11 +2272,9 @@
       requestAnimationFrame(() => {
         if (!tts.on || !tts.waitNext || !doc.defaultView) return;
         tts.waitNext = false;
-        tts.doc = doc;
-        tts.blocks = speakable(doc);
-        ttsSpeak(0);
+        beginChapter(doc);
       });
-    }
+    } else if (tts.on && (tts.track || tts.pending) && doc !== tts.doc) ttsStop();
     doc.addEventListener('keydown', onEditKey, true);
     doc.addEventListener('pointerdown', onEditPointer, true);
     doc.addEventListener('input', editChanged);
