@@ -1868,7 +1868,8 @@
   // highlight and paginator. Only the device voice can omit hidden headings in private mode.
   // away: the reader turned to another page. The voice goes on, and the page stays until "חזרה להקראה".
   const tts = { on: false, paused: false, doc: null, section: null, blocks: [], i: 0, offset: 0, word: null, speech: null,
-    utter: null, waitNext: false, audio: null, track: null, pending: null, device: false, away: false, narrator: '', failed: false };
+    utter: null, waitNext: false, audio: null, track: null, pending: null, device: false, away: false, narrator: '', failed: false,
+    unnamed: false, told: false };
   // The footer can float over the book, but never over the playback controls.
   new ResizeObserver(() => document.body.style.setProperty('--tts-height', $('ttsBar').offsetHeight + 'px'))
     .observe($('ttsBar'), { box: 'border-box' });
@@ -1884,6 +1885,8 @@
     const mine = all.filter((v) => v.lang.toLowerCase().split('-')[0] === ttsLang());
     return mine.length ? mine : all;
   }
+  // Safari has no voices when it is first asked, and brings them a moment later: asked for now, before one listens.
+  window.speechSynthesis?.getVoices();
   const ownVoices = () => (blue?.here && ttsLang() === 'he' ? blue.voices : []);
   // The voice chosen - or, in a chapter with no recording, the one whose recording was heard in the chapter before it.
   function ownVoice() {
@@ -2292,6 +2295,7 @@
     if (tts.paused) return;
     const voice = ttsVoice();
     const own = s === blue;
+    tts.unnamed = !voice;
     const u = new (own ? blue.Utterance : SpeechSynthesisUtterance)(speech.text.slice(offset));
     try { if (voice) u.voice = voice; } catch (e) { /* not one of the browser's voices */ }
     u.lang = voice?.lang || [].concat(state.book?.metadata?.language || [])[0] || 'he-IL';
@@ -2348,6 +2352,7 @@
     tts.away = false;
     tts.narrator = '';
     tts.failed = false;
+    tts.told = false;
     if (!state.discreet && (state.recordings.length || state.book.sections.some((sec) => sec.mediaOverlay))) trackPlayer();
     $('ttsBar').hidden = false;
     $('btnTts').setAttribute('aria-pressed', 'true');
@@ -2391,6 +2396,7 @@
       const cue = track && (place(track.cues) || track.cues.find(c => c.i >= from));
       if (cue) {
         attachTrack(track);
+        tts.told = false;
         if (!tts.device) {
           tts.narrator = track.name;
           renderTts();
@@ -2402,6 +2408,11 @@
     if (!synth()) { ttsStop(); toast('אין שמע זמין לפרק הזה והדפדפן לא תומך בהקראה', 'error'); return; }
     renderTts();
     if (!ttsVoice()) toast('לא נמצא קול להקראה במכשיר');
+    // a book recorded in part: said once, where the recording is missing, and not again in the chapters after it
+    else if (state.recordings.length && !state.discreet && !tts.told && !ownVoice() && !narrators(section).length) {
+      tts.told = true;
+      toast('לפרק הזה אין הקלטה. ההקראה תשתמש בקול המכשיר.');
+    }
     ttsSpeak(from, offset);
   }
   function ttsStop() {
@@ -2531,7 +2542,12 @@
     setSleep($('ttsSleep').value);
     if (tts.sleep) toast(tts.sleep === 'chapter' ? 'ההקראה תיעצר בסוף הפרק' : 'ההקראה תיעצר בעוד ' + $('ttsSleep').selectedOptions[0].textContent);
   });
-  window.speechSynthesis?.addEventListener?.('voiceschanged', () => { if (tts.on) renderTts(); });
+  window.speechSynthesis?.addEventListener?.('voiceschanged', () => {
+    if (!tts.on) return;
+    // begun before there were voices, in whichever the device chose: from the same word, in the one shown in the list
+    if (tts.utter && tts.unnamed && ttsVoice()) ttsJump(0);
+    renderTts();
+  });
   if (blue) {
     blue.ready.then(() => { if (tts.on) renderTts(); });
     blue.onstate = tellLoading;
