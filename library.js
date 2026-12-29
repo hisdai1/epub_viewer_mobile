@@ -2281,6 +2281,7 @@ window.epvLibrary = (() => {
       },
       onRead: () => openKey(key), onReadAt: (href, find) => openKey(key, href, find), syncLib: lib, onChange: render,
       onDelete: () => deleteBook(key), deleteWords: deleteWords(b),
+      recordOf: inAppShelf(lib.id) ? null : async () => ({ handle: await handleIn(lib.root, b.path), name: fileOf(b), title: b.title, bookId: b.bookId }),
       // a PDF is read only: no details or cover written into it
       onSave: b.kind === 'pdf' ? null : (edits) => saveInto(key, (source) => writeMeta(source, edits)),
       onSaveCover: b.kind === 'pdf' ? null : async (blob, extra) => {

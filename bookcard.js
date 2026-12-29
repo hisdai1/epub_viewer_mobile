@@ -515,6 +515,7 @@ window.epvCard = (() => {
     $('cardLookup').hidden = !opts.onSave;
     $('cardLookupSec').hidden = true;
     $('cardArt').hidden = !opts.onSaveCover;
+    window.epvRecord?.card(info, opts.recordOf);   // "הקלטה לטלפון" (record_book.js: only in the Mac app)
     $('cardDelete').hidden = !opts.onDelete;
     $('cardDelete').textContent = opts.deleteWords || 'מחק…';
     hideArt();

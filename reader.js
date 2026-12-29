@@ -5371,7 +5371,12 @@
       : editing ? 'סיום עריכת הספר (כמו "סגור")'
         : 'עריכת ספר: תיקון הטקסט — כמה פסקאות שרוצים, ושמירה אחת בסוף.\nלתיקון משפט אחד: מסמנים אותו, ולוחצים על "ערוך" שמופיע לידו.';
     $('btnHandoff').hidden = !state.bookId;
+    renderRecord();
   }
+  // the open book, to be recorded, and the chapter it is open at
+  const recordHere = () => ({ handle: state.source.handle, file: state.source.file, name: state.source.name, title: shownTitle(), bookId: state.bookId,
+    here: state.view?.lastLocation?.section?.current ?? -1 });
+  const renderRecord = () => window.epvRecord?.show(!!state.book && !state.book.pdf && state.source?.kind === 'zip' && ttsLang() === 'he');
   function renderParallel() {
     if (state.pageSources && state.view?.isFixedLayout) {
       const on = !$('pageSource').hidden;
@@ -6647,6 +6652,7 @@
       readSummary: useEmbeddedSummary() ? () => epvBook.embeddedSummary(state.source, meta.identifier) : null,
       syncLib: state.syncLib,
       onChange: renderBookmark,
+      recordOf: recordHere,
       // a chapter's place; a part of a long chapter, by its first words
       onReadAt: async (href, find) => state.view?.goTo((find && await firstHit(find)) || href),
       // the details written into the open book; the toolbar, the side and the list of recent books follow
@@ -6941,7 +6947,7 @@
     $('menuPages').hidden = !pages || pdf;
     $('menuEditBook').hidden = !book || pages || pdf;
     $('menuHandoff').hidden = !book || !state.bookId;
-    window.epvRecord?.menu(!!state.book && !pdf && state.source?.kind === 'zip' && ttsLang() === 'he');
+    renderRecord();
     $('menuPagesSep').hidden = !book;
     $('menuNote').hidden = $('menuNoteSep').hidden = !phone;
     // while editing, the same item ends it - as "סגור" does
@@ -6949,9 +6955,8 @@
   });
   // ---------- a recorded copy of the book, for the phone (record_book.js: only in the Mac app) ----------
   window.epvRecord?.attach({
-    toast, reason, store, idbGet, idbPut, pick, closeMenu: closeMenus,
-    book: () => ({ handle: state.source.handle, file: state.source.file, name: state.source.name, title: shownTitle(), bookId: state.bookId }),
-    chapterOpen: () => state.view?.lastLocation?.section?.current ?? -1,
+    toast, reason, store, idbGet, idbPut, pick, closeMenu: closeMenus, inBar: (button) => barWatch.observe(button),
+    book: recordHere,
   });
   // ---------- the place read, to the other device and from it (handoff.js) ----------
   epvHandoff.init({
