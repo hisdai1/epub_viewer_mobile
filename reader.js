@@ -1194,6 +1194,7 @@
     const view = document.createElement('foliate-view');
     state.view = view;
     $('viewHost').prepend(view);
+    bookOpened = false;
     view.addEventListener('load', onLoad);
     view.addEventListener('relocate', onRelocate);
     view.addEventListener('link', onLink);
@@ -1206,6 +1207,12 @@
     view.renderer.addEventListener('relocate', (e) => {
       // Reflow (for example, turning a phone) can separate a paused word from the old page anchor.
       if (view === state.view) {
+        // (a move to another chapter is told twice, as it is laid out and as it is reached: only the second counts)
+        if (/^(page|scroll|snap|navigation)$/.test(e.detail?.reason || '')) {
+          if (lastPlace !== placeSeen && !tts.on && bookOpened) leaveHeard();
+          placeSeen = lastPlace;
+        }
+        renderListen();
         if (e.detail?.reason !== 'anchor') ttsMoved();
         else if (tts.word) ttsFollow(tts.word);
       }
@@ -1327,6 +1334,9 @@
       try { index = view.resolveNavigation(pos)?.index ?? -1; } catch (e2) { /* not a place at all */ }
       await view.goTo(index >= 0 && index < view.book.sections.length ? index : 0);
     }
+    bookOpened = true;
+    placeSeen = lastPlace;
+    renderListen();
     renderJump();
     takeJump();
     loadSoFar(book, lastRead ? Date.now() - lastRead : 0);
@@ -1869,7 +1879,7 @@
   // away: the reader turned to another page. The voice goes on, and the page stays until "חזרה להקראה".
   const tts = { on: false, paused: false, doc: null, section: null, blocks: [], i: 0, offset: 0, word: null, speech: null,
     utter: null, waitNext: false, audio: null, track: null, pending: null, device: false, away: false, narrator: '', failed: false,
-    unnamed: false, told: false };
+    unnamed: false, told: false, pausedAt: 0 };
   // The footer can float over the book, but never over the playback controls.
   new ResizeObserver(() => document.body.style.setProperty('--tts-height', $('ttsBar').offsetHeight + 'px'))
     .observe($('ttsBar'), { box: 'border-box' });
@@ -2049,8 +2059,119 @@
   function ttsHighlight(r) {
     const win = tts.doc.defaultView;   // none while another chapter is open
     tts.word = r;
+    keepHeard();
     if (win?.CSS?.highlights && win.Highlight) win.CSS.highlights.set('epv-word', new win.Highlight(r));
     ttsFollow(r);
+  }
+  // ---------- going on with the listening ----------
+  // Where the listening stopped is kept with the book, apart from the page: with the phone locked the voice goes on and
+  // the page may not. A few seconds before it are heard again, so that the listener finds the thread.
+  const BACK = 5;          // seconds
+  const SHORT_PAUSE = 3;   // seconds: after a shorter one the voice goes on from where it is
+  const PACE = 13;         // letters a second, for a voice that has no clock
+  const heardKey = () => 'epv.heard:' + state.bookId;
+  let heardAt = 0, placeSeen = '', bookOpened = false;
+  function keepHeard(now) {
+    if (!tts.on || tts.waitNext || tts.pending || !state.view || (!now && Date.now() - heardAt < 3000)) return;
+    const place = ttsPlace();
+    if (!place) return;
+    heardAt = Date.now();
+    try { store.set(heardKey(), JSON.stringify({ cfi: state.view.getCFI(tts.section, place) })); } catch (e) { /* not placed */ }
+  }
+  const heard = () => { try { return JSON.parse(store.get(heardKey())); } catch (e) { return null; } };
+  // Pages were turned by eye since: the listening begins from the page, unless the place it stopped at is on it.
+  function leaveHeard() {
+    const kept = heard();
+    if (kept?.cfi && !kept.left) store.set(heardKey(), JSON.stringify({ ...kept, left: true }));
+  }
+  function heardSpot() {
+    const kept = state.view && !state.book?.pdf && heard();
+    if (!kept?.cfi) return null;
+    try {
+      const spot = { cfi: kept.cfi, ...state.view.resolveCFI(kept.cfi) };
+      if (!state.book.sections[spot.index]) return null;
+      if (!kept.left) return spot;
+      const open = state.view.renderer.getContents().find((c) => state.docs.get(c.doc) === spot.index);
+      const at = open && spot.anchor(open.doc);
+      return at && state.view.lastLocation?.range?.comparePoint(at.startContainer, at.startOffset) === 0 ? spot : null;
+    } catch (e) { return null; }   // the book was changed since
+  }
+  // The word to go on from: the last start of a sentence among the seconds before, or simply the word of BACK seconds before.
+  function earlier(cues, cue) {
+    const opens = (c) => !c.offset || /[.!?:;…][^\p{L}\p{N}]*$/u.test(speechOf(tts.blocks[c.i]).text.slice(0, c.offset));
+    return cues.filter((c) => c.start >= cue.start - BACK * 2 && c.start <= cue.start - BACK / 2).findLast(opens)
+      || cues.find((c) => c.start >= cue.start - BACK) || cue;
+  }
+  // the same for a voice with no clock: the words up to this one, by the pace of a voice
+  function earlierWord(i, offset) {
+    const cues = [];
+    let start = 0;
+    for (let k = Math.max(0, i - 3); k <= i; k++) {
+      const { text } = speechOf(tts.blocks[k]);
+      for (const m of text.matchAll(/\S+/g)) {
+        if (k === i && m.index > offset) break;
+        cues.push({ i: k, offset: m.index, start: start + m.index / PACE });
+      }
+      start += text.length / PACE + 0.6;
+    }
+    return cues.length ? earlier(cues, cues.at(-1)) : { i, offset };
+  }
+  const longPause = () => Date.now() - tts.pausedAt > SHORT_PAUSE * 1000;
+  // in a recording: moves its clock back, playing or not
+  function trackBack(track) {
+    const { audio, cues, current } = track;
+    if (!current) return;
+    if (audio.currentTime - current.start > BACK * 2) { audio.currentTime -= BACK; return; }   // a long piece with no words
+    const cue = earlier(cues, current);
+    track.current = null;
+    showCue(track, cue);
+    audio.currentTime = cue.start;
+  }
+  // The button: on from where the listening stopped, or from the page.
+  let going = false;
+  async function ttsGo() {
+    const spot = heardSpot();
+    if (!spot) { ttsStart(); return; }
+    if (going) return;
+    const { view } = state;
+    const open = () => view.renderer.getContents().find((c) => state.docs.get(c.doc) === spot.index);
+    if (!open()) {
+      // Another chapter: it opens after the tap, and Safari lets in only what a tap began.
+      if (narrators(state.book.sections[spot.index]).length && !state.discreet) trackPlayer();
+      else if (!ownVoice()) window.speechSynthesis?.speak(new SpeechSynthesisUtterance(''));
+      going = true;
+      try { await view.goTo(spot.cfi); } catch (e) { /* below */ } finally { going = false; }
+      if (state.view !== view || tts.on) return;
+    }
+    const at = open() && spot.anchor(open().doc);
+    ttsStart(null, at);
+  }
+  function renderListen() {
+    if (tts.on) return;
+    const on = !!heardSpot();
+    $('listenText').textContent = on ? 'המשך ההקראה' : 'הקראה';
+    $('btnTts').title = on ? 'המשך ההקראה מהמקום שבו נעצרה' : 'הקראה';
+  }
+  // The lock screen, a headset and a car's buttons: what is heard, and going back in it.
+  const media = navigator.mediaSession;
+  function tellMedia() {
+    if (!media || !window.MediaMetadata) return;
+    media.metadata = tts.track ? new MediaMetadata({ title: $('chapter').textContent || shownTitle(), artist: shownTitle() }) : null;
+  }
+  function trackSkip(seconds) {
+    const { track } = tts;
+    if (!track || tts.device || tts.pending) return;
+    const to = track.audio.currentTime + seconds;
+    tts.pausedAt = Infinity;   // a place that was chosen: nothing before it is heard again
+    track.current = null;
+    seekTrack(track, track.cues.findLast((c) => c.start <= to) || track.cues[0]);
+  }
+  if (media) {
+    for (const [action, act] of [['play', () => tts.paused && ttsPause()], ['pause', () => !tts.paused && ttsPause()],
+      ['seekbackward', (d) => trackSkip(-(d.seekOffset || 15))], ['seekforward', (d) => trackSkip(d.seekOffset || 15)],
+      ['previoustrack', () => ttsJump(-1)], ['nexttrack', () => ttsJump(1)]]) {
+      try { media.setActionHandler(action, (d) => { if (tts.track) act(d); }); } catch (e) { /* not known here */ }
+    }
   }
   // EPUB 3 Media Overlays. A continuous track for this chapter, with a text ID per clip.
   // Read only manifest files from the open publication. Never give a book-supplied URL to Audio.
@@ -2183,6 +2304,7 @@
       tts.track.started = true;
       if (!tts.paused) return;
       tts.paused = false;   // resumed from outside the reader: a headset, a media key, the lock screen
+      if (longPause()) trackBack(tts.track);
       renderTts();
     });
     for (const event of ['playing', 'timeupdate', 'seeked', 'ratechange']) {
@@ -2192,6 +2314,8 @@
       // An interruption outside the reader can also pause playback.
       if (!tts.track?.started || tts.device || tts.paused || !audio.paused || audio.ended) return;
       tts.paused = true;
+      tts.pausedAt = Date.now();
+      keepHeard(true);
       renderTts();
     };
     audio.onended = () => { if (tts.track && !tts.device) ttsChapterEnd(); };
@@ -2214,6 +2338,7 @@
     track.audio = trackPlayer();
     track.audio.src = track.url = URL.createObjectURL(track.blob);
     track.audio.playbackRate = Number(store.get('epv.rate')) || 1;   // after src: a new source resets it
+    tellMedia();
   }
   function showCue(track, cue) {
     if (track.current === cue) return;
@@ -2258,6 +2383,7 @@
     track.audio.play().catch((e) => {
       if (tts.track !== track || tts.paused || tts.device || e.name === 'AbortError') return;
       tts.paused = true;
+      tts.pausedAt = Infinity;   // nothing was heard yet
       renderTts();
       toast('השמע לא התחיל. לחצו על ״המשך״ כדי לנסות שוב.', 'error');
     });
@@ -2268,11 +2394,12 @@
     if (!tts.paused && track.audio.paused) playTrack(track);
   }
   function ttsChapterEnd() {
+    keepHeard(true);
     releaseTrack();
     ttsMark(null);
     if (tts.sleep === 'chapter') { ttsStop(); toast('שעון השינה עצר את ההקראה בסוף הפרק'); return; }
     const next = state.book.sections.findIndex((sec, k) => k > tts.section && sec.linear !== 'no');
-    if (next < 0) { ttsStop(); toast('ההקראה הגיעה לסוף הספר'); return; }
+    if (next < 0) { store.set(heardKey(), null); ttsStop(); toast('ההקראה הגיעה לסוף הספר'); return; }
     const here = state.view.renderer.getContents().find((c) => state.docs.get(c.doc) === next);
     if (here) { beginChapter(here.doc); return; }   // the reader went ahead to it: no load to wait for
     tts.away = false;
@@ -2289,6 +2416,7 @@
     const el = tts.blocks[tts.i];
     const speech = tts.speech = speechOf(el);
     ttsMark(el);
+    keepHeard(true);
     if (offset) ttsWord(speech, offset);
     else if (tts.away) ttsFollow(ttsPlace());
     else state.view?.renderer?.scrollToAnchor?.(ttsPlace());
@@ -2342,7 +2470,8 @@
     tts.sleep = value || '';
     if (/^\d+$/.test(tts.sleep)) sleepTimer = setTimeout(() => { ttsStop(); toast('שעון השינה עצר את ההקראה'); }, Number(tts.sleep) * 60000);
   }
-  function ttsStart(fromEl) {
+  // from a paragraph, from a place heard before, or from the page
+  function ttsStart(fromEl, from) {
     if (state.editing || !state.view || state.book?.pdf) return;   // a PDF is not read aloud (index.html)
     const content = state.view.renderer.getContents()[0];
     if (!content) return;
@@ -2357,12 +2486,23 @@
     $('ttsBar').hidden = false;
     $('btnTts').setAttribute('aria-pressed', 'true');
     if (document.activeElement === $('btnTts')) $('ttsPause').focus({ preventScroll: true });
-    beginChapter(content.doc, fromEl, fromEl ? null : state.view.lastLocation?.range);
+    beginChapter(from?.startContainer.ownerDocument || content.doc, fromEl, fromEl ? null : state.view.lastLocation?.range, from);
   }
-  function beginChapter(doc, fromEl, shown) {
+  function beginChapter(doc, fromEl, shown, heardFrom) {
     tts.doc = doc;
     tts.section = state.docs.get(doc);
     tts.blocks = speakable(doc);
+    const i = heardFrom ? tts.blocks.findIndex((b) => b.contains(heardFrom.startContainer)) : -1;
+    if (i >= 0) {
+      const { startContainer, startOffset } = heardFrom;
+      const part = speechOf(tts.blocks[i]).parts.find((p) => p.node === startContainer);
+      const offset = part ? part.start + startOffset : 0;
+      const word = earlierWord(i, offset);
+      return readChapter(word.i, word.offset, (cues) => {
+        const cue = cues.findLast((c) => c.i < i || (c.i === i && c.offset <= offset));
+        return cue && earlier(cues, cue);
+      });
+    }
     const from = Math.max(0, fromEl ? tts.blocks.indexOf(fromEl) : shown ? tts.blocks.findIndex(b => shown.intersectsNode(b)) : 0);
     // the first word shown: a paragraph may have begun on the page before
     const speech = shown && tts.blocks[from] && speechOf(tts.blocks[from]);
@@ -2416,6 +2556,7 @@
     ttsSpeak(from, offset);
   }
   function ttsStop() {
+    if (tts.word) keepHeard(true);
     clearTimeout(sleepTimer);
     tts.sleep = '';
     $('ttsSleep').value = '';
@@ -2439,12 +2580,14 @@
     }
     $('ttsBar').hidden = true;
     $('btnTts').setAttribute('aria-pressed', 'false');
+    renderListen();
   }
   function ttsJump(step) {
     if (!tts.on || tts.waitNext || tts.pending) return;
     const i = Math.min(tts.blocks.length - 1, Math.max(0, tts.i + step));
     tts.utter = null;
     hush();
+    if (step) tts.pausedAt = Infinity;   // a paragraph that was chosen: nothing before it is heard again
     if (tts.track && !tts.device) {
       const { cues } = tts.track;
       const cue = !step && cues.findLast(c => c.i === i && c.offset <= tts.offset);
@@ -2455,11 +2598,24 @@
   }
   function ttsPause() {
     if (!tts.on) return;
+    if (!tts.paused) {
+      tts.pausedAt = Date.now();
+      keepHeard(true);
+    }
     if (tts.pending || tts.waitNext) tts.paused = !tts.paused;
     else if (tts.track && !tts.device) {
       tts.paused = !tts.paused;
       if (tts.paused) tts.track.audio.pause();
-      else playTrack(tts.track);
+      else {
+        if (longPause()) trackBack(tts.track);
+        playTrack(tts.track);
+      }
+    } else if (tts.paused && longPause() && tts.blocks[tts.i]) {
+      tts.paused = false;
+      tts.utter = null;
+      hush();
+      const word = earlierWord(tts.i, tts.offset);
+      ttsSpeak(word.i, word.offset);
     } else if (tts.paused) {
       tts.paused = false;
       synth().resume();
@@ -2503,13 +2659,18 @@
     $('ttsVoice').replaceChildren(...group('קולות הספר', named('')), ...group('קולות של גברים', named('male')),
       ...group('קולות של נשים', named('female')), ...group('קולות המכשיר', mine));
   }
-  $('btnTts').addEventListener('click', () => (tts.on ? ttsStop() : ttsStart()));
+  $('btnTts').addEventListener('click', () => (tts.on ? ttsStop() : ttsGo()));
+  $('listen').addEventListener('click', ttsGo);
   function ttsFrom(doc, para) {
     if (tts.on) ttsStop();
     if (state.view.renderer.getContents()[0]?.doc !== doc) return;
     ttsStart(para);
   }
-  $('ttsStop').addEventListener('click', ttsStop);
+  $('ttsStop').addEventListener('click', () => {
+    ttsStop();
+    // on a phone, the button that goes on with it is there at once - and stays, though the page is laid out anew
+    if (ONE_WINDOW) { footKeep = Date.now() + 1500; footUp(true, true); }
+  });
   $('ttsPause').addEventListener('click', ttsPause);
   $('ttsBack').addEventListener('click', ttsReturn);
   $('ttsPrev').addEventListener('click', () => ttsJump(-1));

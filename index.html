@@ -1458,6 +1458,7 @@ body:not(.has-book) #btnEditBook, body:not(.has-book) #btnHandoff { display: non
   left: 50%;
   bottom: max(64px, calc(var(--tts-height, 0px) + 8px));
   z-index: 30;
+  pointer-events: none;   /* it only tells: a tap goes to the button under it */
   max-width: min(560px, calc(100% - 40px));
   padding: 9px 16px;
   border-radius: 10px;
@@ -1782,6 +1783,7 @@ body:not(.has-book) #btnEditBook, body:not(.has-book) #btnHandoff { display: non
       <div id="sourceRows" tabindex="0" role="region" aria-label="קטעי מקור ותרגום"></div>
     </aside>
     <footer id="foot">
+      <button class="btn primary phone-tool" id="listen" type="button"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z" fill="currentColor"/></svg><span id="listenText">הקראה</span></button>
       <button class="bar-icon phone-tool" id="footContents" type="button" aria-label="תוכן העניינים" title="תוכן העניינים"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h12M3 12h12M3 19h12M19 5h2M19 12h2M19 19h2"/></svg></button>
       <span id="chapter"></span>
       <input type="range" id="progress" min="0" max="1" step="0.0001" value="0" aria-label="מקום בספר">
