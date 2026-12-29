@@ -6437,7 +6437,7 @@
       return false;
     },
     canClose: () => (!editDirty() || confirm('התיקונים בטקסט של הספר לא נשמרו. לסגור את הלשונית בכל זאת?'))
-      && (!window.epvRecord?.working || confirm('ההקלטה לטלפון עוד לא הסתיימה. לסגור את הלשונית בכל זאת? הפרקים שכבר הוקלטו נשמרו.'))
+      && (!window.epvRecord?.working || confirm('ההקלטה לטלפון עוד לא הסתיימה. לסגור את הלשונית בכל זאת? מה שכבר הוקלט נשמר, וההקלטה תמשיך משם.'))
       && (!epvPages.dirty() || confirm('השינויים בעמודים לא נשמרו. לסגור את הלשונית בכל זאת?')),
     // the site's strip (inapp.js): a book from the computer, onto the shelf - opened as one added (openHandle)
     receive: ONE_WINDOW ? async (handle) => { await started; await epvInApp.receive([handle]); } : undefined,
