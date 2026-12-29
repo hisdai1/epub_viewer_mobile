@@ -1920,9 +1920,9 @@
   const paragraphsOf = (doc) => [...doc.body.querySelectorAll('p, h1, h2, h3, h4, h5, h6, li, blockquote, dd, dt, td, th, figcaption, pre, div')]
     .filter((el) => epvEdit.paragraphOf(el) === el);
   // those that are shown and have words
-  function speakable(doc) {
+  function speakable(doc, discreet = state.discreet) {
     return paragraphsOf(doc).filter((el) => el.getClientRects().length && el.textContent.trim()
-      && !(state.discreet && el.closest(HEADS)));   // a heading hidden in private is not read aloud either
+      && !(discreet && el.closest(HEADS)));   // a heading hidden in private is not read aloud either
   }
   // its text, without note numbers, and where each piece of it is, for lighting the word being read
   function speechOf(el) {
@@ -1938,13 +1938,33 @@
     }
     return { text, parts };
   }
-  // What a chapter that is shown says, for recording it: its file, how many paragraphs it has, and the text of each one
-  // that is read aloud. (record.js: only in the Mac app)
+  // What a chapter says, for recording it: its file, how many paragraphs it has, and the text of each one that is read
+  // aloud. (record.js: only in the Mac app)
   if (window.epvRecord) {
-    epvRecord.textOf = (doc) => {
+    epvRecord.textOf = (doc, file = state.book.sections[state.docs.get(doc)].id) => {
       const all = paragraphsOf(doc);
-      return { file: state.book.sections[state.docs.get(doc)].id, count: all.length,
-        paragraphs: speakable(doc).map((el) => ({ n: all.indexOf(el), text: speechOf(el).text })) };
+      return { file, count: all.length, paragraphs: speakable(doc, false).map((el) => ({ n: all.indexOf(el), text: speechOf(el).text })) };
+    };
+    // the same of a chapter that is not shown: laid out apart from the page, in the look of the book, for what the book hides
+    epvRecord.read = async (book, index) => {
+      const section = book.sections[index];
+      const frame = document.createElement('iframe');
+      frame.setAttribute('sandbox', foliate.frameSandbox);
+      frame.inert = true;
+      frame.style.cssText = 'position: fixed; left: 0; top: 0; width: 600px; height: 800px; border: 0; visibility: hidden; z-index: -1;';
+      try {
+        const src = await section.load();
+        if (!src) return { file: section.id, count: 0, paragraphs: [] };
+        document.body.append(frame);
+        const doc = await foliate.fillFrame(frame, src);   // as on the page: without the book's scripts
+        const look = doc.createElement('style');
+        look.textContent = bookCss();
+        (doc.head || doc.documentElement).append(look);
+        return epvRecord.textOf(doc, section.id);
+      } finally {
+        frame.remove();
+        section.unload?.();
+      }
     };
   }
   function ttsMark(el) {
@@ -6390,7 +6410,7 @@
     ed.active?.para.focus();
     return true;
   }
-  addEventListener('beforeunload', (e) => { if (editDirty()) e.preventDefault(); });
+  addEventListener('beforeunload', (e) => { if (editDirty() || window.epvRecord?.working) e.preventDefault(); });
 
   // ---------- the tab strip asks; Finder hands a book ----------
   // What the strip asks of a tab. A book from Finder (open, claim) comes in the installed app alone, whose
@@ -6412,6 +6432,7 @@
       return false;
     },
     canClose: () => (!editDirty() || confirm('התיקונים בטקסט של הספר לא נשמרו. לסגור את הלשונית בכל זאת?'))
+      && (!window.epvRecord?.working || confirm('ההקלטה לטלפון עוד לא הסתיימה. לסגור את הלשונית בכל זאת? הפרקים שכבר הוקלטו נשמרו.'))
       && (!epvPages.dirty() || confirm('השינויים בעמודים לא נשמרו. לסגור את הלשונית בכל זאת?')),
     // the site's strip (inapp.js): a book from the computer, onto the shelf - opened as one added (openHandle)
     receive: ONE_WINDOW ? async (handle) => { await started; await epvInApp.receive([handle]); } : undefined,
@@ -6920,10 +6941,17 @@
     $('menuPages').hidden = !pages || pdf;
     $('menuEditBook').hidden = !book || pages || pdf;
     $('menuHandoff').hidden = !book || !state.bookId;
+    window.epvRecord?.menu(!!state.book && !pdf && state.source?.kind === 'zip' && ttsLang() === 'he');
     $('menuPagesSep').hidden = !book;
     $('menuNote').hidden = $('menuNoteSep').hidden = !phone;
     // while editing, the same item ends it - as "סגור" does
     $('menuEditBookLabel').textContent = state.editing ? 'סיום עריכת הספר' : 'עריכת ספר';
+  });
+  // ---------- a recorded copy of the book, for the phone (record_book.js: only in the Mac app) ----------
+  window.epvRecord?.attach({
+    toast, reason, store, idbGet, idbPut, pick, closeMenu: closeMenus,
+    book: () => ({ handle: state.source.handle, file: state.source.file, name: state.source.name, title: shownTitle(), bookId: state.bookId }),
+    chapterOpen: () => state.view?.lastLocation?.section?.current ?? -1,
   });
   // ---------- the place read, to the other device and from it (handoff.js) ----------
   epvHandoff.init({

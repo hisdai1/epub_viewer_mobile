@@ -274,7 +274,9 @@ window.epvBook = (() => {
     for (const index of [...changes.keys(), ...removed]) if (index < 0 || index >= records.length) throw new Error('הקובץ לא נמצא בארכיון');
     if (removed.has(0)) throw new Error('הקובץ הראשון של הספר לא נמחק');
     // a new entry, or a changed one: compressed, with its sizes known (no descriptor)
-    const entry = async (nameBytes, data, flags, stored) => {
+    // (data: bytes, or a blob: a large one that is stored is not held in the memory with all the others)
+    const entry = async (nameBytes, given, flags, stored) => {
+      const data = given instanceof Blob ? new Uint8Array(await given.arrayBuffer()) : given;
       const packed = stored ? data : await deflate(data);
       const crc = crc32(data);
       const [time, date] = dosTime(new Date());
@@ -291,7 +293,7 @@ window.epvBook = (() => {
       hdv.setUint32(22, data.length, true);
       hdv.setUint16(26, nameBytes.length, true);
       head.set(nameBytes, 30);
-      return { head, packed, crc, time, date };
+      return { head, body: stored ? given : packed, size: packed.length, length: data.length, crc, time, date };
     };
 
     const parts = [];
@@ -319,10 +321,9 @@ window.epvBook = (() => {
         placeAt(pos);
         pos += dataEnd - lp;
       } else {
-        const data = changes.get(i);
         const flags = r.flags & 0x0800; // the name's "UTF-8" mark stays; no descriptor: the sizes are known
-        const { head, packed, crc, time, date } = await entry(r.name, data, flags);
-        parts.push(head, packed);
+        const { head, body, size, length, crc, time, date } = await entry(r.name, changes.get(i), flags);
+        parts.push(head, body);
         rdv.setUint16(6, 20, true);
         rdv.setUint16(8, flags, true);
         rdv.setUint16(10, 8, true);
@@ -330,19 +331,19 @@ window.epvBook = (() => {
         rdv.setUint16(14, date, true);
         rdv.setUint32(16, crc, true);
         // the sizes where the record keeps them: in its 64-bit fields, or in its own
-        if (r.csizeAt >= 0) rdv.setBigUint64(r.csizeAt, BigInt(packed.length), true);
-        else rdv.setUint32(20, packed.length, true);
-        if (r.usizeAt >= 0) rdv.setBigUint64(r.usizeAt, BigInt(data.length), true);
-        else rdv.setUint32(24, data.length, true);
+        if (r.csizeAt >= 0) rdv.setBigUint64(r.csizeAt, BigInt(size), true);
+        else rdv.setUint32(20, size, true);
+        if (r.usizeAt >= 0) rdv.setBigUint64(r.usizeAt, BigInt(length), true);
+        else rdv.setUint32(24, length, true);
         placeAt(pos);
-        pos += head.length + packed.length;
+        pos += head.length + size;
       }
       central.push(rec);
     }
     for (const { name, data, stored } of added) {
       const nameBytes = new TextEncoder().encode(name);
-      const { head, packed, crc, time, date } = await entry(nameBytes, data, 0x0800, stored);
-      parts.push(head, packed);
+      const { head, body, size, length, crc, time, date } = await entry(nameBytes, data, 0x0800, stored);
+      parts.push(head, body);
       const rec = new Uint8Array(46 + nameBytes.length);
       const rdv = new DataView(rec.buffer);
       rdv.setUint32(0, SIG_CENTRAL, true);
@@ -353,13 +354,13 @@ window.epvBook = (() => {
       rdv.setUint16(12, time, true);
       rdv.setUint16(14, date, true);
       rdv.setUint32(16, crc, true);
-      rdv.setUint32(20, packed.length, true);
-      rdv.setUint32(24, data.length, true);
+      rdv.setUint32(20, size, true);
+      rdv.setUint32(24, length, true);
       rdv.setUint16(28, nameBytes.length, true);
       rdv.setUint32(42, pos, true);
       rec.set(nameBytes, 46);
       central.push(rec);
-      pos += head.length + packed.length;
+      pos += head.length + size;
     }
     const cdSize = central.reduce((s, r) => s + r.length, 0);
     if (pos + cdSize >= 0xffffffff) throw new Error('ארכיון גדול מדי לעריכה (מעל 4 גיגה)');
@@ -404,7 +405,8 @@ window.epvBook = (() => {
     const check = await zipMap(blob);
     if (check.entries.length !== source.count() + added.length - gone.size) throw new Error('הבדיקה של הארכיון החדש נכשלה: מספר הקבצים השתנה');
     if (removed.some((name) => check.map.has(name))) throw new Error('הבדיקה של הארכיון החדש נכשלה: קובץ שהוצא נשאר בו');
-    for (const { name, data } of bytes) {
+    for (const { name, data: given } of bytes) {
+      const data = given instanceof Blob ? new Uint8Array(await given.arrayBuffer()) : given;
       const back = new Uint8Array(await (await check.map.get(name)?.getData(new BlobWriter()))?.arrayBuffer() ?? new ArrayBuffer(0));
       if (back.length !== data.length || back.some((x, k) => x !== data[k])) throw new Error('הבדיקה של הארכיון החדש נכשלה: ' + name + ' לא נקרא בחזרה');
     }
@@ -470,5 +472,5 @@ window.epvBook = (() => {
     return 'download';
   }
 
-  return { embeddedSummary, chaptersOf, RECORDING, markOf, recordingsOf, timesOf, fromZip, fromPdf, fromFile, isPdf, bookOf, fromFolder, fromEntry, writeText, writeFiles, copyWith, replaceInZip, rewriteZip, crc32, canWrite };
+  return { SUMMARY: IN_BOOK, embeddedSummary, chaptersOf, RECORDING, markOf, recordingsOf, timesOf, fromZip, fromPdf, fromFile, isPdf, bookOf, fromFolder, fromEntry, writeText, writeFiles, copyWith, replaceInZip, rewriteZip, crc32, canWrite };
 })();

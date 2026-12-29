@@ -6385,6 +6385,8 @@ body:not(.notesBodyType) > .title, body:not(.notesBodyType) > .epigraph {
     TextWriter: () => Qe,
     ZipReader: () => Et,
     configure: () => w,
+    fillFrame: () => fillFrame,
+    frameSandbox: () => frameSandbox,
     searchMatcher: () => searchMatcher,
     textWalker: () => textWalker
   });
@@ -7267,5 +7269,6 @@ body:not(.notesBodyType) > .title, body:not(.notesBodyType) > .epigraph {
   init_epubcfi();
   init_zip();
   init_search();
+  init_frame();
   return __toCommonJS(entry_exports);
 })();
