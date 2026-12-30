@@ -2334,7 +2334,8 @@
     for (const [action, act] of [['play', () => tts.paused && ttsPause()], ['pause', () => !tts.paused && ttsPause()],
       ['seekbackward', (d) => ttsSkip(-(d.seekOffset || skipNow()))], ['seekforward', (d) => ttsSkip(d.seekOffset || skipNow())],
       ['seekto', (d) => ttsSeek(d.seekTime)],
-      ['previoustrack', () => ttsJump(-1)], ['nexttrack', () => ttsJump(1)]]) {
+      // a headset's and a steering wheel's arrows: the same skip, always as long (a paragraph may be of any length)
+      ['previoustrack', () => ttsSkip(-skipNow())], ['nexttrack', () => ttsSkip(skipNow())]]) {
       try { media.setActionHandler(action, (d) => { if (tts.on) act(d); }); } catch (e) { /* not known here */ }
     }
   }
