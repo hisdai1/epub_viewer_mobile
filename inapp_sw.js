@@ -1,4 +1,4 @@
-const VERSION = "db63e2fcf108fad6";
+const VERSION = "57fedad77b4e40e5";
 const FILES = ["app.html", "app.js", "book.js", "bookcard.js", "claude_translate.js", "coverart.js", "design.css", "edit.js", "english.js", "handoff.js", "icons/apple-touch-icon.png", "icons/favicon.ico", "icons/icon-24.png", "icons/icon-full-192.png", "icons/icon-full-512.png", "icons/icon-maskable-512.png", "icons/icon.svg", "icons/lake.jpg", "inapp.css", "inapp.js", "inapp_strip.js", "index.html", "lang.js", "library.js", "look.js", "manifest.webmanifest", "metadata.js", "pages.js", "pdfbook.js", "reader.js", "replace.js", "summaries.js", "sync.js", "vendor/assistant.pack.js", "vendor/foliate.js", "vendor/hebrew-serif.pack.js", "vendor/jsQR.js", "vendor/pdfjs.js", "vendor/pdfjs.worker.js", "vendor/qrcode.js", "vendor/words.LICENSE", "vendor/words.pack.js", "words.js"];
 
 // The service worker of the reader on a phone or a tablet (inapp.js), on its site.

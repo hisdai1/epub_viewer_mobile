@@ -319,6 +319,7 @@
   const shownTitle = () => (state.discreet ? NEUTRAL_TITLE : state.title);
   function discreetChanged() {
     if (state.discreet && (tts.track || tts.pending)) ttsStop();
+    else if (tts.on) tellMedia();   // the lock screen names no book either
     document.body.classList.toggle('discreet', state.discreet);
     $('btnDiscreet').setAttribute('aria-pressed', String(state.discreet));
     if (!state.book) { homeResume(); epvLibrary.render(); }
@@ -1587,6 +1588,7 @@
     }
     showTimeLeft(time);
     $('chapter').textContent = (tocItem?.label || '').trim();
+    if (tts.on) { nameChapter(); tellMedia(); }
     if (!$('progress').matches(':active')) {
       $('progress').value = String(fraction || 0);
       showProgress();
@@ -1893,7 +1895,8 @@
   // away: the reader turned to another page. The voice goes on, and the page stays until "חזרה להקראה".
   const tts = { on: false, paused: false, doc: null, section: null, blocks: [], i: 0, offset: 0, word: null, speech: null,
     utter: null, waitNext: false, audio: null, track: null, pending: null, device: false, away: false, narrator: '', failed: false,
-    unnamed: false, told: false, pausedAt: 0 };
+    unnamed: false, told: false, pausedAt: 0, ahead: null, opening: null, chapter: '', pace: 0, askedAt: 0, saidAt: 0,
+    whole: false };
   // The footer can float over the book, but never over the playback controls.
   new ResizeObserver(() => document.body.style.setProperty('--tts-height', $('ttsBar').offsetHeight + 'px'))
     .observe($('ttsBar'), { box: 'border-box' });
@@ -2181,12 +2184,10 @@
     const { view } = state;
     const open = () => view.renderer.getContents().find((c) => state.docs.get(c.doc) === spot.index);
     if (!open()) {
-      // Another chapter: it opens after the tap, and Safari lets in only what a tap began.
-      if (narrators(state.book.sections[spot.index]).length && !state.discreet) trackPlayer();
-      else if (!ownVoice()) window.speechSynthesis?.speak(new SpeechSynthesisUtterance(''));
-      going = true;
+      going = true;   // another chapter: it opens after the tap
+      unlock();
       try { await view.goTo(spot.cfi); } catch (e) { /* below */ } finally { going = false; }
-      if (state.view !== view || tts.on) return;
+      if (state.view !== view || tts.on) { stayAwake(); return; }
     }
     const at = open() && spot.anchor(open().doc);
     ttsStart(null, at);
@@ -2197,25 +2198,144 @@
     $('listenText').textContent = on ? T('המשך ההקראה') : T('הקראה');
     $('btnTts').title = on ? T('המשך ההקראה מהמקום שבו נעצרה') : T('הקראה');
   }
-  // The lock screen, a headset and a car's buttons: what is heard, and going back in it.
-  const media = navigator.mediaSession;
-  function tellMedia() {
-    if (!media || !window.MediaMetadata) return;
-    media.metadata = tts.track ? new MediaMetadata({ title: $('chapter').textContent || shownTitle(), artist: shownTitle() }) : null;
+  // ---------- a phone that is locked ----------
+  // Safari lets in only the sound that a tap began, and later chapters begin by themselves: in the tap, every maker of
+  // sound that this book may need. (load() in a tap counts for a player, and an empty text for the device's voice.)
+  function unlock() {
+    const recorded = !state.discreet && (state.recordings.length || state.book.sections.some((sec) => sec.mediaOverlay));
+    if (recorded) trackPlayer();
+    if ((recorded || going) && !ownVoice()) window.speechSynthesis?.speak(new SpeechSynthesisUtterance(''));
+    silent ||= silentPlayer();
+    if (!silent.src) silent.src = silence();
+    playSilence();
   }
-  function trackSkip(seconds) {
+  // A locked phone puts a page to sleep when no player of its own is playing, and the device's voice is not one: a
+  // silent sound plays under it, and between two chapters. It is also what the lock screen's controls belong to.
+  let silent = null, silentAt = 0, alone = false;
+  function silence() {
+    const rate = 8000, length = rate * 30;
+    const wav = new Uint8Array(44 + length).fill(128);   // 8 bits a sample: 128 is silence
+    const head = new DataView(wav.buffer);
+    const put = (at, text) => [...text].forEach((c, k) => { wav[at + k] = c.charCodeAt(0); });
+    put(0, 'RIFF'); head.setUint32(4, 36 + length, true); put(8, 'WAVEfmt '); head.setUint32(16, 16, true);
+    head.setUint16(20, 1, true); head.setUint16(22, 1, true); head.setUint32(24, rate, true); head.setUint32(28, rate, true);
+    head.setUint16(32, 1, true); head.setUint16(34, 8, true); put(36, 'data'); head.setUint32(40, length, true);
+    return URL.createObjectURL(new Blob([wav], { type: 'audio/wav' }));
+  }
+  function silentPlayer() {
+    const player = document.createElement('audio');
+    player.loop = true;
+    // stopped or resumed from outside the reader: a call, a headset taken off
+    player.addEventListener('pause', () => {
+      // (some versions of iOS stop a page's players when its voice begins to speak: that is not a pause)
+      if (player.paused && !tts.paused && needsSilence() && Date.now() - tts.askedAt > 1000) ttsPause();
+    });
+    player.addEventListener('playing', () => { if (tts.on && tts.paused && !player.paused) ttsPause(); });
+    return player;
+  }
+  function needsSilence() {
+    if (!tts.on || tts.paused || (blue && synth() === blue)) return false;   // blue.js has a player of its own
     const { track } = tts;
-    if (!track || tts.device || tts.pending) return;
-    const to = track.audio.currentTime + seconds;
+    return !track || tts.device || !track.started || !track.cues || (track.closing && !alone);
+  }
+  function playSilence() {
+    silentAt = Date.now();
+    silent.play().catch(() => { /* not let in: the voice is heard all the same */ });
+  }
+  function stayAwake() {
+    if (!silent) return;
+    if (!needsSilence()) silent.pause();
+    else if (silent.paused) playSilence();
+    if (tts.on || !silent.src) return;
+    URL.revokeObjectURL(silent.src);
+    silent.removeAttribute('src');   // and the lock screen lets go of it
+    silent.load();
+  }
+  // ---------- the time heard, and skipping in it ----------
+  const GAP = 0.6;   // seconds between two paragraphs
+  const rateNow = () => Number(store.get('epv.rate')) || 1;
+  const skipNow = () => Number(store.get('epv.skip')) || 15;
+  // A voice has no clock: its place in the chapter in seconds, by the letters - at the pace it was heard to have (ttsSpeak).
+  function voiceClock() {
+    if (tts.clock?.blocks !== tts.blocks) {
+      let all = 0;
+      const letters = tts.blocks.map((el) => { const before = all; all += speechOf(el).text.length; return before; });
+      tts.clock = { blocks: tts.blocks, letters, all };
+    }
+    const { letters, all } = tts.clock;
+    const pace = tts.pace || PACE * rateNow();
+    return { pace, start: (k) => letters[k] / pace + k * GAP, duration: all / pace + letters.length * GAP };
+  }
+  function heardTime() {
+    if (tts.track && !tts.device) {
+      const { audio } = tts.track;
+      return { position: audio.currentTime, duration: audio.duration, rate: audio.playbackRate };
+    }
+    if (tts.waitNext || !tts.speech || !tts.blocks[tts.i]) return null;
+    const { pace, start, duration } = voiceClock();
+    const since = tts.saidAt ? ((tts.paused ? tts.pausedAt : Date.now()) - tts.saidAt) / 1000 : 0;   // since the last word it told of
+    const left = (tts.speech.text.length - tts.offset) / pace;
+    return { position: start(tts.i) + tts.offset / pace + Math.min(left, Math.max(0, since)), duration, rate: 1 };
+  }
+  // Forward past the chapter's end is the next chapter; back stops at its beginning. A pause stays a pause.
+  function ttsSkip(seconds) {
+    const now = tts.on && !tts.waitNext && !tts.pending && heardTime();
+    if (now) ttsSeek(now.position + seconds, seconds < 0);
+  }
+  function ttsSeek(to, back) {
+    if (!tts.on || tts.waitNext || tts.pending || !Number.isFinite(to)) return;
     tts.pausedAt = Infinity;   // a place that was chosen: nothing before it is heard again
-    track.current = null;
-    seekTrack(track, track.cues.findLast((c) => c.start <= to) || track.cues[0]);
+    if (tts.track && !tts.device) {
+      const { track } = tts;
+      if (to >= track.cues.at(-1).end) { ttsChapterEnd(); return; }
+      const cue = track.cues.findLast((c) => c.start <= to) || track.cues[0];
+      track.current = null;
+      // a word from its beginning; a long piece whose words have no times, from the middle of it
+      seekTrack(track, cue, to - cue.start > 2 && !(back && to >= cue.end) ? to : cue.start);
+    } else {
+      const { pace, start } = voiceClock();
+      let i = Math.max(0, tts.blocks.findLastIndex((el, k) => start(k) <= to));
+      const { text } = speechOf(tts.blocks[i]);
+      const letter = (to - start(i)) * pace;
+      let offset = 0;
+      if (letter >= text.length) i++;   // between two paragraphs, or after the last one
+      else for (const m of text.matchAll(/\S+/g)) if (m.index <= letter) offset = m.index;
+      tts.utter = null;
+      hush();
+      ttsSpeak(i, offset);
+    }
+    ttsReturn();   // asked for another place: to it
+  }
+  // The lock screen, a headset and a car's buttons: what is heard, where in it, and moving in it - in every voice.
+  const media = navigator.mediaSession;
+  let mediaTold = 'null';
+  function tellMedia() {
+    if (!media) return;
+    const now = tts.on && heardTime();
+    try {
+      media.playbackState = !tts.on ? 'none' : tts.paused ? 'paused' : 'playing';
+      if (now && now.duration > 0 && Number.isFinite(now.duration)) {
+        media.setPositionState({ duration: now.duration, position: Math.min(Math.max(0, now.position), now.duration), playbackRate: now.rate || 1 });
+      } else media.setPositionState();
+    } catch (e) { /* not known here */ }
+    if (!window.MediaMetadata) return;
+    const about = !tts.on ? null : state.discreet ? { title: NEUTRAL_TITLE }
+      : { title: tts.chapter || shownTitle(), artist: shownTitle(), artwork: $('cover').hidden ? [] : [{ src: $('cover').src }] };
+    const told = JSON.stringify(about);
+    if (told === mediaTold) return;
+    mediaTold = told;
+    media.metadata = about && new MediaMetadata(about);
+  }
+  // the chapter's name, as under the page - when the page is the one being read
+  function nameChapter() {
+    if (state.view?.lastLocation?.section?.current === tts.section) tts.chapter = $('chapter').textContent;
   }
   if (media) {
     for (const [action, act] of [['play', () => tts.paused && ttsPause()], ['pause', () => !tts.paused && ttsPause()],
-      ['seekbackward', (d) => trackSkip(-(d.seekOffset || 15))], ['seekforward', (d) => trackSkip(d.seekOffset || 15)],
+      ['seekbackward', (d) => ttsSkip(-(d.seekOffset || skipNow()))], ['seekforward', (d) => ttsSkip(d.seekOffset || skipNow())],
+      ['seekto', (d) => ttsSeek(d.seekTime)],
       ['previoustrack', () => ttsJump(-1)], ['nexttrack', () => ttsJump(1)]]) {
-      try { media.setActionHandler(action, (d) => { if (tts.track) act(d); }); } catch (e) { /* not known here */ }
+      try { media.setActionHandler(action, (d) => { if (tts.on) act(d); }); } catch (e) { /* not known here */ }
     }
   }
   // EPUB 3 Media Overlays. A continuous track for this chapter, with a text ID per clip.
@@ -2255,40 +2375,57 @@
   }
   // A cue is a stretch of the sound: { i: the paragraph, start, end, offset: its place in the paragraph's text }, and what
   // to mark - el, an element of its own, or length, a word by its place; with neither, the paragraph alone.
-  const readTrack = (section, doc, blocks) => {
+  async function readTrack(section, doc, blocks) {
+    const { ahead } = tts;
+    tts.ahead = null;
+    const tape = (state.book.sections[ahead?.index] === section && await ahead.tape) || await readTape(section);
+    const cues = tape?.match(doc, blocks);
+    const blob = cues?.length && await tape.sound();
+    return blob?.size ? { cues, blob, name: tape.name } : null;
+  }
+  // What a recording says by itself, before the chapter's page is open: { name, start: where the words begin in the
+  // sound, sound(): the file, match(doc, blocks): its cues for the page - or null, when they are not that page's words }.
+  async function readTape(section) {
     const voice = narrator(section);
-    return voice.times ? readRecording(voice, doc, blocks) : readOverlay(section, voice, doc, blocks);
-  };
+    const tape = await (voice.times ? recordedTape(voice) : overlayTape(section, voice));
+    if (!tape) return null;
+    const { sound } = tape;
+    let blob;
+    return { ...tape, name: voice.name, sound: () => (blob ??= sound()) };
+  }
   // The chapter may have been edited since. A paragraph whose text is not the one recorded is marked as a whole, and one
   // that is not shown here is passed over in the sound too (followTrack). With another number of paragraphs, nothing
   // says which is which: no recording.
-  async function readRecording({ name, sound, times }, doc, blocks) {
+  async function recordedTape({ sound, times }) {
     const { source } = state;
     const said = await epvBook.timesOf(source, times);
-    const all = paragraphsOf(doc);
-    if (said?.paragraphs !== all.length) return null;
-    const indices = new Map(blocks.map((el, i) => [el, i]));
-    const starts = said.read.flatMap((p) => p.words.map((w) => w[2]));
-    const cues = [];
-    let k = 0;
-    for (const { n, mark, words } of said.read) {
-      const i = indices.get(all[n]);
-      const { text } = speechOf(all[n]);
-      const same = epvBook.markOf(text) === mark && words.every(([at, length]) => at + length <= text.length);
-      const mine = same ? words : [[0, 0, words[0][2]]];
-      const after = starts[k + words.length] ?? said.end;
-      if (i != null) {
-        mine.forEach(([offset, length, start], w) => {
-          const end = mine[w + 1]?.[2] ?? after;
-          if (end > start) cues.push({ i, start, end, offset, length });
-        });
+    if (!said) return null;
+    const match = (doc, blocks) => {
+      const all = paragraphsOf(doc);
+      if (said.paragraphs !== all.length) return null;
+      const indices = new Map(blocks.map((el, i) => [el, i]));
+      const starts = said.read.flatMap((p) => p.words.map((w) => w[2]));
+      const cues = [];
+      let k = 0;
+      for (const { n, mark, words } of said.read) {
+        const i = indices.get(all[n]);
+        const { text } = speechOf(all[n]);
+        const same = epvBook.markOf(text) === mark && words.every(([at, length]) => at + length <= text.length);
+        const mine = same ? words : [[0, 0, words[0][2]]];
+        const after = starts[k + words.length] ?? said.end;
+        if (i != null) {
+          mine.forEach(([offset, length, start], w) => {
+            const end = mine[w + 1]?.[2] ?? after;
+            if (end > start) cues.push({ i, start, end, offset, length });
+          });
+        }
+        k += words.length;
       }
-      k += words.length;
-    }
-    const blob = cues.length && await source.loadBlob(sound, 'audio/mp4');
-    return blob?.size ? { cues, blob, name } : null;
+      return cues;
+    };
+    return { start: said.read[0].words[0][2], match, sound: () => source.loadBlob(sound, 'audio/mp4') };
   }
-  async function readOverlay(section, { href: file, name }, doc, blocks) {
+  async function overlayTape(section, { href: file }) {
     const { source, book } = state;
     if (!source.has(file)) return null;
     const base = new URL(file, 'https://epub.invalid/');
@@ -2299,43 +2436,80 @@
       return url.origin === 'https://epub.invalid' ? decodeURI(url.pathname.slice(1)) + decodeURIComponent(url.hash) : null;
     };
     const xml = new DOMParser().parseFromString(await source.loadText(file), 'application/xml');
-    const cues = [];
-    const indices = new Map(blocks.map((el, i) => [el, i]));
-    let path, offsets;
+    const clips = [];
+    let path;
     for (const par of xml.getElementsByTagNameNS('*', 'par')) {
       const text = local(par.getElementsByTagNameNS('*', 'text')[0]);
       const clip = par.getElementsByTagNameNS('*', 'audio')[0];
       const src = local(clip);
       if (!text?.startsWith(section.id + '#') || !src || (path && path !== src)) return null;
       path = src;
-      const el = doc.getElementById(text.slice(section.id.length + 1));
-      const block = epvEdit.paragraphOf(el);
-      const i = indices.get(block);
       const start = clipTime(clip.getAttribute('clipBegin') || '0');
       const end = clipTime(clip.getAttribute('clipEnd'));
-      const prev = cues.at(-1);
-      if (i == null || !(end > start) || !Number.isFinite(end)
-        || (prev && (prev.i > i || Math.abs(prev.end - start) > 0.002 || start <= prev.start))) return null;
-      if (prev?.i !== i) offsets = new Map(speechOf(block).parts.map(p => [p.node, p.start]));
-      const first = doc.createTreeWalker(el, NodeFilter.SHOW_TEXT).nextNode();
-      if (!offsets.has(first)) return null;
-      cues.push({ id: el.id, el, i, start, end, offset: offsets.get(first) });
+      const prev = clips.at(-1);
+      if (!(end > start) || !Number.isFinite(end) || (prev && (Math.abs(prev.end - start) > 0.002 || start <= prev.start))) return null;
+      clips.push({ id: text.slice(section.id.length + 1), start, end });
     }
-    if (!cues.length) return null;
-    const item = book.resources.getItemByHref(path);
+    const item = clips.length && book.resources.getItemByHref(path);
     if (!item?.mediaType?.startsWith('audio/') || !source.has(path)) return null;
-    const blob = await source.loadBlob(path, item.mediaType);
-    return blob?.size ? { cues, blob, name } : null;
+    const match = (doc, blocks) => {
+      const indices = new Map(blocks.map((el, i) => [el, i]));
+      const cues = [];
+      let offsets;
+      for (const { id, start, end } of clips) {
+        const el = doc.getElementById(id);
+        const block = epvEdit.paragraphOf(el);
+        const i = indices.get(block);
+        const prev = cues.at(-1);
+        if (i == null || prev?.i > i) return null;
+        if (prev?.i !== i) offsets = new Map(speechOf(block).parts.map(p => [p.node, p.start]));
+        const first = doc.createTreeWalker(el, NodeFilter.SHOW_TEXT).nextNode();
+        if (!offsets.has(first)) return null;
+        cues.push({ id: el.id, el, i, start, end, offset: offsets.get(first) });
+      }
+      return cues;
+    };
+    return { start: clips[0].start, match, sound: () => source.loadBlob(path, item.mediaType) };
   }
-  function releaseTrack() {
+  // ---------- from one chapter to the next, with no silence between ----------
+  // The next chapter's recording is read while the end of this one is heard, and its sound begins as this one ends; the
+  // page opens under it, and the words are found then (readChapter). A locked phone lets a page that fell silent sleep.
+  const AHEAD = 90;     // seconds before the end
+  const CLOSING = 10;
+  const nextChapter = () => state.book.sections.findIndex((sec, k) => k > tts.section && sec.linear !== 'no');
+  function readAhead() {
+    const index = nextChapter();
+    if (index < 0 || tts.ahead?.index === index || tts.sleep === 'chapter' || state.discreet) return;
+    const ahead = tts.ahead = { index, tape: null, ready: null };
+    const section = state.book.sections[index];
+    if (!narrators(section).length) return;
+    ahead.tape = readTape(section).then(async (tape) => {
+      const blob = await tape?.sound();
+      if (blob?.size) ahead.ready = { ...tape, blob };
+      return tape;
+    }).catch(() => null);
+    ahead.tape.then(() => { if (tts.ahead === ahead && tts.waitNext) soundAhead(); });   // the chapter ended before it was read
+  }
+  function soundAhead() {
+    const { ahead } = tts;
+    if (!ahead?.ready || tts.track || tts.device) return;
+    tts.ahead = null;
+    const track = { ...ahead.ready, index: ahead.index };
+    attachTrack(track);
+    track.audio.currentTime = track.start;
+    if (!tts.paused) playTrack(track);
+  }
+  // more: the next sound is put in the player at once, and the player is not emptied in between
+  function releaseTrack(more) {
     const track = tts.track;
     tts.track = null;
     if (!track) return;
     clearTimeout(track.timer);
+    URL.revokeObjectURL(track.url);
+    if (more) return;
     track.audio.pause();
     track.audio.removeAttribute('src');
     track.audio.load();
-    URL.revokeObjectURL(track.url);
   }
   // One player for all the chapters. Safari on a phone lets a page start sound by itself only in a player that a
   // tap has used, and load() inside the tap (ttsStart) counts: a new player per chapter would ask for a tap each time.
@@ -2347,6 +2521,7 @@
       if (!tts.track || audio.paused) return;
       if (tts.device) { audio.pause(); return; }   // the device's voice is the one reading
       tts.track.started = true;
+      stayAwake();
       if (!tts.paused) return;
       tts.paused = false;   // resumed from outside the reader: a headset, a media key, the lock screen
       if (longPause()) trackBack(tts.track);
@@ -2355,18 +2530,30 @@
     for (const event of ['playing', 'timeupdate', 'seeked', 'ratechange']) {
       audio.addEventListener(event, () => { if (tts.track) followTrack(tts.track); });
     }
+    for (const event of ['playing', 'seeked', 'ratechange', 'durationchange']) audio.addEventListener(event, tellMedia);
     audio.onpause = () => {
       // An interruption outside the reader can also pause playback.
       if (!tts.track?.started || tts.device || tts.paused || !audio.paused || audio.ended) return;
+      // The silence began under the chapter's end, and this player gave way to it: here only one may play at a time.
+      if (tts.track.closing && !alone && Date.now() - silentAt < 1000) {
+        alone = true;
+        stayAwake();
+        playTrack(tts.track);
+        return;
+      }
       tts.paused = true;
       tts.pausedAt = Date.now();
       keepHeard(true);
       renderTts();
     };
-    audio.onended = () => { if (tts.track && !tts.device) ttsChapterEnd(); };
+    audio.onended = () => {
+      if (!tts.track?.cues || tts.device || audio.ended === false) return;   // its page is not open yet, or it is the sound before it that ended
+      ttsChapterEnd();
+    };
     audio.onerror = () => {
       if (!tts.track) return;
       releaseTrack();
+      if (tts.waitNext) return;   // the chapter is read again when its page is open
       if (!tts.device && !synth()) {
         ttsStop();
         toast(T('אי אפשר לנגן את השמע שבספר. בדקו את קובץ הספר.'), 'error');
@@ -2382,7 +2569,7 @@
     tts.track = track;
     track.audio = trackPlayer();
     track.audio.src = track.url = URL.createObjectURL(track.blob);
-    track.audio.playbackRate = Number(store.get('epv.rate')) || 1;   // after src: a new source resets it
+    track.audio.playbackRate = rateNow();   // after src: a new source resets it
     tellMedia();
   }
   function showCue(track, cue) {
@@ -2403,21 +2590,31 @@
     range.selectNodeContents(cue.el);
     ttsHighlight(range);
   }
-  // The audio clock is authoritative, even after a seek, speed change or a suspended tab.
-  // A timer at the next boundary avoids polling every frame or restarting audio per word.
-  function followTrack(track) {
-    if (tts.track !== track || tts.device || tts.paused) return;
-    clearTimeout(track.timer);
-    const { audio, cues } = track;
-    if (audio.paused || audio.seeking || !audio.readyState) return;
-    const time = audio.currentTime;
-    if (time >= cues.at(-1).end) { ttsChapterEnd(); return; }
+  function cueAt(cues, time) {
     let lo = 0, hi = cues.length;
     while (lo + 1 < hi) {
       const mid = (lo + hi) >> 1;
       if (cues[mid].start <= time) lo = mid;
       else hi = mid;
     }
+    return lo;
+  }
+  // The audio clock is authoritative, even after a seek, speed change or a suspended tab.
+  // A timer at the next boundary avoids polling every frame or restarting audio per word.
+  function followTrack(track) {
+    if (tts.track !== track || !track.cues || tts.device || tts.paused) return;
+    clearTimeout(track.timer);
+    const { audio, cues } = track;
+    if (audio.paused || audio.seeking || !audio.readyState) return;
+    const time = audio.currentTime;
+    const left = (cues.at(-1).end - time) / audio.playbackRate;
+    if (left <= 0) { ttsChapterEnd(); return; }
+    if (left < AHEAD) readAhead();
+    if (track.closing !== left < CLOSING) {
+      track.closing = left < CLOSING;
+      stayAwake();
+    }
+    const lo = cueAt(cues, time);
     const cue = cues[lo];
     // what is not shown in this chapter is not heard either
     if (time >= cue.end && cues[lo + 1].start - cue.end > 0.05) { audio.currentTime = cues[lo + 1].start; return; }
@@ -2433,24 +2630,41 @@
       toast(T('השמע לא התחיל. לחצו על ״המשך״ כדי לנסות שוב.'), 'error');
     });
   }
-  function seekTrack(track, cue) {
+  function seekTrack(track, cue, time = cue.start) {
     showCue(track, cue);
-    track.audio.currentTime = cue.start;
+    track.audio.currentTime = time;
     if (!tts.paused && track.audio.paused) playTrack(track);
   }
   function ttsChapterEnd() {
     keepHeard(true);
-    releaseTrack();
     ttsMark(null);
     if (tts.sleep === 'chapter') { ttsStop(); toast(T('שעון השינה עצר את ההקראה בסוף הפרק')); return; }
-    const next = state.book.sections.findIndex((sec, k) => k > tts.section && sec.linear !== 'no');
+    const next = nextChapter();
     if (next < 0) { store.set(heardKey(), null); ttsStop(); toast(T('ההקראה הגיעה לסוף הספר')); return; }
+    const more = !!tts.track && !tts.device && !!tts.ahead?.ready && tts.ahead.index === next;
+    releaseTrack(more);
+    stayAwake();
+    if (more) soundAhead();
     const here = state.view.renderer.getContents().find((c) => state.docs.get(c.doc) === next);
     if (here) { beginChapter(here.doc); return; }   // the reader went ahead to it: no load to wait for
     tts.away = false;
     renderAway();
     tts.waitNext = true;
-    state.view.goTo(next);
+    tellMedia();
+    openChapter(next);
+  }
+  // It begins when it is there (onLoad). The paginator takes no jump while a page turns, and says nothing of it - the
+  // chapter's last page, turned by hand as the voice comes to its end: so it is asked again.
+  async function openChapter(index) {
+    const { view } = state;
+    const opening = tts.opening = {};
+    for (let tries = 0; tries < 20; tries++) {
+      await view.goTo(index);
+      await new Promise((done) => { setTimeout(done, 300); });
+      if (!tts.waitNext || tts.opening !== opening || state.view !== view) return;
+    }
+    ttsStop();
+    toast(T('הפרק הבא לא נפתח, וההקראה נעצרה.'), 'error');
   }
   function ttsSpeak(i, offset = 0) {
     const s = synth();
@@ -2458,6 +2672,7 @@
     if (i >= tts.blocks.length) { ttsChapterEnd(); return; }
     tts.i = Math.max(0, i);
     tts.offset = offset;
+    tts.saidAt = 0;
     const el = tts.blocks[tts.i];
     const speech = tts.speech = speechOf(el);
     ttsMark(el);
@@ -2465,6 +2680,7 @@
     if (offset) ttsWord(speech, offset);
     else if (tts.away) ttsFollow(ttsPlace());
     else state.view?.renderer?.scrollToAnchor?.(ttsPlace());
+    tellMedia();
     if (tts.paused) return;
     const voice = ttsVoice();
     const own = s === blue;
@@ -2472,13 +2688,25 @@
     const u = new (own ? blue.Utterance : SpeechSynthesisUtterance)(speech.text.slice(offset));
     try { if (voice) u.voice = voice; } catch (e) { /* not one of the browser's voices */ }
     u.lang = voice?.lang || [].concat(state.book?.metadata?.language || [])[0] || epvLang.locale;
-    u.rate = Number(store.get('epv.rate')) || 1;
+    u.rate = rateNow();
+    let began = 0;
+    tts.whole = true;
+    u.addEventListener('start', () => {
+      if (tts.utter !== u || tts.paused) return;
+      began = tts.saidAt = Date.now();
+      tellMedia();
+    });
     u.addEventListener('boundary', (e) => {
-      if (tts.utter === u && !tts.paused && e.name !== 'sentence') ttsWord(tts.speech, offset + e.charIndex, e.charLength);
+      if (tts.utter !== u || tts.paused || e.name === 'sentence') return;
+      ttsWord(tts.speech, offset + e.charIndex, e.charLength);
+      tts.saidAt = Date.now();
     });
     u.addEventListener('end', () => {
       if (tts.utter !== u) return;
       tts.utter = null;
+      // its pace, from a paragraph that was heard whole: for skipping some seconds (voiceClock)
+      const pace = began && tts.whole && u.text.length > 40 ? u.text.length / ((Date.now() - began) / 1000) : 0;
+      if (pace > 4 && pace < 60) tts.pace = tts.pace ? (tts.pace * 2 + pace) / 3 : pace;
       if (!tts.paused) ttsSpeak(tts.i + 1);
     });
     // Some engines cancel the utterance on pause. Resume from the last word they reported.
@@ -2492,6 +2720,8 @@
       if (!tts.paused) ttsSpeak(tts.i, tts.offset);
     });
     tts.utter = u;
+    tts.askedAt = Date.now();
+    stayAwake();
     s.speak(u);
     if (!own) return;
     tellLoading();
@@ -2527,7 +2757,9 @@
     tts.narrator = '';
     tts.failed = false;
     tts.told = false;
-    if (!state.discreet && (state.recordings.length || state.book.sections.some((sec) => sec.mediaOverlay))) trackPlayer();
+    tts.pace = 0;
+    tts.chapter = '';
+    unlock();
     $('ttsBar').hidden = false;
     $('btnTts').setAttribute('aria-pressed', 'true');
     if (document.activeElement === $('btnTts')) $('ttsPause').focus({ preventScroll: true });
@@ -2537,6 +2769,7 @@
     tts.doc = doc;
     tts.section = state.docs.get(doc);
     tts.blocks = speakable(doc);
+    nameChapter();
     const i = heardFrom ? tts.blocks.findIndex((b) => b.contains(heardFrom.startContainer)) : -1;
     if (i >= 0) {
       const { startContainer, startOffset } = heardFrom;
@@ -2566,6 +2799,25 @@
   // from: the paragraph, and offset: the word in it; place finds the word in a recording
   async function readChapter(from, offset, place) {
     const section = state.book.sections[tts.section];
+    // its sound began before its page was open (soundAhead): now the words
+    const early = tts.track && !tts.track.cues ? tts.track : null;
+    if (early) {
+      let cues = null;
+      try { if (early.index === tts.section && !tts.device) cues = early.match(tts.doc, tts.blocks); } catch (e) { /* its times are not this page's */ }
+      if (cues?.length) {
+        const { audio } = early;
+        early.cues = cues;
+        tts.told = false;
+        tts.narrator = early.name;
+        renderTts();
+        if (audio.ended) { ttsChapterEnd(); return; }
+        if (audio.currentTime < cues[0].start - 0.05) audio.currentTime = cues[0].start;   // its first paragraph is not shown here
+        showCue(early, cues[cueAt(cues, audio.currentTime)]);
+        followTrack(early);
+        return;
+      }
+      releaseTrack();
+    }
     if (narrators(section).length && !state.discreet && !state.view.isFixedLayout) {
       // the voice chosen has a recording here: the recording
       const same = tts.device && ownVoice()?.name;
@@ -2610,10 +2862,13 @@
     tts.paused = false;
     tts.waitNext = false;
     tts.pending = null;
+    tts.ahead = null;
     releaseTrack();
     tts.utter = null;
     hush();
     blue?.stop();
+    stayAwake();
+    tellMedia();
     toastOff();
     ttsMark(null);
     tts.doc = null;
@@ -2648,8 +2903,14 @@
       tts.pausedAt = Date.now();
       keepHeard(true);
     }
-    if (tts.pending || tts.waitNext) tts.paused = !tts.paused;
-    else if (tts.track && !tts.device) {
+    tts.whole = false;
+    if (tts.pending || tts.waitNext) {
+      tts.paused = !tts.paused;
+      if (tts.track && !tts.device) {   // the next chapter is heard, and its page is not open yet
+        if (tts.paused) tts.track.audio.pause();
+        else playTrack(tts.track);
+      }
+    } else if (tts.track && !tts.device) {
       tts.paused = !tts.paused;
       if (tts.paused) tts.track.audio.pause();
       else {
@@ -2664,6 +2925,7 @@
       ttsSpeak(word.i, word.offset);
     } else if (tts.paused) {
       tts.paused = false;
+      if (tts.saidAt) tts.saidAt += Date.now() - tts.pausedAt;
       synth().resume();
       if (!tts.utter && !tts.waitNext) ttsSpeak(tts.i, tts.offset);
     } else {
@@ -2673,10 +2935,13 @@
     renderTts();
   }
   function renderTts() {
+    stayAwake();
+    tellMedia();
     $('ttsPause').textContent = tts.paused ? T('המשך') : T('השהה');
     $('ttsPause').toggleAttribute('data-paused', tts.paused);
     $('ttsRate').value = store.get('epv.rate') || '1';
-    $('ttsPrev').disabled = $('ttsNext').disabled = $('ttsVoice').disabled = !!tts.pending;
+    renderSkip();
+    for (const id of ['ttsPrev', 'ttsBackward', 'ttsForward', 'ttsNext', 'ttsVoice']) $(id).disabled = !!tts.pending;
     if (tts.pending) {
       $('ttsVoice').replaceChildren(new Option(T('טוען שמע…')));
       return;
@@ -2705,6 +2970,22 @@
     $('ttsVoice').replaceChildren(...group(T('קולות הספר'), named('')), ...group(T('קולות של גברים'), named('male')),
       ...group(T('קולות של נשים'), named('female')), ...group(T('קולות המכשיר'), mine));
   }
+  // how many seconds, on the two buttons and in the list
+  function renderSkip() {
+    const n = skipNow();
+    if (!$('ttsSkip').length) {
+      const group = document.createElement('optgroup');
+      group.label = T('שניות אחורה וקדימה');
+      group.append(...[5, 10, 15, 30, 60].map((s) => new Option(T('דילוג {n}', { n: s }), s)));
+      $('ttsSkip').append(group);
+    }
+    $('ttsSkip').value = String(n);
+    for (const [id, text] of [['ttsBackward', T('{n} שניות אחורה', { n })], ['ttsForward', T('{n} שניות קדימה', { n })]]) {
+      $(id).querySelector('text').textContent = n;
+      $(id).title = text;
+      $(id).setAttribute('aria-label', text);
+    }
+  }
   $('btnTts').addEventListener('click', () => (tts.on ? ttsStop() : ttsGo()));
   $('listen').addEventListener('click', ttsGo);
   function ttsFrom(doc, para) {
@@ -2721,9 +3002,13 @@
   $('ttsBack').addEventListener('click', ttsReturn);
   $('ttsPrev').addEventListener('click', () => ttsJump(-1));
   $('ttsNext').addEventListener('click', () => ttsJump(1));
+  $('ttsBackward').addEventListener('click', () => ttsSkip(-skipNow()));
+  $('ttsForward').addEventListener('click', () => ttsSkip(skipNow()));
+  $('ttsSkip').addEventListener('change', () => { store.set('epv.skip', $('ttsSkip').value); renderSkip(); });
   // Changing speed or voice keeps the last known word and the pause state.
   $('ttsRate').addEventListener('change', () => {
     store.set('epv.rate', $('ttsRate').value);
+    tts.pace = 0;
     if (tts.track) tts.track.audio.playbackRate = Number($('ttsRate').value);
     if (tts.track && !tts.device) return;
     if (synth() === blue && tts.utter) blue.rate = Number($('ttsRate').value);   // at once, with no new sound to make
@@ -2733,16 +3018,19 @@
     const { value } = $('ttsVoice');
     toastOff();
     tts.failed = false;
+    tts.ahead = null;
+    tts.pace = 0;
     tts.device = !value.startsWith('epv:book');
     const name = value.slice('epv:book:'.length);
-    if (!tts.device && name) {
-      store.set('epv.narrator', name);
-      if (tts.track?.name !== name) { changeNarrator(); return; }
+    if (!tts.device && name) store.set('epv.narrator', name);
+    if (tts.device) store.set('epv.voice', value);
+    if (tts.waitNext) {   // between two chapters: the next one begins in it, when its page is open
+      releaseTrack();
+      stayAwake();
+      return;
     }
-    if (tts.device) {
-      tts.track?.audio.pause();
-      store.set('epv.voice', $('ttsVoice').value);
-    }
+    if (!tts.device && name && tts.track?.name !== name) { changeNarrator(); return; }
+    if (tts.device) tts.track?.audio.pause();
     ttsJump(0);
   });
   $('ttsSleep').addEventListener('change', () => {
@@ -2761,6 +3049,7 @@
     blue.onpaused = (stopped) => {
       if (!tts.on || !tts.utter || tts.paused === stopped) return;
       tts.paused = stopped;
+      if (stopped) tts.pausedAt = Date.now();
       renderTts();
     };
   }
