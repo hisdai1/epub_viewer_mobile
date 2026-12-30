@@ -1900,14 +1900,20 @@
   // Two makers of a voice, used the same way: the browser, and in the Mac app also the voices of blue.js.
   const blue = window.epvBlue;
   const synth = () => (ownVoice() ? blue : window.speechSynthesis);
-  function ttsLang() {
-    const lang = ([].concat(state.book?.metadata?.language || [])[0] || epvLang.id).toLowerCase().split('-')[0];
-    return lang === 'iw' ? 'he' : lang;
-  }
+  // en-US, and on some Android devices en_US: en
+  const langOf = (tag) => tag.toLowerCase().split(/[-_]/)[0].replace(/^iw$/, 'he');
+  const ttsLang = () => langOf([].concat(state.book?.metadata?.language || [])[0] || epvLang.id);
+  // Apple's English voices that sing, ring or whisper, by both their names (Safari gives the older one, in an address):
+  // not for a book. And those that sound like a machine: in the list, but never the one chosen for the reader.
+  const JOKES = /^(?:albert|bad ?news|bahh|bells|boing|bubbles|cellos|deranged|wobble|good ?news|hysterical|jester|(?:pipe )?organ|princess|superstar|trinoids|whisper|zarvox)$/i;
+  const MACHINES = /^(?:fred|junior|kathy|ralph|eddy|flo|grandma|grandpa|reed|rocko|sandy|shelley)\b/i;
+  const voiceIs = (names, v) => names.test(v.voiceURI.split('.').pop());
   function ttsVoices() {
     const all = window.speechSynthesis?.getVoices() || [];
-    const mine = all.filter((v) => v.lang.toLowerCase().split('-')[0] === ttsLang());
-    return mine.length ? mine : all;
+    const mine = all.filter((v) => langOf(v.lang) === ttsLang());
+    const list = mine.length ? mine : all;
+    const kept = list.filter((v) => !voiceIs(JOKES, v) || v.voiceURI === store.get('epv.voice'));   // one already chosen stays
+    return kept.length ? kept : list;
   }
   // Safari has no voices when it is first asked, and brings them a moment later: asked for now, before one listens.
   window.speechSynthesis?.getVoices();
@@ -1920,7 +1926,12 @@
   }
   function ttsVoice() {
     const voices = ttsVoices();
-    return ownVoice() || voices.find((v) => v.voiceURI === store.get('epv.voice')) || voices.find((v) => v.default) || voices[0] || null;
+    const chosen = ownVoice() || voices.find((v) => v.voiceURI === store.get('epv.voice'));
+    if (chosen) return chosen;
+    const defaults = voices.filter((v) => v.default);
+    if (defaults.length === 1) return defaults[0];   // the device's own choice. Safari says it of every voice
+    const natural = (v) => !voiceIs(MACHINES, v);
+    return defaults.find(natural) || voices.find(natural) || voices[0] || null;
   }
   // Silence, whichever of them is speaking: the voice may have been changed in between.
   function hush() {
