@@ -35,7 +35,7 @@ window.epvLibrary = (() => {
 
   // ---------- "כל הספרים": whose each book is ----------
   const ALL = 'all';             // its id, and its address: ?library=all
-  const ALL_NAME = 'כל הספרים';
+  const ALL_NAME = T('כל הספרים');
   let owners = new WeakMap();    // there, a book -> its library
   const virtual = () => current?.id === ALL;
   const libOf = (b) => (virtual() ? owners.get(b) : current);
@@ -49,17 +49,17 @@ window.epvLibrary = (() => {
 
   // ---------- settings, kept as Readest keeps them: view, group, sort, then by - for each library ----------
   const GROUPS = [
-    ['none', 'ספרים'], ['folder', 'תיקיות'], ['author', 'מחברים'], ['series', 'סדרות'],
-    ['subject', 'נושאים'], ['tag', 'תגיות'], ['status', 'מצב קריאה'],
+    ['none', T('ספרים')], ['folder', T('תיקיות')], ['author', T('מחברים')], ['series', T('סדרות')],
+    ['subject', T('נושאים')], ['tag', T('תגיות')], ['status', T('מצב קריאה')],
   ];
   const SORTS = [
-    ['title', 'כותר'], ['author', 'מחבר'], ['read', 'תאריך קריאה'], ['added', 'תאריך הוספה'],
-    ['series', 'סדרה'], ['published', 'תאריך הוצאה'], ['progress', 'התקדמות'], ['size', 'גודל הקובץ'],
+    ['title', T('כותר')], ['author', T('מחבר')], ['read', T('תאריך קריאה')], ['added', T('תאריך הוספה')],
+    ['series', T('סדרה')], ['published', T('תאריך הוצאה')], ['progress', T('התקדמות')], ['size', T('גודל הקובץ')],
   ];
   // "כל הספרים" sorts by the library too
-  const sorts = () => (virtual() ? [...SORTS, ['library', 'ספרייה']] : SORTS);
+  const sorts = () => (virtual() ? [...SORTS, ['library', T('ספרייה')]] : SORTS);
   const NAMED = ['title', 'author', 'series', 'library'];   // sorted from א; the others, from the most
-  const STATUS = { unread: 'לא נקרא', reading: 'בקריאה', finished: 'נקרא', abandoned: 'בהמתנה' };
+  const STATUS = { unread: T('לא נקרא'), reading: T('בקריאה'), finished: T('נקרא'), abandoned: T('בהמתנה') };
   const SIZE = { min: 90, max: 240, normal: 140, tiny: 100 };   // the width of a cover, in pixels; tiny: covers only
   const DEFAULTS = { view: 'grid', size: String(SIZE.normal), density: 'roomy', under: 'full', fit: 'crop', group: 'none', sort: 'read', asc: 'false', then: 'none', thenAsc: 'true', types: 'epub' };
   // the kinds of files shown: each library its own, never the last chosen in another - a new library shows
@@ -395,7 +395,7 @@ window.epvLibrary = (() => {
     const lib = current;
     scanning = (async () => {
       let toRead = 0;
-      const status = (done) => showStatus(toRead ? 'סורק את הספרייה… ' + done + ' מתוך ' + toRead : '');
+      const status = (done) => showStatus(toRead ? T('סורק את הספרייה… {done} מתוך {toRead}', { done, toRead }) : '');
       const { total } = await gather(root, books, {
         listed(list, n, before) {
           books = list;
@@ -490,25 +490,25 @@ window.epvLibrary = (() => {
   const authorText = (b) => (b.authors || []).join(', ');
   const statusText = (b) => {
     const st = statusOf(b);
-    return st === 'reading' ? Math.round(progressOf(b) * 100) + '%' : st === 'unread' ? 'חדש' : STATUS[st];
+    return st === 'reading' ? Math.round(progressOf(b) * 100) + '%' : st === 'unread' ? T('חדש') : STATUS[st];
   };
   // when, in a table cell: today, yesterday, days ago, or the date
   function when(t) {
     if (!t) return '';
     const d = new Date(t);
     const days = Math.round((new Date(new Date().toDateString()) - new Date(d.toDateString())) / 864e5);
-    if (days <= 0) return 'היום';
-    if (days === 1) return 'אתמול';
-    if (days === 2) return 'לפני יומיים';
-    if (days < 7) return 'לפני ' + days + ' ימים';
-    return d.toLocaleDateString('he-IL', { day: 'numeric', month: 'numeric', year: '2-digit' });
+    if (days <= 0) return T('היום');
+    if (days === 1) return T('אתמול');
+    if (days === 2) return T('לפני יומיים');
+    if (days < 7) return T('לפני {days} ימים', { days });
+    return d.toLocaleDateString(epvLang.locale, { day: 'numeric', month: 'numeric', year: '2-digit' });
   }
   function sizeText(bytes) {
     if (!bytes) return '';
-    if (bytes < 1024 * 1024) return Math.max(1, Math.round(bytes / 1024)) + ' קילובייט';
-    return (bytes / 1024 / 1024).toFixed(1).replace(/\.0$/, '') + ' מגה־בייט';
+    if (bytes < 1024 * 1024) return T('{size} קילובייט', { size: Math.max(1, Math.round(bytes / 1024)) });
+    return T('{size} מגה־בייט', { size: (bytes / 1024 / 1024).toFixed(1).replace(/\.0$/, '') });
   }
-  const collator = new Intl.Collator('he', { numeric: true, sensitivity: 'base' });
+  const collator = new Intl.Collator(epvLang.id, { numeric: true, sensitivity: 'base' });
   const KEYS = {
     title: (b) => b.title || '',
     author: (b) => authorText(b),
@@ -554,7 +554,7 @@ window.epvLibrary = (() => {
         if (b.subjects?.length) b.subjects.forEach((s) => add(s, s, b)); else loose.push(b);
       } else if (by === 'tag') {
         const tags = epvCard.tagsOf(b.bookId);
-        if (tags.length) tags.forEach((t) => add(t, t, b)); else loose.push(b);
+        if (tags.length) tags.forEach((t) => add(t, epvCard.tagName(t), b)); else loose.push(b);
       } else if (by === 'status') {
         const s = statusOf(b);
         add(s, STATUS[s], b);
@@ -637,7 +637,7 @@ window.epvLibrary = (() => {
       const hidden = collapsed && !narrow.matches;
       $('shelfNav').hidden = hidden;
       toggle.setAttribute('aria-expanded', String(!hidden));
-      toggle.title = toggle.ariaLabel = hidden ? 'הצגת סרגל הצד' : 'הסתרת סרגל הצד';
+      toggle.title = toggle.ariaLabel = hidden ? T('הצגת סרגל הצד') : T('הסתרת סרגל הצד');
     }
     toggle.addEventListener('click', () => {
       collapsed = !collapsed;
@@ -686,14 +686,14 @@ window.epvLibrary = (() => {
   function visible(shown = ofTypes(books, prefs().types)) {
     const q = norm($('shelfSearch').value.trim());
     if (!q) return shown;
-    return shown.filter((b) => norm([b.title, authorText(b), b.series, ...(b.subjects || []), ...epvCard.tagsOf(b.bookId), b.path,
+    return shown.filter((b) => norm([b.title, authorText(b), b.series, ...(b.subjects || []), ...epvCard.tagsOf(b.bookId).map(epvCard.tagName), b.path,
       virtual() ? libOf(b)?.name : ''].join(' ')).includes(q));
   }
   // the library a book is in, with the sign of a library - as the search of "כל הספריות" shows it
   function libLine(b, cls) {
     const where = document.createElement('div');
     where.className = cls + ' hit-lib';
-    where.title = 'בספרייה „' + (libOf(b)?.name || '') + '”';
+    where.title = T('בספרייה „{name}”', { name: libOf(b)?.name || '' });
     where.innerHTML = '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4v16M9 4v16M14 5l4 15M20 20H3"/></svg>';
     const name = document.createElement('span');
     name.textContent = libOf(b)?.name || '';
@@ -752,17 +752,17 @@ window.epvLibrary = (() => {
     } else {
       const badge = document.createElement('span');
       badge.className = 'shelf-badge ' + st;
-      badge.textContent = st === 'unread' ? 'חדש' : STATUS[st];
+      badge.textContent = st === 'unread' ? T('חדש') : STATUS[st];
       meta.append(badge);
     }
-    if (b.error) meta.append(' · לא נקרא כראוי');
+    if (b.error) meta.append(T(' · לא נקרא כראוי'));
     // the "i" of the book: its card
     const more = document.createElement('button');
     more.type = 'button';
     more.className = 'shelf-info';
     more.textContent = 'i';
-    more.title = 'פרטי הספר';
-    more.setAttribute('aria-label', 'פרטי הספר: ' + b.title);
+    more.title = T('פרטי הספר');
+    more.setAttribute('aria-label', T('פרטי הספר: {title}', { title: b.title }));
     if (view === 'table') {
       el.setAttribute('role', 'row');
       el.removeAttribute('aria-label');   // its cells say it
@@ -776,7 +776,7 @@ window.epvLibrary = (() => {
       const extra = document.createElement('div');
       extra.className = 'shelf-extra';
       extra.textContent = [virtual() ? libOf(b)?.name : '', b.series ? b.series + (b.seriesIndex != null ? ' #' + b.seriesIndex : '') : '', (b.subjects || []).slice(0, 3).join(', '),
-        epvCard.tagsOf(b.bookId).map((t) => '#' + t).join(' ')].filter(Boolean).join(' · ');
+        epvCard.tagsOf(b.bookId).map((t) => '#' + epvCard.tagName(t)).join(' ')].filter(Boolean).join(' · ');
       text.append(title, author, extra, meta);
       el.append(coverEl(b, true), text, more);
     } else {
@@ -804,9 +804,9 @@ window.epvLibrary = (() => {
 
   // The table's head: a column's name sorts by it, and again the other way.
   // "כל הספרים" has a column of the library, after the series.
-  const COLUMNS = [['cover', ''], ['title', 'שם'], ['author', 'מחבר'], ['series', 'סדרה'], ['progress', 'התקדמות'],
-    ['read', 'נקרא לאחרונה'], ['added', 'נוסף'], ['size', 'גודל'], ['more', '']];
-  const columns = () => (virtual() ? [...COLUMNS.slice(0, 4), ['library', 'ספרייה'], ...COLUMNS.slice(4)] : COLUMNS);
+  const COLUMNS = [['cover', ''], ['title', T('שם')], ['author', T('מחבר')], ['series', T('סדרה')], ['progress', T('התקדמות')],
+    ['read', T('נקרא לאחרונה')], ['added', T('נוסף')], ['size', T('גודל')], ['more', '']];
+  const columns = () => (virtual() ? [...COLUMNS.slice(0, 4), ['library', T('ספרייה')], ...COLUMNS.slice(4)] : COLUMNS);
   function tableHead(p) {
     const row = document.createElement('div');
     row.className = 'shelf-thead';
@@ -819,7 +819,7 @@ window.epvLibrary = (() => {
         const b = document.createElement('button');
         b.type = 'button';
         b.dataset.sortBy = key;
-        b.title = 'מיון לפי ' + label;
+        b.title = T('מיון לפי {label}', { label });
         b.textContent = label;
         if (p.sort === key) {
           th.setAttribute('aria-sort', p.asc ? 'ascending' : 'descending');
@@ -863,7 +863,7 @@ window.epvLibrary = (() => {
     name.textContent = g.name;
     const count = document.createElement('div');
     count.className = 'shelf-author';
-    count.textContent = g.books.length === 1 ? 'ספר אחד' : g.books.length + ' ספרים';
+    count.textContent = g.books.length === 1 ? T('ספר אחד') : T('{n} ספרים', { n: g.books.length });
     if (view === 'table') {
       el.setAttribute('role', 'row');
       el.append(cell('cover', coverEl(g.books[0], true)), cell('title', name), cell('count', count));
@@ -885,7 +885,7 @@ window.epvLibrary = (() => {
     items.style.setProperty('--tile', p.size + 'px');
     if (p.view === 'table') {
       items.setAttribute('role', 'table');
-      items.setAttribute('aria-label', virtual() ? ALL_NAME : 'ספרי הספרייה');
+      items.setAttribute('aria-label', virtual() ? ALL_NAME : T('ספרי הספרייה'));
     } else {
       items.removeAttribute('role');
       items.removeAttribute('aria-label');
@@ -925,13 +925,13 @@ window.epvLibrary = (() => {
     const items = $('shelfItems');
     applyLook(p);
     items.replaceChildren(...(p.view === 'table' ? [tableHead(p)] : []), ...groups.map((g) => groupTile(g, p.view)), ...sortBooks(loose, p, inSeries).map((b) => bookTile(b, p.view, inSeries)));
-    $('shelfHeading').textContent = $('shelfSearch').value.trim() ? 'תוצאות' : scopeName();
+    $('shelfHeading').textContent = $('shelfSearch').value.trim() ? T('תוצאות') : scopeName();
     $('shelfCount').textContent = list.length;
     $('shelfCount').title = booksText(list.length);
     $('shelfEmpty').hidden = !!(groups.length || loose.length) || !!scanning || (virtual() && !!progress.size);
-    $('shelfEmpty').textContent = $('shelfSearch').value.trim() ? (virtual() ? 'לא נמצא ספר כזה באף ספרייה.' : 'לא נמצא ספר כזה בספרייה.')
-      : scope === 'favorites' ? 'כדי להוסיף למועדפים, פתחו את פרטי הספר ובחרו ״הוספה למועדפים״.'
-      : scope !== 'all' ? 'אין ספרים במסנן הזה.' : virtual() ? 'אין ספרים בספריות.' : 'אין ספרים בתיקייה הזו.';
+    $('shelfEmpty').textContent = $('shelfSearch').value.trim() ? (virtual() ? T('לא נמצא ספר כזה באף ספרייה.') : T('לא נמצא ספר כזה בספרייה.'))
+      : scope === 'favorites' ? T('כדי להוסיף למועדפים, פתחו את פרטי הספר ובחרו ״הוספה למועדפים״.')
+      : scope !== 'all' ? T('אין ספרים במסנן הזה.') : virtual() ? T('אין ספרים בספריות.') : T('אין ספרים בתיקייה הזו.');
     renderPath();
     shownSearch = $('shelfSearch').value;
     renderView();
@@ -946,7 +946,8 @@ window.epvLibrary = (() => {
   function deepOffer() {
     const q = $('shelfSearch').value.trim();
     $('shelfDeep').hidden = q.length < 2 || (!$('deepBox').hidden && lastDeep?.query === q);
-    $('shelfDeepText').textContent = 'חיפוש „' + q + '” בתוך הטקסט של ' + (virtual() ? 'הספרים בכל הספריות' : 'הספרים בספרייה');
+    $('shelfDeepText').textContent = virtual() ? T('חיפוש „{q}” בתוך הטקסט של הספרים בכל הספריות', { q })
+      : T('חיפוש „{q}” בתוך הטקסט של הספרים בספרייה', { q });
   }
   // The path in the head: ספריות › the library › the groups entered › the search inside the books. Each place
   // on it goes back to it; the last is where you are.
@@ -955,7 +956,7 @@ window.epvLibrary = (() => {
     const folder = $('shelfFolder');
     folder.textContent = current.name;
     folder.disabled = !at.length && !deepOn;
-    folder.title = folder.disabled ? '' : 'חזרה לראש „' + current.name + '”';
+    folder.title = folder.disabled ? '' : T('חזרה לראש „{name}”', { name: current.name });
     if (folder.disabled) folder.setAttribute('aria-current', 'location'); else folder.removeAttribute('aria-current');
     const crumb = (text, depth, last) => {
       const sep = document.createElement('span');
@@ -973,7 +974,7 @@ window.epvLibrary = (() => {
       return [sep, b];
     };
     $('shelfCrumbs').replaceChildren(...at.flatMap((g, i) => crumb(g.name, i + 1, i === at.length - 1 && !deepOn)),
-      ...(deepOn ? crumb('בתוך הספרים: „' + (lastDeep?.query || '') + '”', null, true) : []));
+      ...(deepOn ? crumb(T('בתוך הספרים: „{query}”', { query: lastDeep?.query || '' }), null, true) : []));
   }
 
   function showStatus(text) {
@@ -1005,22 +1006,22 @@ window.epvLibrary = (() => {
     $('shelfListLook').hidden = p.view !== 'list';
     $('shelfFitLook').hidden = p.view === 'table';
     if (sizeNow === null) $('shelfSize').value = String(p.size);
-    fill($('shelfUnder'), [['full', 'שם, מחבר ומצב הקריאה'], ['names', 'שם ומחבר'], ['none', 'רק הכריכה']], p.under, 'under');
-    fill($('shelfDensity'), [['roomy', 'מרווחת'], ['compact', 'צפופה']], p.density, 'density');
-    fill($('shelfFit'), [['crop', 'גובה אחיד'], ['whole', 'כריכה שלמה']], p.fit, 'fit');
+    fill($('shelfUnder'), [['full', T('שם, מחבר ומצב הקריאה')], ['names', T('שם ומחבר')], ['none', T('רק הכריכה')]], p.under, 'under');
+    fill($('shelfDensity'), [['roomy', T('מרווחת')], ['compact', T('צפופה')]], p.density, 'density');
+    fill($('shelfFit'), [['crop', T('גובה אחיד')], ['whole', T('כריכה שלמה')]], p.fit, 'fit');
     // in "כל הספרים", the groups by folder start with the libraries
-    const groupNames = virtual() ? GROUPS.map(([k, v]) => [k, k === 'folder' ? 'ספריות ותיקיות' : v]) : GROUPS;
+    const groupNames = virtual() ? GROUPS.map(([k, v]) => [k, k === 'folder' ? T('ספריות ותיקיות') : v]) : GROUPS;
     fill($('shelfGroups'), groupNames, p.group, 'group');
     fill($('shelfSorts'), sorts(), p.sort, 'sort');
-    fill($('shelfThens'), [['none', 'בלי'], ...sorts().filter((s) => s[0] !== p.sort)], p.then, 'then');
-    fill($('shelfOrder'), [['true', 'עולה'], ['false', 'יורד']], String(p.asc), 'asc');
+    fill($('shelfThens'), [['none', T('בלי')], ...sorts().filter((s) => s[0] !== p.sort)], p.then, 'then');
+    fill($('shelfOrder'), [['true', T('עולה')], ['false', T('יורד')]], String(p.asc), 'asc');
     // the kinds of files: in a library that has both
     const both = mixed(books);
     $('shelfTypesLook').hidden = !both;
-    fill($('shelfTypes'), [['epub', 'EPUB'], ['pdf', 'PDF'], ['all', 'שניהם']], p.types, 'types');
+    fill($('shelfTypes'), [['epub', 'EPUB'], ['pdf', 'PDF'], ['all', T('שניהם')]], p.types, 'types');
     const sortName = sorts().find((s) => s[0] === p.sort)[1];
     $('shelfViewBtn').querySelector('span').textContent = groupNames.find((g) => g[0] === p.group)[1] + ' · ' + sortName
-      + (both && p.types !== 'epub' ? ' · ' + (p.types === 'pdf' ? 'PDF' : 'EPUB ו־PDF') : '');
+      + (both && p.types !== 'epub' ? ' · ' + (p.types === 'pdf' ? 'PDF' : T('EPUB ו־PDF')) : '');
     $('shelfSortNow').textContent = '· ' + sortName + (p.asc ? ' ↑' : ' ↓');
     $('shelfThenNow').textContent = p.then === 'none' ? '' : '· ' + sorts().find((s) => s[0] === p.then)[1];
     // what is said of one library, and is not so of all of them - nor of "הספרים שלי" of the site (inapp.js):
@@ -1032,10 +1033,10 @@ window.epvLibrary = (() => {
     // and its "+" (inapp.js), which adds books to it: on its shelf alone - on a computer there are others
     const plus = document.getElementById('inappAdd');
     if (plus) plus.hidden = !mine;
-    $('shelfSearch').placeholder = virtual() ? 'חיפוש בכל הספרים' : 'חיפוש בספרייה';
+    $('shelfSearch').placeholder = virtual() ? T('חיפוש בכל הספרים') : T('חיפוש בספרייה');
     $('shelfSearch').setAttribute('aria-label', $('shelfSearch').placeholder);
-    $('shelfDeep').title = virtual() ? 'חיפוש המילים בתוך הטקסט של כל הספרים, בכל הספריות' : 'חיפוש המילים בתוך הטקסט של כל הספרים בספרייה';
-    $('shelfRefresh').title = virtual() ? 'רענון כל הספריות: ספרים חדשים, שהשתנו או שנמחקו בתיקיות' : 'רענון: ספרים חדשים או שהשתנו בתיקייה';
+    $('shelfDeep').title = virtual() ? T('חיפוש המילים בתוך הטקסט של כל הספרים, בכל הספריות') : T('חיפוש המילים בתוך הטקסט של כל הספרים בספרייה');
+    $('shelfRefresh').title = virtual() ? T('רענון כל הספריות: ספרים חדשים, שהשתנו או שנמחקו בתיקיות') : T('רענון: ספרים חדשים או שהשתנו בתיקייה');
   }
 
   // ---------- the libraries ----------
@@ -1084,9 +1085,8 @@ window.epvLibrary = (() => {
   // The question, when a book of such a library is opened: again() - the opening, once the folder is found.
   function askLost(lib, again) {
     const dlg = $('lostDialog');
-    $('lostTitle').textContent = 'התיקייה של הספרייה „' + lib.name + '” לא נמצאה';
-    $('lostText').textContent = 'היא לא נמצאת יותר במקום שבו הייתה, בשם „' + lib.root.name + '”: אולי השם שלה שונה, או שהיא הועברה. '
-      + 'בחר אותה במקום שבו היא עכשיו, והספרייה תמשיך כמו שהייתה — עם ההתקדמות, הסימונים וההגדרות.';
+    $('lostTitle').textContent = T('התיקייה של הספרייה „{name}” לא נמצאה', { name: lib.name });
+    $('lostText').textContent = T('היא לא נמצאת יותר במקום שבו הייתה, בשם „{name}”: אולי השם שלה שונה, או שהיא הועברה. בחר אותה במקום שבו היא עכשיו, והספרייה תמשיך כמו שהייתה — עם ההתקדמות, הסימונים וההגדרות.', { name: lib.root.name });
     $('lostFind').onclick = async () => {
       dlg.close();
       if ((await relink(lib)) && again) await again();
@@ -1110,7 +1110,8 @@ window.epvLibrary = (() => {
     if (!me) return false;
     const other = await within(dir, libs.filter((l) => l !== me));
     if (other) {
-      api.toast('„' + dir.name + '” ' + ((await sameEntry(other.root, dir)) ? 'היא כבר הספרייה „' + other.name + '”' : 'כבר בתוך הספרייה „' + other.name + '”'), 'error');
+      api.toast((await sameEntry(other.root, dir)) ? T('„{name}” היא כבר הספרייה „{library}”', { name: dir.name, library: other.name })
+        : T('„{name}” כבר בתוך הספרייה „{library}”', { name: dir.name, library: other.name }), 'error');
       return false;
     }
     const cache = await cacheOf(lib.id);
@@ -1121,7 +1122,7 @@ window.epvLibrary = (() => {
       try { await handleIn(dir, b.path); found = true; } catch (e) { /* not this one */ }
     }
     if (!found) {
-      api.toast('בתיקייה „' + dir.name + '” אין אף ספר מהספרייה „' + lib.name + '” — זו לא התיקייה שלה', 'error');
+      api.toast(T('בתיקייה „{name}” אין אף ספר מהספרייה „{name2}” — זו לא התיקייה שלה', { name: dir.name, name2: lib.name }), 'error');
       return false;
     }
     const was = me.root?.name;
@@ -1142,18 +1143,18 @@ window.epvLibrary = (() => {
       scanQuietly(lib.id);
     }
     notify();
-    api.toast('הספרייה „' + me.name + '” מחוברת עכשיו לתיקייה „' + dir.name + '”');
+    api.toast(T('הספרייה „{name}” מחוברת עכשיו לתיקייה „{name2}”', { name: me.name, name2: dir.name }));
     return true;
   }
   // in its status line: what happened, and the way to the folder
   function showLost(lib) {
     if (current?.id !== lib.id) return;
     const say = document.createElement('span');
-    say.textContent = 'התיקייה „' + lib.root.name + '” לא נמצאה — אולי השם שלה שונה, או שהיא הועברה. ';
+    say.textContent = T('התיקייה „{name}” לא נמצאה — אולי השם שלה שונה, או שהיא הועברה. ', { name: lib.root.name });
     const b = document.createElement('button');
     b.type = 'button';
     b.className = 'btn';
-    b.textContent = 'מצא את התיקייה…';
+    b.textContent = T('מצא את התיקייה…');
     b.addEventListener('click', () => relink(current?.id === lib.id ? current : lib));
     $('shelfStatus').hidden = false;
     $('shelfStatus').replaceChildren(say, b);
@@ -1210,16 +1211,17 @@ window.epvLibrary = (() => {
       bar.hidden = !picked.size;
       if (!picked.size) { bar.replaceChildren(); continue; }
       const say = document.createElement('span');
-      say.textContent = (picked.size === 1 ? 'ספרייה אחת מסומנת' : picked.size + ' ספריות מסומנות') + ' — לחיצה על ריבוע מסמנת או מבטלת';
+      say.textContent = picked.size === 1 ? T('ספרייה אחת מסומנת — לחיצה על ריבוע מסמנת או מבטלת')
+        : T('{n} ספריות מסומנות — לחיצה על ריבוע מסמנת או מבטלת', { n: picked.size });
       const off = document.createElement('button');
       off.type = 'button';
       off.className = 'btn';
-      off.textContent = 'הסר מהרשימה…';
+      off.textContent = T('הסר מהרשימה…');
       off.addEventListener('click', forgetPicked);
       const done = document.createElement('button');
       done.type = 'button';
       done.className = 'btn ghost';
-      done.textContent = 'סיום';
+      done.textContent = T('סיום');
       done.addEventListener('click', unpick);
       bar.replaceChildren(say, off, done);
     }
@@ -1227,9 +1229,9 @@ window.epvLibrary = (() => {
   async function forgetPicked() {
     const libs = (await list()).filter((l) => picked.has(l.id));
     if (!libs.length) { unpick(); return; }
-    const names = libs.map((l) => '„' + l.name + '”').join(', ');
-    if (!confirm((libs.length === 1 ? 'להסיר את הספרייה ' + names + ' מהרשימה' : 'להסיר ' + libs.length + ' ספריות מהרשימה: ' + names)
-      + '? הספרים עצמם לא נמחקים.')) return;
+    const names = libs.map((l) => T('„{name}”', { name: l.name })).join(', ');
+    if (!confirm(libs.length === 1 ? T('להסיר את הספרייה {names} מהרשימה? הספרים עצמם לא נמחקים.', { names })
+      : T('להסיר {n} ספריות מהרשימה: {names}? הספרים עצמם לא נמחקים.', { n: libs.length, names }))) return;
     for (const l of libs) {
       await remove(l.id);
       if (from === l.id) from = null;
@@ -1238,7 +1240,7 @@ window.epvLibrary = (() => {
     pickedLast = null;
     showPicked();
     notify();   // their squares off the start screen, "כל הספריות" and the file menu
-    api.toast(libs.length === 1 ? 'הספרייה ' + names + ' הוסרה מהרשימה' : libs.length + ' ספריות הוסרו מהרשימה');
+    api.toast(libs.length === 1 ? T('הספרייה {names} הוסרה מהרשימה', { names }) : T('{n} ספריות הוסרו מהרשימה', { n: libs.length }));
   }
 
   // The library a folder is already in: the same folder, or one above it. A folder in a library would show
@@ -1277,7 +1279,7 @@ window.epvLibrary = (() => {
     const libs = await list();
     const owner = await within(dir, libs);
     if (owner) {
-      if (!(await sameEntry(owner.root, dir))) api.toast('„' + dir.name + '” כבר בתוך הספרייה „' + owner.name + '”');
+      if (!(await sameEntry(owner.root, dir))) api.toast(T('„{name}” כבר בתוך הספרייה „{name2}”', { name: dir.name, name2: owner.name }));
       return owner.id;
     }
     let subs = 0;
@@ -1329,13 +1331,13 @@ window.epvLibrary = (() => {
     const rows = $('libPickList');
     const note = $('libPickNote');
     const go = $('libPickAdd');
-    $('libPickTitle').textContent = 'ספריות מתוך „' + dir.name + '”';
+    $('libPickTitle').textContent = T('ספריות מתוך „{name}”', { name: dir.name });
     rows.replaceChildren();
-    note.textContent = 'סופר את הספרים בתיקייה…';
+    note.textContent = T('סופר את הספרים בתיקייה…');
     go.disabled = true;
-    go.textContent = 'הוסף';
+    go.textContent = T('הוסף');
     $('libPickWhole').hidden = true;
-    $('libPickWhole').textContent = 'הוסף את כל „' + dir.name + '” כספרייה אחת';
+    $('libPickWhole').textContent = T('הוסף את כל „{name}” כספרייה אחת', { name: dir.name });
     dlg.returnValue = '';
     dlg.showModal();
     const closed = new Promise((resolve) => dlg.addEventListener('close', resolve, { once: true }));
@@ -1363,7 +1365,7 @@ window.epvLibrary = (() => {
       text.className = 'pick-name';
       text.textContent = name;
       const n = document.createElement('small');
-      n.textContent = booksText(by.get(name)) + (owner ? ' · ' + (await sameEntry(owner.root, sub) ? 'כבר ספרייה' : 'כבר בתוך הספרייה „' + owner.name + '”') : '');
+      n.textContent = booksText(by.get(name)) + (owner ? ' · ' + (await sameEntry(owner.root, sub) ? T('כבר ספרייה') : T('כבר בתוך הספרייה „{name}”', { name: owner.name })) : '');
       row.append(box, text, n);
       rows.append(row);
       subs.push({ box, sub });
@@ -1371,23 +1373,25 @@ window.epvLibrary = (() => {
     const update = () => {
       const k = subs.filter((x) => x.box.checked).length;
       go.disabled = !k;
-      go.textContent = k === 1 ? 'הוסף ספרייה אחת' : 'הוסף ' + k + ' ספריות';
+      go.textContent = k === 1 ? T('הוסף ספרייה אחת') : T('הוסף {k} ספריות', { k });
     };
     rows.onchange = update;
     update();
     if (!go.disabled) go.focus();   // Enter adds them
     $('libPickWhole').hidden = !found.length;
     if (!subs.length) {
-      note.textContent = 'אין בתיקייה הזו תיקיות שיש בהן ספרים' + (found.length ? '; אפשר להוסיף אותה כספרייה אחת.' : '.');
+      note.textContent = found.length ? T('אין בתיקייה הזו תיקיות שיש בהן ספרים; אפשר להוסיף אותה כספרייה אחת.')
+        : T('אין בתיקייה הזו תיקיות שיש בהן ספרים.');
     } else {
-      note.textContent = loose ? (loose === 1 ? 'ספר אחד יושב' : loose + ' ספרים יושבים') + ' ישירות ב„' + dir.name + '” — הם לא ייכנסו לאף אחת מהספריות שמסמנים כאן.' : '';
+      note.textContent = !loose ? '' : loose === 1 ? T('ספר אחד יושב ישירות ב„{name}” — הוא לא ייכנס לאף אחת מהספריות שמסמנים כאן.', { name: dir.name })
+        : T('{loose} ספרים יושבים ישירות ב„{name}” — הם לא ייכנסו לאף אחת מהספריות שמסמנים כאן.', { loose, name: dir.name });
     }
     await closed;
     if (dlg.returnValue === 'whole') return addMany([dir]);
     if (dlg.returnValue !== 'add') return null;
     return addMany(subs.filter((x) => x.box.checked).map((x) => x.sub));
   }
-  const booksText = (n) => (n === 1 ? 'ספר אחד' : n + ' ספרים');
+  const booksText = (n) => (n === 1 ? T('ספר אחד') : T('{n} ספרים', { n }));
 
   // ---------- a square for each library, of its covers: on the start screen, and on "כל הספריות" ----------
   // As many covers as the square holds (its size is the reader's: six and nine at first, on the start screen
@@ -1444,13 +1448,13 @@ window.epvLibrary = (() => {
     meta.className = 'lib-meta';
     const p = progress.get(lib.id);
     const parts = [];
-    if (all.length || !p) parts.push(cached ? booksText(all.length) : 'עוד לא נקראה');
-    if (reading.length) parts.push(reading.length + ' בקריאה');
-    if (p) parts.push(p.total ? 'סורק… ' + p.done + ' מתוך ' + p.total : 'סורק…');
-    if (lost) parts.unshift('התיקייה לא נמצאה');
+    if (all.length || !p) parts.push(cached ? booksText(all.length) : T('עוד לא נקראה'));
+    if (reading.length) parts.push(T('{n} בקריאה', { n: reading.length }));
+    if (p) parts.push(p.total ? T('סורק… {done} מתוך {total}', { done: p.done, total: p.total }) : T('סורק…'));
+    if (lost) parts.unshift(T('התיקייה לא נמצאה'));
     meta.textContent = parts.join(' · ');
     el.setAttribute('aria-label', lib.name + ', ' + meta.textContent);
-    el.title = lost ? lib.name + ' — התיקייה „' + lib.root.name + '” לא נמצאה: אולי השם שלה שונה, או שהיא הועברה. קליק ימני ← "מצא את התיקייה…"' : lib.name;
+    el.title = lost ? T('{name} — התיקייה „{name2}” לא נמצאה: אולי השם שלה שונה, או שהיא הועברה. קליק ימני ← "מצא את התיקייה…"', { name: lib.name, name2: lib.root.name }) : lib.name;
     el.classList.toggle('lost', !!lost);
     el.append(grid, name, meta);
     markPicked(el);
@@ -1481,8 +1485,8 @@ window.epvLibrary = (() => {
     box.style.setProperty('--rows', String(down));
     const slider = $(SQ[where].slider);
     slider.value = String(level);
-    slider.title = 'גודל הריבועים: ' + across * down + ' כריכות בכל ספרייה';
-    slider.setAttribute('aria-valuetext', across * down + ' כריכות בכל ספרייה');
+    slider.title = T('גודל הריבועים: {across} כריכות בכל ספרייה', { across: across * down });
+    slider.setAttribute('aria-valuetext', T('{across} כריכות בכל ספרייה', { across: across * down }));
     return across * down;
   }
   async function resize(where) {
@@ -1567,10 +1571,10 @@ window.epvLibrary = (() => {
     add.innerHTML = '<span class="lib-collage"><svg class="ico" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></span>';
     const addName = document.createElement('span');
     addName.className = 'lib-name';
-    addName.textContent = 'הוסף ספרייה';
+    addName.textContent = T('הוסף ספרייה');
     const addMeta = document.createElement('span');
     addMeta.className = 'lib-meta';
-    addMeta.textContent = 'או גרור לכאן כמה תיקיות';
+    addMeta.textContent = T('או גרור לכאן כמה תיקיות');
     add.append(addName, addMeta);
     // first, when there are two libraries or more: "כל הספרים", the books of all of them as one library
     const every = allData.length > 1 ? [{ lib: { id: ALL, name: ALL_NAME }, cached: true, books: allData.flatMap((d) => d.books) }] : [];
@@ -1578,13 +1582,13 @@ window.epvLibrary = (() => {
       const t = libTile(d, covers);
       if (d.lib.id === ALL) {
         t.classList.add('lib-every');
-        t.querySelector('.lib-meta').textContent += ' · ' + allData.length + ' ספריות';
+        t.querySelector('.lib-meta').textContent += T(' · {n} ספריות', { n: allData.length });
         t.setAttribute('aria-label', ALL_NAME + ', ' + t.querySelector('.lib-meta').textContent);
       }
       if (d.lib.id === from) t.setAttribute('aria-current', 'true');
       return t;
     }), add);
-    $('allLibsCount').textContent = allData.length === 1 ? 'ספרייה אחת' : allData.length + ' ספריות';
+    $('allLibsCount').textContent = allData.length === 1 ? T('ספרייה אחת') : T('{n} ספריות', { n: allData.length });
     if (focused) tileFor(focused)?.focus();
     findAll();
     showAllow();
@@ -1602,12 +1606,14 @@ window.epvLibrary = (() => {
     const hits = [];
     for (const { lib, books: every } of allData) {
       for (const b of ofTypes(every, typesOf(lib.id))) {
-        if (norm([b.title, authorText(b), b.series, ...(b.subjects || []), ...epvCard.tagsOf(b.bookId), b.path].join(' ')).includes(q)) hits.push({ lib, b });
+        if (norm([b.title, authorText(b), b.series, ...(b.subjects || []), ...epvCard.tagsOf(b.bookId).map(epvCard.tagName), b.path].join(' ')).includes(q)) hits.push({ lib, b });
       }
     }
     const libsHit = new Set(hits.map((h) => h.lib.id)).size;
-    $('allLibsStatus').textContent = !hits.length ? 'לא נמצא ספר כזה באף ספרייה.'
-      : (hits.length === 1 ? 'נמצא ספר אחד' : 'נמצאו ' + hits.length + ' ספרים') + (libsHit === 1 ? (hits.length === 1 ? ', בספרייה ' : ', כולם בספרייה ') + '„' + hits[0].lib.name + '”' : ' ב־' + libsHit + ' ספריות');
+    $('allLibsStatus').textContent = !hits.length ? T('לא נמצא ספר כזה באף ספרייה.')
+      : hits.length === 1 ? T('נמצא ספר אחד, בספרייה „{name}”', { name: hits[0].lib.name })
+      : libsHit === 1 ? T('נמצאו {n} ספרים, כולם בספרייה „{name}”', { n: hits.length, name: hits[0].lib.name })
+      : T('נמצאו {n} ספרים ב־{libraries} ספריות', { n: hits.length, libraries: libsHit });
     $('allLibsHits').replaceChildren(...hits.slice(0, 300).map(({ lib, b }) => {
       const el = document.createElement('div');
       el.className = 'shelf-book';
@@ -1625,7 +1631,7 @@ window.epvLibrary = (() => {
       // the library it is in: with the sign of a library, not to be read as one more line of authors
       const where = document.createElement('div');
       where.className = 'shelf-meta hit-lib';
-      where.title = 'בספרייה „' + lib.name + '”';
+      where.title = T('בספרייה „{name}”', { name: lib.name });
       where.innerHTML = '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4v16M9 4v16M14 5l4 15M20 20H3"/></svg>';
       const libName = document.createElement('span');
       libName.textContent = lib.name;
@@ -1653,9 +1659,11 @@ window.epvLibrary = (() => {
       for (const l of open) await api.sync.pull(l).catch(() => {});
       if (virtual()) render();   // what was read on another computer
       const read = (await Promise.all(open.map((l) => scanQuietly(l.id)))).reduce((a, n) => a + (n || 0), 0);
-      const parts = [read ? (read === 1 ? 'נקרא ספר אחד חדש או שהשתנה' : 'נקראו ' + read + ' ספרים חדשים או שהשתנו') : open.length ? 'כל הספריות מעודכנות' : ''];
-      if (closed.length) parts.push('לא ניתן אישור לקרוא את ' + closed.map((l) => '„' + l.name + '”').join(', ') + ' — לחיצה נוספת על הרענון תשאל שוב');
-      if (lost.length) parts.push((lost.length === 1 ? 'התיקייה של ' : 'התיקיות של ') + lost.map((l) => '„' + l.name + '”').join(', ') + ' לא נמצאה — קליק ימני על הריבוע ← "מצא את התיקייה…"');
+      const parts = [read ? (read === 1 ? T('נקרא ספר אחד חדש או שהשתנה') : T('נקראו {read} ספרים חדשים או שהשתנו', { read })) : open.length ? T('כל הספריות מעודכנות') : ''];
+      if (closed.length) parts.push(T('לא ניתן אישור לקרוא את {names} — לחיצה נוספת על הרענון תשאל שוב', { names: closed.map((l) => T('„{name}”', { name: l.name })).join(', ') }));
+      const names = lost.map((l) => T('„{name}”', { name: l.name })).join(', ');
+      if (lost.length) parts.push(lost.length === 1 ? T('התיקייה של {names} לא נמצאה — קליק ימני על הריבוע ← "מצא את התיקייה…"', { names })
+        : T('התיקיות של {names} לא נמצאו — קליק ימני על הריבוע ← "מצא את התיקייה…"', { names }));
       api.toast(parts.filter(Boolean).join(' · '), (closed.length || lost.length) && !open.length ? 'error' : undefined);
     } finally {
       button.disabled = false;
@@ -1671,13 +1679,13 @@ window.epvLibrary = (() => {
     const b = d?.books.find((x) => x.path === path);
     const lib = (await list()).find((l) => l.id === libId);
     if (!b || !lib) return;
-    if (!(await api.allowRead(lib.root, 'readwrite'))) { api.toast('לא ניתנה הרשאה לתיקיית הספרייה', 'error'); return; }
+    if (!(await api.allowRead(lib.root, 'readwrite'))) { api.toast(T('לא ניתנה הרשאה לתיקיית הספרייה'), 'error'); return; }
     let handle;
     try {
       handle = await handleIn(lib.root, path);
     } catch (e) {
       if (await lostOf(lib, true)) { askLost(lib, () => openFound(libId, path)); return; }
-      api.toast('הספר כבר לא בתיקייה. פתח את הספרייה כדי לרענן אותה.', 'error');
+      api.toast(T('הספר כבר לא בתיקייה. פתח את הספרייה כדי לרענן אותה.'), 'error');
       return;
     }
     await api.openBook(handle, { title: b.title, author: authorText(b), bookId: b.bookId, cover: b.cover });
@@ -1743,9 +1751,10 @@ window.epvLibrary = (() => {
   function placeName(dir) {
     const p = dir < 0 ? past.at(-1) : future.at(-1);
     if (!p) return '';
-    if (p.screen === 'start') return 'מסך הפתיחה';
-    if (p.screen === 'all') return '„כל הספריות”' + (p.search ? ', חיפוש „' + p.search + '”' : '');
-    return '„' + [p.name, ...p.at.map((g) => g.name)].join(' › ') + '”' + (p.deep ? ', חיפוש בתוך הספרים' : p.search ? ', חיפוש „' + p.search + '”' : '');
+    if (p.screen === 'start') return T('מסך הפתיחה');
+    if (p.screen === 'all') return p.search ? T('„כל הספריות”, חיפוש „{search}”', { search: p.search }) : T('„כל הספריות”');
+    const name = [p.name, ...p.at.map((g) => g.name)].join(' › ');
+    return p.deep ? T('„{name}”, חיפוש בתוך הספרים', { name }) : p.search ? T('„{name}”, חיפוש „{search}”', { name, search: p.search }) : T('„{name}”', { name });
   }
   async function back() {
     if (!past.length || restoring) return;
@@ -1799,11 +1808,11 @@ window.epvLibrary = (() => {
   // where up leads from here, for the menu: '' where there is no up
   function upName() {
     if (current && !$('shelf').hidden) {
-      if (!$('deepBox').hidden) return '„' + [current.name, ...at.map((g) => g.name)].join(' › ') + '”';
-      if (at.length) return '„' + [current.name, ...at.slice(0, -1).map((g) => g.name)].join(' › ') + '”';
-      return '„כל הספריות”';
+      if (!$('deepBox').hidden) return T('„{names}”', { names: [current.name, ...at.map((g) => g.name)].join(' › ') });
+      if (at.length) return T('„{names}”', { names: [current.name, ...at.slice(0, -1).map((g) => g.name)].join(' › ') });
+      return T('„כל הספריות”');
     }
-    return $('allLibs').hidden ? '' : 'מסך הפתיחה';
+    return $('allLibs').hidden ? '' : T('מסך הפתיחה');
   }
   // One level up: out of the search inside the books, out of a group, out of a library to "כל הספריות", and
   // from there to the start screen.
@@ -1863,21 +1872,21 @@ window.epvLibrary = (() => {
     const onAll = !!tile.closest('#allLibsGrid');
     if (picked.size && picked.has(id)) {
       api.openMenu([
-        { label: picked.size === 1 ? 'הסר את „' + name + '” מהרשימה…' : 'הסר את ' + picked.size + ' הספריות המסומנות מהרשימה…', run: forgetPicked },
-        { label: 'בטל את הסימון', run: unpick },
+        { label: picked.size === 1 ? T('הסר את „{name}” מהרשימה…', { name }) : T('הסר את {n} הספריות המסומנות מהרשימה…', { n: picked.size }), run: forgetPicked },
+        { label: T('בטל את הסימון'), run: unpick },
       ], ...api.menuPlace(e));
       return;
     }
     const items = [
-      { label: 'פתח', run: () => (onAll ? enter(id) : api.openLibrary(id)) },
-      { label: 'פתח בלשונית חדשה', run: () => api.openLibraryTab(id) },
+      { label: T('פתח'), run: () => (onAll ? enter(id) : api.openLibrary(id)) },
+      { label: T('פתח בלשונית חדשה'), run: () => api.openLibraryTab(id) },
     ];
-    if (tile.classList.contains('lost')) items.push(null, { label: 'מצא את התיקייה…', run: async () => relink((await list()).find((l) => l.id === id)) });
-    if (id !== ALL) items.push(null, { label: 'סמן', run: () => pick(id) }, { label: 'הסר את „' + name + '” מהרשימה…', run: () => forget(id, name) });
+    if (tile.classList.contains('lost')) items.push(null, { label: T('מצא את התיקייה…'), run: async () => relink((await list()).find((l) => l.id === id)) });
+    if (id !== ALL) items.push(null, { label: epvLang.id === 'he' ? 'סמן' : 'Select', run: () => pick(id) }, { label: T('הסר את „{name}” מהרשימה…', { name }), run: () => forget(id, name) });
     api.openMenu(items, ...api.menuPlace(e));
   }
   async function forget(id, name) {
-    if (!confirm('להסיר את הספרייה „' + name + '” מהרשימה? הספרים עצמם לא נמחקים.')) return;
+    if (!confirm(T('להסיר את הספרייה „{name}” מהרשימה? הספרים עצמם לא נמחקים.', { name }))) return;
     await remove(id);
     if (from === id) from = null;
     notify();   // its square off the start screen, "כל הספריות" and the file menu
@@ -1920,7 +1929,7 @@ window.epvLibrary = (() => {
       // being read in the background (added with others): what it has read so far is shown, and the rest
       // when it is done
       if (quietRuns.has(id)) {
-        showStatus('סורק את הספרייה…');
+        showStatus(T('סורק את הספרייה…'));
         await quietRuns.get(id);
         if (current !== lib) return lib;
         const read = await cacheOf(id);
@@ -1932,7 +1941,7 @@ window.epvLibrary = (() => {
       const b = document.createElement('button');
       b.type = 'button';
       b.className = 'btn';
-      b.textContent = 'לרענן את הספרייה מהתיקייה „' + root.name + '”';
+      b.textContent = T('לרענן את הספרייה מהתיקייה „{name}”', { name: root.name });
       b.addEventListener('click', async () => {
         if (await api.allowRead(root, 'readwrite')) {
           await api.sync.pull(current).catch(() => {});
@@ -2040,7 +2049,10 @@ window.epvLibrary = (() => {
     const libs = await list();
     const [id, p] = [...progress.entries()][0] || [];
     if (id) {
-      if (current === lib) showStatus('סורק את „' + (libs.find((l) => l.id === id)?.name || '') + '”…' + (p.total ? ' ' + p.done + ' מתוך ' + p.total : ''));
+      if (current === lib) {
+        const name = libs.find((l) => l.id === id)?.name || '';
+        showStatus(p.total ? T('סורק את „{name}”… {done} מתוך {total}', { name, done: p.done, total: p.total }) : T('סורק את „{name}”…', { name }));
+      }
       return;
     }
     const closed = await closedLibs();
@@ -2068,18 +2080,19 @@ window.epvLibrary = (() => {
     return out;
   }
   function allowText(closed, total) {
-    if (closed.length === 1) return 'אישור גישה לספרייה „' + closed[0].name + '”';
-    return closed.length === total ? 'אישור גישה לכל הספריות' : 'אישור גישה ל־' + closed.length + ' ספריות';
+    if (closed.length === 1) return T('אישור גישה לספרייה „{name}”', { name: closed[0].name });
+    return closed.length === total ? T('אישור גישה לכל הספריות') : T('אישור גישה ל־{n} ספריות', { n: closed.length });
   }
   async function showAllow() {
     const libs = await list();
     const closed = await closedLibs();
-    const names = closed.map((l) => '„' + l.name + '”').join(', ');
+    const names = closed.map((l) => T('„{name}”', { name: l.name })).join(', ');
     for (const id of ['libsAllow', 'allLibsAllow']) {
       const b = $(id);
       b.hidden = !closed.length;
       b.textContent = closed.length ? allowText(closed, libs.length) : '';
-      b.title = closed.length ? 'הדפדפן ישאל, ואז ' + (closed.length === 1 ? 'הספרייה תיקרא' : 'הספריות ייקראו') + ' שוב מהתיקיות: ' + names : '';
+      b.title = !closed.length ? '' : closed.length === 1 ? T('הדפדפן ישאל, ואז הספרייה תיקרא שוב מהתיקיות: {names}', { names })
+        : T('הדפדפן ישאל, ואז הספריות ייקראו שוב מהתיקיות: {names}', { names });
     }
   }
   let allowing = null;
@@ -2093,9 +2106,9 @@ window.epvLibrary = (() => {
       for (const l of opened) scanQuietly(l.id);
       const left = asked.filter((l) => !opened.includes(l));
       if (left.length) {
-        api.toast('עוד בלי אישור: ' + left.map((l) => '„' + l.name + '”').join(', ') + ' — לחיצה נוספת תשאל שוב', opened.length ? undefined : 'error');
+        api.toast(T('עוד בלי אישור: {names} — לחיצה נוספת תשאל שוב', { names: left.map((l) => T('„{name}”', { name: l.name })).join(', ') }), opened.length ? undefined : 'error');
       } else if (opened.length) {
-        api.toast(opened.length === 1 ? 'ניתן אישור — הספרייה נקראת שוב מהתיקייה שלה' : 'ניתן אישור לכל ' + opened.length + ' הספריות — הן נקראות שוב מהתיקיות שלהן');
+        api.toast(opened.length === 1 ? T('ניתן אישור — הספרייה נקראת שוב מהתיקייה שלה') : T('ניתן אישור לכל {n} הספריות — הן נקראות שוב מהתיקיות שלהן', { n: opened.length }));
       }
       await showAllow();
       everyStatus();
@@ -2130,13 +2143,13 @@ window.epvLibrary = (() => {
     const b = bookAt(key);
     const lib = b && libOf(b);
     if (!lib?.root) return;
-    if (!(await api.allowRead(lib.root, 'readwrite'))) { api.toast('לא ניתנה הרשאה לתיקיית הספרייה', 'error'); return; }
+    if (!(await api.allowRead(lib.root, 'readwrite'))) { api.toast(T('לא ניתנה הרשאה לתיקיית הספרייה'), 'error'); return; }
     let handle;
     try {
       handle = await handleOf(b);
     } catch (e) {
       if (await lostOf(lib, true)) { askLost(lib, () => openKey(key, at, find)); return; }
-      api.toast('הספר כבר לא בתיקייה. הספרייה מתרעננת.', 'error');
+      api.toast(T('הספר כבר לא בתיקייה. הספרייה מתרעננת.'), 'error');
       if (virtual()) scanQuietly(lib.id);
       else scan();
       return;
@@ -2157,7 +2170,7 @@ window.epvLibrary = (() => {
   async function deepSearch() {
     const query = $('shelfSearch').value.trim();
     if (!current) return;
-    if (query.length < 2) { api.toast('כדאי לכתוב לפחות שתי אותיות'); return; }
+    if (query.length < 2) { api.toast(T('כדאי לכתוב לפחות שתי אותיות')); return; }
     remember();
     // the folders of the libraries searched: one asked for, if need be (a click allows one question); in "כל
     // הספרים", the books of a library that may not be read are passed over, and that is said
@@ -2181,9 +2194,10 @@ window.epvLibrary = (() => {
     let done = 0;
     let found = 0;
     const status = () => {
-      $('deepStatus').textContent = (run.stop || done === list.length ? '' : 'מחפש „' + query + '”… ' + done + ' מתוך ' + list.length + ' ספרים · ')
-        + (found ? 'נמצא ב־' + (found === 1 ? 'ספר אחד' : found + ' ספרים') : done === list.length ? 'לא נמצא באף ספר' : 'עוד לא נמצא')
-        + (shut.length ? ' · בלי ' + shut.map((l) => '„' + l.name + '”').join(', ') + ' — עוד אין אישור לקרוא ' + (shut.length === 1 ? 'אותה' : 'אותן') : '');
+      $('deepStatus').textContent = (run.stop || done === list.length ? '' : T('מחפש „{query}”… {done} מתוך {n} ספרים · ', { query, done, n: list.length }))
+        + (found === 1 ? T('נמצא בספר אחד') : found ? T('נמצא ב־{found} ספרים', { found }) : done === list.length ? T('לא נמצא באף ספר') : T('עוד לא נמצא'))
+        + (!shut.length ? '' : shut.length === 1 ? T(' · בלי „{name}” — עוד אין אישור לקרוא אותה', { name: shut[0].name })
+          : T(' · בלי {names} — עוד אין אישור לקרוא אותן', { names: shut.map((l) => T('„{name}”', { name: l.name })).join(', ') }));
     };
     status();
     for (const { b, lib, key } of list) {
@@ -2237,7 +2251,7 @@ window.epvLibrary = (() => {
     const name = document.createElement('span');
     name.textContent = b.title;
     const n = document.createElement('small');
-    n.textContent = hits.length >= PER_BOOK ? PER_BOOK + ' תוצאות ראשונות' : hits.length === 1 ? 'תוצאה אחת' : hits.length + ' תוצאות';
+    n.textContent = hits.length >= PER_BOOK ? T('{n} תוצאות ראשונות', { n: PER_BOOK }) : hits.length === 1 ? T('תוצאה אחת') : T('{n} תוצאות', { n: hits.length });
     head.append(coverEl(b, true), name, n);
     if (lib) {
       const where = document.createElement('small');
@@ -2308,7 +2322,7 @@ window.epvLibrary = (() => {
     return {
       of,
       // the series drawn in this library, to choose from
-      names: () => [...new Set(mine.filter((x) => drawnIn(x, x.series)).map((x) => x.series))].sort((x, y) => x.localeCompare(y, 'he')),
+      names: () => [...new Set(mine.filter((x) => drawnIn(x, x.series)).map((x) => x.series))].sort((x, y) => x.localeCompare(y, epvLang.id)),
       suggest() {
         const own = b.series && (drawnIn(b, b.series) ? b.coverStyle : of(b.series).style);
         if (own) return { name: b.series, number: b.seriesIndex || of(b.series).next, style: own };
@@ -2323,10 +2337,10 @@ window.epvLibrary = (() => {
   async function writeMeta(source, edits) {
     const container = await source.loadText('META-INF/container.xml');
     const opfPath = /full-path\s*=\s*["']([^"']+)["']/.exec(container || '')?.[1];
-    if (!opfPath) throw new Error('לא נמצא קובץ ההגדרות של הספר');
+    if (!opfPath) throw new Error(T('לא נמצא קובץ ההגדרות של הספר'));
     const text = epvMeta.applyEdits(await source.loadText(opfPath), edits);
     const how = await epvBook.writeText(source, opfPath, text);
-    if (how !== 'file') throw new Error('אין גישה לכתוב לקובץ: הספר עם הפרטים החדשים ירד לתיקיית ההורדות');
+    if (how !== 'file') throw new Error(T('אין גישה לכתוב לקובץ: הספר עם הפרטים החדשים ירד לתיקיית ההורדות'));
     return readMeta(source);
   }
   // A cover written into the book - from the web, or drawn: the image next to its package document, and the
@@ -2335,7 +2349,7 @@ window.epvLibrary = (() => {
   async function writeCover(source, blob, extra = {}) {
     const container = await source.loadText('META-INF/container.xml');
     const opfPath = /full-path\s*=\s*["']([^"']+)["']/.exec(container || '')?.[1];
-    if (!opfPath) throw new Error('לא נמצא קובץ ההגדרות של הספר');
+    if (!opfPath) throw new Error(T('לא נמצא קובץ ההגדרות של הספר'));
     const type = /png/.test(blob.type) ? 'image/png' : 'image/jpeg';
     const href = 'epv-cover.' + (type === 'image/png' ? 'png' : 'jpg');
     const dir = opfPath.includes('/') ? opfPath.slice(0, opfPath.lastIndexOf('/') + 1) : '';
@@ -2343,7 +2357,7 @@ window.epvLibrary = (() => {
     if (extra.edits) opf = epvMeta.applyEdits(opf, extra.edits);
     opf = epvMeta.addCover(opf, href, type, extra.style || '');
     const how = await epvBook.writeFiles(source, [{ name: dir + href, data: new Uint8Array(await blob.arrayBuffer()) }, { name: opfPath, data: opf }]);
-    if (how !== 'file') throw new Error('אין גישה לכתוב לקובץ: הספר עם הכריכה ירד לתיקיית ההורדות');
+    if (how !== 'file') throw new Error(T('אין גישה לכתוב לקובץ: הספר עם הכריכה ירד לתיקיית ההורדות'));
     return readMeta(source);
   }
   // New details or a new cover, written into a book of the shelf (write: what writes them, given the book's
@@ -2351,8 +2365,8 @@ window.epvLibrary = (() => {
   async function saveInto(key, write) {
     const b = bookAt(key);
     const lib = b && libOf(b);
-    if (!lib?.root) throw new Error('הספר כבר לא בספרייה');
-    if (!(await api.allowRead(lib.root, 'readwrite'))) throw new Error('לא ניתנה הרשאה לכתוב בתיקיית הספרייה');
+    if (!lib?.root) throw new Error(T('הספר כבר לא בספרייה'));
+    if (!(await api.allowRead(lib.root, 'readwrite'))) throw new Error(T('לא ניתנה הרשאה לכתוב בתיקיית הספרייה'));
     const handle = await handleIn(lib.root, b.path);
     const source = handle.kind === 'file' ? await epvBook.fromZip(await handle.getFile(), handle) : await epvBook.fromFolder(handle);
     const meta = await write(source);
@@ -2374,7 +2388,7 @@ window.epvLibrary = (() => {
   // no way to the recycle bin - so it is asked always. Several are asked about once, their names listed. What
   // the reader kept of a book (its place, marks, status) stays, and is there if the book comes back.
   const inAppLib = (lib) => !!window.epvInApp && lib?.id === epvInApp.LIB_ID;
-  const deleteWords = (b) => (inAppLib(libOf(b)) ? 'מחק מהמכשיר…' : 'מחק את הספר…');
+  const deleteWords = (b) => (inAppLib(libOf(b)) ? T('מחק מהמכשיר…') : T('מחק את הספר…'));
   const titleOf = (b) => b.title || b.path.split('/').pop().replace(/\.(epub|pdf)$/i, '');
   const deleteBook = (key) => deleteBooks([key]);
   // True when every book asked for is gone. One deleting at a time: another asked for meanwhile (a second tap
@@ -2388,12 +2402,11 @@ window.epvLibrary = (() => {
     const disk = all.filter((x) => !inAppLib(x.lib));
     if (disk.length) {
       const libs = [...new Set(disk.map((x) => x.lib))];
-      const names = all.slice(0, 12).map((x) => '• ' + titleOf(x.b)).join('\n') + (all.length > 12 ? '\nועוד ' + (all.length - 12) : '');
-      const where = libs.length === 1 ? 'מהתיקייה של הספרייה „' + libs[0].name + '”' : 'מהתיקיות של ' + libs.length + ' ספריות';
-      if (!confirm(one ? 'למחוק את „' + titleOf(all[0].b) + '”?\n\nהספר יימחק לצמיתות ' + where
-        + ' — הדפדפן לא יכול להעביר אותו לסל המחזור. המקום בספר, הסימונים וההערות נשמרים.'
-        : 'למחוק ' + all.length + ' ספרים?\n\n' + names + '\n\n' + (disk.length === all.length ? 'הם יימחקו' : 'הספרים שבתיקיות יימחקו')
-        + ' לצמיתות ' + where + ' — הדפדפן לא יכול להעביר אותם לסל המחזור. המקום בכל ספר, הסימונים וההערות נשמרים.')) return false;
+      const names = all.slice(0, 12).map((x) => '• ' + titleOf(x.b)).join('\n') + (all.length > 12 ? T('\nועוד {n}', { n: all.length - 12 }) : '');
+      const where = libs.length === 1 ? T('מהתיקייה של הספרייה „{name}”', { name: libs[0].name }) : T('מהתיקיות של {n} ספריות', { n: libs.length });
+      if (!confirm(one ? T('למחוק את „{title}”?\n\nהספר יימחק לצמיתות {where} — הדפדפן לא יכול להעביר אותו לסל המחזור. המקום בספר, הסימונים וההערות נשמרים.', { title: titleOf(all[0].b), where })
+        : disk.length === all.length ? T('למחוק {n} ספרים?\n\n{names}\n\nהם יימחקו לצמיתות {where} — הדפדפן לא יכול להעביר אותם לסל המחזור. המקום בכל ספר, הסימונים וההערות נשמרים.', { n: all.length, names, where })
+        : T('למחוק {n} ספרים?\n\n{names}\n\nהספרים שבתיקיות יימחקו לצמיתות {where} — הדפדפן לא יכול להעביר אותם לסל המחזור. המקום בכל ספר, הסימונים וההערות נשמרים.', { n: all.length, names, where }))) return false;
     } else if (!(await epvInApp.askDelete(all.map((x) => titleOf(x.b))))) return false;
     if (deleting) return false;
     deleting = true;
@@ -2409,7 +2422,7 @@ window.epvLibrary = (() => {
     for (const lib of new Set(disk.map((x) => x.lib))) if (!(await api.allowRead(lib.root, 'readwrite'))) refused.add(lib);
     const done = [];
     let failed = 0;
-    let why = refused.size ? 'לא ניתנה הרשאה לכתוב בתיקיית הספרייה' : '';
+    let why = refused.size ? T('לא ניתנה הרשאה לכתוב בתיקיית הספרייה') : '';
     for (const x of all) {
       if (refused.has(x.lib)) { failed++; continue; }
       try {
@@ -2440,13 +2453,13 @@ window.epvLibrary = (() => {
     }
     render();
     if (!done.length) {
-      api.toast((one ? 'לא ניתן למחוק את הספר: ' : 'לא ניתן למחוק את הספרים: ') + why, 'error');
+      api.toast(one ? T('לא ניתן למחוק את הספר: {why}', { why }) : T('לא ניתן למחוק את הספרים: {why}', { why }), 'error');
       return false;
     }
     const mine = done.every((x) => inAppLib(x.lib));
-    if (one) api.toast('„' + titleOf(done[0].b) + '” נמחק ' + (mine ? 'מהמכשיר' : 'מהתיקייה של „' + done[0].lib.name + '”'));
-    else if (failed) api.toast(done.length + ' ספרים נמחקו, ' + failed + ' לא: ' + why, 'error');
-    else api.toast(done.length + ' ספרים נמחקו' + (mine ? ' מהמכשיר' : ''));
+    if (one) api.toast(mine ? T('„{title}” נמחק מהמכשיר', { title: titleOf(done[0].b) }) : T('„{title}” נמחק מהתיקייה של „{name}”', { title: titleOf(done[0].b), name: done[0].lib.name }));
+    else if (failed) api.toast(T('{n} ספרים נמחקו, {failed} לא: {why}', { n: done.length, failed, why }), 'error');
+    else api.toast(mine ? T('{n} ספרים נמחקו מהמכשיר', { n: done.length }) : T('{n} ספרים נמחקו', { n: done.length }));
     return !failed;
   }
 
@@ -2503,8 +2516,8 @@ window.epvLibrary = (() => {
     }
     $('shelfPicked').hidden = !n;
     if (!n) return;
-    $('shelfPickedSay').textContent = n === 1 ? 'ספר אחד מסומן' : n + ' ספרים מסומנים';
-    $('shelfPickedHint').textContent = (matchMedia('(pointer: coarse)').matches ? 'נגיעה בספר' : 'לחיצה על ספר') + ' מסמנת אותו או מבטלת';
+    $('shelfPickedSay').textContent = n === 1 ? T('ספר אחד מסומן') : T('{n} ספרים מסומנים', { n });
+    $('shelfPickedHint').textContent = matchMedia('(pointer: coarse)').matches ? T('נגיעה בספר מסמנת אותו או מבטלת') : T('לחיצה על ספר מסמנת אותו או מבטלת');
     $('shelfPickAll').hidden = shownKeys().every((k) => bookPicks.has(k));
   }
   async function deletePicked() {
@@ -2531,11 +2544,11 @@ window.epvLibrary = (() => {
     if (many) {
       const n = bookPicks.size;
       const mine = [...bookPicks].map(bookAt).every((x) => x && inAppLib(libOf(x)));
-      $('shelfMarkTitle').textContent = n === 1 ? 'ספר אחד מסומן' : n + ' ספרים מסומנים';
+      $('shelfMarkTitle').textContent = n === 1 ? T('ספר אחד מסומן') : T('{n} ספרים מסומנים', { n });
       menu.querySelector('[data-picked-delete] span').textContent = n === 1 ? deleteWords(b)
-        : 'מחק את ' + n + ' הספרים המסומנים' + (mine ? ' מהמכשיר' : '') + '…';
+        : mine ? T('מחק את {n} הספרים המסומנים מהמכשיר…', { n }) : T('מחק את {n} הספרים המסומנים…', { n });
     } else {
-      $('shelfMarkTitle').textContent = b.title || 'ללא שם';
+      $('shelfMarkTitle').textContent = b.title || T('ללא שם');
       epvCard.favoriteButton($('favoriteBook'), b.bookId);
       for (const item of menu.querySelectorAll('[data-mark]')) item.setAttribute('aria-pressed', String((markOf(b) || '') === item.dataset.mark));
       menu.querySelector('[data-contoff]').hidden = !((readAt(b) || progressOf(b)) && !offContinue(b));   // a book begun, still on the lists
@@ -2738,6 +2751,7 @@ window.epvLibrary = (() => {
       if ($('allLibs').hidden || inField) return;
       const t = document.activeElement?.closest?.('#allLibsGrid .lib-tile:not(.lib-add)');
       if (cmd && e.key === 'ArrowDown' && t) { e.preventDefault(); enter(t.dataset.id); return; }
+      if (e.key === 'Escape' && document.querySelector(':popover-open, dialog[open]')) return;   // it closes the menu, and the screen stays
       if (e.key === 'Escape' && from) { e.preventDefault(); enter(from); return; }
       if (!cmd && moveAmong(e)) e.preventDefault();
     });
@@ -2806,14 +2820,14 @@ window.epvLibrary = (() => {
         handle = await handleIn(lib.root, b.path);
       } catch (err) {
         if (await lostOf(lib, true)) askLost(lib, () => { if (hit.isConnected) hit.click(); });
-        else api.toast('הספר כבר לא בתיקייה', 'error');
+        else api.toast(T('הספר כבר לא בתיקייה'), 'error');
         return;
       }
       await api.openAt(handle, { title: b.title, author: authorText(b), bookId: b.bookId, cover: b.cover }, hit.dataset.cfi);
     });
     $('shelfForget').addEventListener('click', async () => {
       $('shelfViewMenu').hidePopover();
-      if (!current || !confirm('להסיר את הספרייה „' + current.name + '” מהרשימה? הספרים עצמם לא נמחקים.')) return;
+      if (!current || !confirm(T('להסיר את הספרייה „{name}” מהרשימה? הספרים עצמם לא נמחקים.', { name: current.name }))) return;
       await remove(current.id);
       api.closeLibrary();
     });
@@ -2824,7 +2838,7 @@ window.epvLibrary = (() => {
         if (await lostOf(current, true)) { showLost(current); askLost(current); return; }
         await api.sync.pull(current).catch(() => {});
         const n = await scan();
-        api.toast(!n ? 'הספרייה מעודכנת' : n === 1 ? 'נקרא ספר אחד חדש או שהשתנה' : 'נקראו ' + n + ' ספרים חדשים או שהשתנו');
+        api.toast(!n ? T('הספרייה מעודכנת') : n === 1 ? T('נקרא ספר אחד חדש או שהשתנה') : T('נקראו {n} ספרים חדשים או שהשתנו', { n }));
       }
     });
     // a mark set, or a book read, in another tab

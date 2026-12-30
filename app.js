@@ -3,8 +3,8 @@
 // after its book, and is marked while a paragraph in it is being edited.
 'use strict';
 (() => {
-  const APP_TITLE = 'קורא ספרים';
-  const NEW_TAB = 'לשונית חדשה';
+  const APP_TITLE = 'Book Reader';
+  const NEW_TAB = T('לשונית חדשה');
   const PAGE = 'index.html';
   const strip = document.getElementById('tabs');
   const stack = document.getElementById('stack');
@@ -66,6 +66,8 @@
       answers.delete(d.n);
     } else if (d[MSG] === 'pick' && PICKERS.includes(d.kind) && typeof d.key === 'string' && /^pick\.\w+$/.test(d.key)) {
       showPicker(t, d.kind, d.key);
+    } else if (d[MSG] === 'reload') {
+      location.reload();   // another language was chosen, in one tab for all (reader.js)
     }
   });
 
@@ -189,12 +191,12 @@
     name.className = 'name';
     const dot = document.createElement('span');
     dot.className = 'dot';
-    dot.title = 'פסקה בעריכה';
+    dot.title = T('פסקה בעריכה');
     const close = document.createElement('button');
     close.type = 'button';
     close.className = 'close';
     close.textContent = '×';
-    close.title = close.ariaLabel = 'סגור לשונית';
+    close.title = close.ariaLabel = T('סגור לשונית');
     const icon = document.createElement('span');
     icon.className = 'icon';
     const sep = document.createElement('span');

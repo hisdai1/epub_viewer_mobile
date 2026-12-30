@@ -4,10 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self' blob: data:; script-src 'self'; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'none'">
-<title>קורא ספרים</title>
+<title>Book Reader</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/favicon.ico" sizes="16x16 24x24 32x32 48x48">
 <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<!-- the language of the interface, and its direction -->
+<script src="lang.js"></script>
 <!-- the reader's look - theme and palette - before the strip is drawn -->
 <script src="look.js"></script>
 <style>
@@ -193,10 +195,12 @@ button { font: inherit; color: inherit; }
   white-space: nowrap;
   unicode-bidi: plaintext;
   text-align: start;
-  /* fades out at its end - the left, in this strip that runs from the right */
-  -webkit-mask-image: linear-gradient(to right, transparent, #000 18px);
-  mask-image: linear-gradient(to right, transparent, #000 18px);
+  /* fades out at its end - the left, in a strip that runs from the right */
+  --fade: linear-gradient(to right, transparent, #000 18px);
+  -webkit-mask-image: var(--fade);
+  mask-image: var(--fade);
 }
+:root[dir="ltr"] .tab .name { --fade: linear-gradient(to left, transparent, #000 18px); }
 .tab .dot { display: none; flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--dirty); }
 .tab.dirty .dot { display: block; }
 .tab .close, #newTab {
@@ -267,6 +271,7 @@ body.wco.clean #strip > * { visibility: hidden; }
   <button id="newTab" type="button" title="לשונית חדשה" aria-label="לשונית חדשה">+</button>
 </nav>
 <main id="stack"></main>
+<script src="english.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

@@ -21,7 +21,7 @@ window.epvInApp = (() => {
   const DB = 'epub_viewer_shelf';
   const STORE = 'files';
   const LIB_ID = 'inapp';
-  const LIB_NAME = 'הספרים שלי';
+  const LIB_NAME = T('הספרים שלי');
   const EPUB = 'application/epub+zip';
   document.documentElement.classList.add('inapp');
   // A computer's browser that opens the computer's folders (Chrome, Edge - on Windows, the Mac, Linux): there the
@@ -56,7 +56,7 @@ window.epvInApp = (() => {
       t.oncomplete = () => resolve(typeof out === 'function' ? out() : out);
       // the error is the request's (Safari leaves the transaction's empty)
       t.onerror = (e) => { failed ||= e.target?.error || null; };
-      t.onabort = () => reject(t.error || failed || new DOMException('השמירה במכשיר נכשלה', 'AbortError'));
+      t.onabort = () => reject(t.error || failed || new DOMException(T('השמירה במכשיר נכשלה'), 'AbortError'));
     });
   }
   const get = (path) => run('readonly', (os) => { const r = os.get(path); return () => r.result; });
@@ -80,10 +80,10 @@ window.epvInApp = (() => {
     const values = os.getAll(range);
     return () => keys.result.map((k, i) => [k, values.result[i]]);
   });
-  const notFound = (what) => new DOMException(what + ' לא נמצא במכשיר', 'NotFoundError');
+  const notFound = (what) => new DOMException(T('{what} לא נמצא במכשיר', { what }), 'NotFoundError');
   const join = (dir, name) => (dir ? dir + '/' + name : name);
   function checkName(name) {
-    if (typeof name !== 'string' || !name || name === '.' || name === '..' || /[/\\]/.test(name)) throw new TypeError('שם לא תקין: ' + name);
+    if (typeof name !== 'string' || !name || name === '.' || name === '..' || /[/\\]/.test(name)) throw new TypeError(T('שם לא תקין: {name}', { name }));
   }
 
   // ---------- the handles ----------
@@ -104,7 +104,7 @@ window.epvInApp = (() => {
     constructor(path) { super(path, 'file'); }
     async getFile() {
       const rec = await get(this.inapp);
-      if (rec?.kind !== 'file') throw notFound('הקובץ „' + this.name + '”');
+      if (rec?.kind !== 'file') throw notFound(T('הקובץ „{name}”', { name: this.name }));
       const blob = blobOf(rec);
       const type = blob.type || (/\.epub$/i.test(this.name) ? EPUB : /\.pdf$/i.test(this.name) ? 'application/pdf' : '');
       return new File([blob], this.name, { type, lastModified: rec.modified });
@@ -112,15 +112,15 @@ window.epvInApp = (() => {
     // Writes the whole file at close, as the browser's own does: what is written before is not kept.
     async createWritable({ keepExistingData = false } = {}) {
       const rec = await get(this.inapp);
-      if (rec?.kind !== 'file') throw notFound('הקובץ „' + this.name + '”');
+      if (rec?.kind !== 'file') throw notFound(T('הקובץ „{name}”', { name: this.name }));
       const parts = keepExistingData ? [blobOf(rec)] : [];
       const path = this.inapp;
       let open = true;
       return {
         async write(data) {
-          if (!open) throw new TypeError('הכתיבה כבר נסגרה');
+          if (!open) throw new TypeError(T('הכתיבה כבר נסגרה'));
           if (data && typeof data === 'object' && !(data instanceof Blob) && !ArrayBuffer.isView(data) && !(data instanceof ArrayBuffer)) {
-            if (data.type !== 'write' || data.position != null) throw new DOMException('כתיבה במקום מסוים בקובץ אינה נתמכת', 'NotSupportedError');
+            if (data.type !== 'write' || data.position != null) throw new DOMException(T('כתיבה במקום מסוים בקובץ אינה נתמכת'), 'NotSupportedError');
             data = data.data;
           }
           parts.push(data instanceof Blob ? data : new Blob([data]));
@@ -129,7 +129,7 @@ window.epvInApp = (() => {
           if (!open) return;
           open = false;
           const before = await get(path);
-          if (before?.kind !== 'file') throw notFound('הקובץ');
+          if (before?.kind !== 'file') throw notFound(T('הקובץ'));
           // Its bytes, read now: a book written anew is made of pieces of the file it replaces, and Safari keeps
           // such a file as those pieces - which are gone once it is replaced (the book kept, and empty).
           const bytes = await new Blob(parts).arrayBuffer();
@@ -157,9 +157,9 @@ window.epvInApp = (() => {
       checkName(name);
       const path = join(this.inapp, name);
       const rec = await get(path);
-      if (rec?.kind === 'directory') throw new DOMException('„' + name + '” היא תיקייה', 'TypeMismatchError');
+      if (rec?.kind === 'directory') throw new DOMException(T('„{name}” היא תיקייה', { name }), 'TypeMismatchError');
       if (!rec) {
-        if (!create) throw notFound('הקובץ „' + name + '”');
+        if (!create) throw notFound(T('הקובץ „{name}”', { name }));
         await keepFile(path, new Blob([]), Date.now());
       }
       return new FileHandle(path);
@@ -168,9 +168,9 @@ window.epvInApp = (() => {
       checkName(name);
       const path = join(this.inapp, name);
       const rec = await get(path);
-      if (rec?.kind === 'file') throw new DOMException('„' + name + '” הוא קובץ', 'TypeMismatchError');
+      if (rec?.kind === 'file') throw new DOMException(T('„{name}” הוא קובץ', { name }), 'TypeMismatchError');
       if (!rec) {
-        if (!create) throw notFound('התיקייה „' + name + '”');
+        if (!create) throw notFound(T('התיקייה „{name}”', { name }));
         await put(path, { kind: 'directory' });
       }
       return new DirHandle(path);
@@ -179,9 +179,9 @@ window.epvInApp = (() => {
       checkName(name);
       const path = join(this.inapp, name);
       const rec = await get(path);
-      if (!rec) throw notFound('„' + name + '”');
+      if (!rec) throw notFound(T('„{name}”', { name }));
       if (rec.kind === 'directory' && !recursive && (await under(path)).length) {
-        throw new DOMException('התיקייה „' + name + '” אינה ריקה', 'InvalidModificationError');
+        throw new DOMException(T('התיקייה „{name}” אינה ריקה', { name }), 'InvalidModificationError');
       }
       await run('readwrite', (os) => {
         os.delete(path);
@@ -252,9 +252,9 @@ window.epvInApp = (() => {
     const out = { added: [], updated: [], same: [], failed: [] };
     const taken = new Map((await under('')).filter(([p]) => !p.includes('/')).map(([p, rec]) => [p.toLowerCase(), { path: p, rec }]));
     for (const file of files) {
-      const name = (file.name || 'ספר.epub').replace(/[/\\]/g, '_');
+      const name = (file.name || T('ספר.epub')).replace(/[/\\]/g, '_');
       try {
-        if (!/\.(epub|pdf)$/i.test(name)) throw new Error('זה לא ספר EPUB או PDF');
+        if (!/\.(epub|pdf)$/i.test(name)) throw new Error(T('זה לא ספר EPUB או PDF'));
         const { identifier, summary } = await readBook(file, name);
         let path = name;
         let have = null;
@@ -305,7 +305,7 @@ window.epvInApp = (() => {
       const t = d.transaction('kv', mode);
       const req = fn(t.objectStore('kv'));
       t.oncomplete = () => resolve(req?.result);
-      t.onabort = () => reject(t.error || req?.error || new DOMException('השמירה במכשיר נכשלה', 'AbortError'));
+      t.onabort = () => reject(t.error || req?.error || new DOMException(T('השמירה במכשיר נכשלה'), 'AbortError'));
     }));
   }
   // A book's identifier (as library.js reads it) and the summary inside it - or '' and null
@@ -373,7 +373,7 @@ window.epvInApp = (() => {
     let d = null;
     try { d = JSON.parse(await file.text()); } catch (e) { /* not JSON */ }
     const all = allOf(d);
-    if (!all) throw new Error('זה לא קובץ התקצירים של הקורא');
+    if (!all) throw new Error(T('זה לא קובץ התקצירים של הקורא'));
     const from = { size: file.size, mtime: file.lastModified || 0 };
     await sums('readwrite', (os) => os.put({ kind: ALL, ...all, from, added: Date.now() }, ALL));
     await showSummaries();
@@ -415,10 +415,11 @@ window.epvInApp = (() => {
       const before = haveAll;
       try {
         const n = await takeAll(file);
-        api?.toast((before ? 'התקצירים עודכנו' : 'התקצירים נוספו') + ' מהתיקייה „' + where + '”: ' + (n === 1 ? 'ספר אחד' : n + ' ספרים'));
+        const books = n === 1 ? T('ספר אחד') : T('{n} ספרים', { n });
+        api?.toast(before ? T('התקצירים עודכנו מהתיקייה „{where}”: {books}', { where, books }) : T('התקצירים נוספו מהתיקייה „{where}”: {books}', { where, books }));
       } catch (e) {
         refused.add(key);
-        api?.toast('„' + file.name + '” שבתיקייה „' + where + '” לא נוסף: ' + (api?.reason(e) || e.message), 'error');
+        api?.toast(T('„{name}” שבתיקייה „{where}” לא נוסף: {reason}', { name: file.name, where, reason: api?.reason(e) || e.message }), 'error');
       }
     }).catch(() => {});
     return folderQueue;
@@ -526,11 +527,11 @@ window.epvInApp = (() => {
     const said = [];
     const failed = [];
     for (const f of all.filter(isSummaries)) {
-      api.toast('מוסיף את התקצירים…');
+      api.toast(T('מוסיף את התקצירים…'));
       const before = haveAll;
       try {
         const n = await takeAll(f);
-        said.push((before ? 'התקצירים עודכנו' : 'התקצירים נוספו') + ': ' + (n === 1 ? 'ספר אחד' : n + ' ספרים'));
+        said.push((before ? T('התקצירים עודכנו') : T('התקצירים נוספו')) + ': ' + (n === 1 ? T('ספר אחד') : T('{n} ספרים', { n })));
       } catch (e) {
         failed.push({ name: f.name, error: e });
       }
@@ -538,15 +539,15 @@ window.epvInApp = (() => {
     if (!files.length && !said.length && !failed.length) return;
     let r = { added: [], updated: [], same: [], failed: [] };
     if (files.length) {
-      api.toast(files.length === 1 ? 'מוסיף את הספר…' : 'מוסיף ' + files.length + ' ספרים…');
+      api.toast(files.length === 1 ? T('מוסיף את הספר…') : T('מוסיף {n} ספרים…', { n: files.length }));
       r = await add(files);
     }
     r.failed.push(...failed);
     persist();
-    if (r.added.length) said.push(r.added.length === 1 ? 'הספר נוסף' : 'נוספו ' + r.added.length + ' ספרים');
-    if (r.updated.length) said.push(r.updated.length === 1 ? 'הספר עודכן' : 'עודכנו ' + r.updated.length + ' ספרים');
-    if (r.same.length) said.push(r.same.length === 1 ? (files.length === 1 ? 'הספר כבר כאן' : 'ספר אחד כבר היה כאן') : r.same.length + ' ספרים כבר היו כאן');
-    if (r.failed.length) said.push('לא נוסף: ' + r.failed.map((f) => '„' + f.name + '” (' + api.reason(f.error) + ')').join(', '));
+    if (r.added.length) said.push(r.added.length === 1 ? T('הספר נוסף') : T('נוספו {n} ספרים', { n: r.added.length }));
+    if (r.updated.length) said.push(r.updated.length === 1 ? T('הספר עודכן') : T('עודכנו {n} ספרים', { n: r.updated.length }));
+    if (r.same.length) said.push(r.same.length === 1 ? (files.length === 1 ? T('הספר כבר כאן') : T('ספר אחד כבר היה כאן')) : T('{n} ספרים כבר היו כאן', { n: r.same.length }));
+    if (r.failed.length) said.push(T('לא נוסף: {names}', { names: r.failed.map((f) => T('„{name}” ({reason})', { name: f.name, reason: api.reason(f.error) })).join(', ') }));
     api.toast(said.join(' · '), r.failed.length && said.length === 1 ? 'error' : undefined);
     const one = files.length === 1 ? (r.added[0] || r.updated[0] || r.same[0]) : null;
     if (one) {
@@ -647,17 +648,17 @@ window.epvInApp = (() => {
       askBox.innerHTML = '<form method="dialog"><h2 id="inappDeleteTitle"></h2>'
         + '<ul id="inappDeleteList" dir="auto"></ul><p id="inappDeleteKept"></p>'
         + '<label class="clear-row"><input type="checkbox" id="inappDeleteQuiet">'
-        + '<span><b>לא לשאול שוב</b><small>אפשר להחזיר את השאלה בתפריט ⋯</small></span></label>'
-        + '<div class="pick-actions"><button class="btn primary inapp-del" value="delete">מחק</button>'
-        + '<button class="btn ghost" value="">ביטול</button></div></form>';
+        + '<span><b>' + T('לא לשאול שוב') + '</b><small>' + T('אפשר להחזיר את השאלה בתפריט ⋯') + '</small></span></label>'
+        + '<div class="pick-actions"><button class="btn primary inapp-del" value="delete">' + T('מחק') + '</button>'
+        + '<button class="btn ghost" value="">' + T('ביטול') + '</button></div></form>';
       document.body.append(askBox);
     }
     const one = titles.length === 1;
-    $('inappDeleteTitle').textContent = one ? 'למחוק את „' + titles[0] + '” מהמכשיר?' : 'למחוק ' + titles.length + ' ספרים מהמכשיר?';
+    $('inappDeleteTitle').textContent = one ? T('למחוק את „{title}” מהמכשיר?', { title: titles[0] }) : T('למחוק {n} ספרים מהמכשיר?', { n: titles.length });
     $('inappDeleteList').hidden = one;
     $('inappDeleteList').replaceChildren(...(one ? [] : titles.map((t) => el('li', { textContent: t }))));
-    $('inappDeleteKept').textContent = one ? 'המקום בספר, הסימונים וההערות נשמרים, ויחזרו אם תוסיף אותו שוב.'
-      : 'המקום בכל ספר, הסימונים וההערות נשמרים, ויחזרו אם תוסיף אותם שוב.';
+    $('inappDeleteKept').textContent = one ? T('המקום בספר, הסימונים וההערות נשמרים, ויחזרו אם תוסיף אותו שוב.')
+      : T('המקום בכל ספר, הסימונים וההערות נשמרים, ויחזרו אם תוסיף אותם שוב.');
     $('inappDeleteQuiet').checked = false;
     askBox.returnValue = '';
     askBox.showModal();
@@ -689,41 +690,41 @@ window.epvInApp = (() => {
   function deleteItem() {
     // in the menu ⋯: whether to ask (a ✓ when it does)
     askItem = el('button', { type: 'button', className: 'menu-item', id: 'menuAskDelete',
-      title: 'לפני שספר נמחק מהמכשיר, לשאול אם למחוק' });
-    askItem.innerHTML = TRASH + '<span>לשאול לפני מחיקת ספר</span>';
+      title: T('לפני שספר נמחק מהמכשיר, לשאול אם למחוק') });
+    askItem.innerHTML = TRASH + '<span>' + T('לשאול לפני מחיקת ספר') + '</span>';
     askItem.setAttribute('aria-pressed', String(asking()));
     $('menuMarks').after(askItem);
     askItem.addEventListener('click', () => {
       setAsking(!asking());
-      api.toast(asking() ? 'לפני מחיקת ספר תופיע שאלה' : 'ספרים יימחקו בלי לשאול');
+      api.toast(asking() ? T('לפני מחיקת ספר תופיע שאלה') : T('ספרים יימחקו בלי לשאול'));
     });
     // the summaries of the file (takeAll) off the device - there only while they are kept; those that came
     // inside books stay, and go with their books
     const allItem = el('button', { type: 'button', className: 'menu-item danger', id: 'menuDropAll', hidden: true,
-      title: 'התקצירים שנוספו מ„' + ALL_NAME + '”. התקצירים שבתוך הספרים נשארים.' });
-    allItem.innerHTML = TRASH + '<span>מחק את קובץ התקצירים מהמכשיר…</span>';
+      title: T('התקצירים שנוספו מ„{ALL_NAME}”. התקצירים שבתוך הספרים נשארים.', { ALL_NAME }) });
+    allItem.innerHTML = TRASH + '<span>' + T('מחק את קובץ התקצירים מהמכשיר…') + '</span>';
     askItem.after(allItem);
     $('fileMenu').addEventListener('beforetoggle', (e) => { if (e.newState === 'open') allItem.hidden = !haveAll; });
     allItem.addEventListener('click', async () => {
       $('fileMenu').hidePopover();
-      if (!confirm('למחוק מהמכשיר את התקצירים שנוספו מקובץ התקצירים?\nאפשר להוסיף אותם שוב מהקובץ שב־iCloud Drive.')) return;
+      if (!confirm(T('למחוק מהמכשיר את התקצירים שנוספו מקובץ התקצירים?\nאפשר להוסיף אותם שוב מהקובץ שב־iCloud Drive.'))) return;
       try {
         await dropAll();
       } catch (e) {
-        api.toast('לא ניתן למחוק את התקצירים: ' + api.reason(e), 'error');
+        api.toast(T('לא ניתן למחוק את התקצירים: {reason}', { reason: api.reason(e) }), 'error');
         return;
       }
-      api.toast('התקצירים מהקובץ נמחקו מהמכשיר');
+      api.toast(T('התקצירים מהקובץ נמחקו מהמכשיר'));
     });
   }
 
   // How to add the page to the home screen, in this browser: books added in a tab of the browser are not
   // there in the app on the home screen (each keeps its own storage), and the browser may clear a tab's.
   function howToInstall() {
-    if (IOS && /CriOS/.test(ua)) return 'בכרום: כפתור השיתוף שמימין לשורת הכתובת, גוללים את החלון למטה, ואז „הוספה למסך הבית” (Add to Home Screen).';
-    if (IOS && /FxiOS|EdgiOS/.test(ua)) return 'בתפריט של הדפדפן: „שיתוף”, ואז „הוספה למסך הבית” (Add to Home Screen).';
-    if (IOS) return 'בספארי: כפתור השיתוף (ריבוע עם חץ למעלה), ואז „הוספה למסך הבית” (Add to Home Screen).';
-    if (ANDROID) return 'בכרום: התפריט ⋮, ואז „התקנת האפליקציה” או „הוספה למסך הבית”.';
+    if (IOS && /CriOS/.test(ua)) return T('בכרום: כפתור השיתוף שמימין לשורת הכתובת, גוללים את החלון למטה, ואז „הוספה למסך הבית” (Add to Home Screen).');
+    if (IOS && /FxiOS|EdgiOS/.test(ua)) return T('בתפריט של הדפדפן: „שיתוף”, ואז „הוספה למסך הבית” (Add to Home Screen).');
+    if (IOS) return T('בספארי: כפתור השיתוף (ריבוע עם חץ למעלה), ואז „הוספה למסך הבית” (Add to Home Screen).');
+    if (ANDROID) return T('בכרום: התפריט ⋮, ואז „התקנת האפליקציה” או „הוספה למסך הבית”.');
     return '';
   }
   let installPrompt = null;   // Chrome's own offer to install (Android), kept for the button
@@ -742,12 +743,12 @@ window.epvInApp = (() => {
     installBox.querySelector('.inapp-install').hidden = !installPrompt;
   }
   function installNote() {
-    const go = el('button', { type: 'button', className: 'btn primary inapp-install', textContent: 'התקן', hidden: true });
-    const x = el('button', { type: 'button', className: 'bar-icon inapp-x', textContent: '×', title: 'הסתר' });
-    x.setAttribute('aria-label', 'הסתר');
+    const go = el('button', { type: 'button', className: 'btn primary inapp-install', textContent: T('התקן'), hidden: true });
+    const x = el('button', { type: 'button', className: 'bar-icon inapp-x', textContent: '×', title: T('הסתר') });
+    x.setAttribute('aria-label', T('הסתר'));
     installBox = el('div', { id: 'inappInstall', hidden: true },
-      el('p', {}, el('b', { textContent: 'כדאי להוסיף את הקורא למסך הבית. ' }),
-        'משם הוא נפתח כיישום, גם בלי אינטרנט, והספרים נשמרים בו. ספרים שמוסיפים בלשונית של הדפדפן לא עוברים ליישום. ',
+      el('p', {}, el('b', { textContent: T('כדאי להוסיף את הקורא למסך הבית. ') }),
+        T('משם הוא נפתח כיישום, גם בלי אינטרנט, והספרים נשמרים בו. ספרים שמוסיפים בלשונית של הדפדפן לא עוברים ליישום. '),
         el('span', { className: 'inapp-how' })),
       go, x);
     go.addEventListener('click', async () => {
@@ -764,11 +765,11 @@ window.epvInApp = (() => {
 
   // The shelf with no books: what it is for, and the button that fills it.
   function welcome() {
-    const add = el('button', { type: 'button', className: 'btn primary', textContent: 'הוסף ספרים' });
+    const add = el('button', { type: 'button', className: 'btn primary', textContent: T('הוסף ספרים') });
     add.addEventListener('click', choose);
     const box = el('div', { id: 'inappWelcome', hidden: true },
-      el('h2', { textContent: 'הספרים שלך יישמרו כאן' }),
-      el('p', { textContent: 'בוחרים קובצי EPUB או PDF מהקבצים שבמכשיר — מ־iCloud Drive, מ„במכשיר”, מ־Google Drive. הם נשמרים בתוך הקורא, ונפתחים גם בלי אינטרנט.' }),
+      el('h2', { textContent: T('הספרים שלך יישמרו כאן') }),
+      el('p', { textContent: T('בוחרים קובצי EPUB או PDF מהקבצים שבמכשיר — מ־iCloud Drive, מ„במכשיר”, מ־Google Drive. הם נשמרים בתוך הקורא, ונפתחים גם בלי אינטרנט.') }),
       add);
     $('shelf').append(box);
     // after each drawing of the shelf (it sets the words for an empty one each time)
@@ -783,16 +784,16 @@ window.epvInApp = (() => {
 
   // The words of the page that speak of files and folders of a computer, said as they are on a phone.
   function words() {
-    $('emptyOpen').textContent = 'הוסף ספרים';
+    $('emptyOpen').textContent = T('הוסף ספרים');
     const open = $('menuOpen');
-    open.querySelector('span').textContent = 'הוסף ספרים…';
+    open.querySelector('span').textContent = T('הוסף ספרים…');
     open.querySelector('kbd')?.remove();
     // and its button, in a computer's bar (folders)
-    $('btnOpen').title = 'הוסף ספרים ל„' + LIB_NAME + '”';
-    $('btnOpen').setAttribute('aria-label', 'הוסף ספרים');
+    $('btnOpen').title = T('הוסף ספרים ל„{LIB_NAME}”', { LIB_NAME });
+    $('btnOpen').setAttribute('aria-label', T('הוסף ספרים'));
     // a button for adding, among the shelf's tools
-    const plus = el('button', { type: 'button', className: 'bar-icon', id: 'inappAdd', title: 'הוסף ספרים מהמכשיר' });
-    plus.setAttribute('aria-label', 'הוסף ספרים');
+    const plus = el('button', { type: 'button', className: 'bar-icon', id: 'inappAdd', title: T('הוסף ספרים מהמכשיר') });
+    plus.setAttribute('aria-label', T('הוסף ספרים'));
     plus.innerHTML = '<svg class="ico" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>';
     plus.addEventListener('click', choose);
     $('shelfTools').prepend(plus);
@@ -852,7 +853,7 @@ window.epvInApp = (() => {
   // it), and the book's name opens its details. (The bars show when a book opens and go with the first page
   // turned; a tap in the middle of the page brings them back - reader.js, inapp.css.)
   function bookScreen() {
-    const flow = el('div', { className: 'inapp-flow' }, el('div', { className: 'view-label', textContent: 'אופן הקריאה' }));
+    const flow = el('div', { className: 'inapp-flow' }, el('div', { className: 'view-label', textContent: T('אופן הקריאה') }));
     flow.append($('flowSeg'));
     $('lookLayout').querySelector('.look-body').prepend(flow);
     $('bookTitle').addEventListener('click', () => { if (document.body.classList.contains('has-book')) $('bookInfo').click(); });

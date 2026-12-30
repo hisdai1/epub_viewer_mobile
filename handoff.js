@@ -20,8 +20,8 @@ window.epvHandoff = (() => {
     return (loading[src] ||= new Promise((resolve, reject) => {
       const s = document.createElement('script');
       s.src = src;
-      s.onload = () => (window[name] ? resolve(window[name]) : reject(new Error('הקובץ ' + src + ' לא נטען')));
-      s.onerror = () => { delete loading[src]; s.remove(); reject(new Error('הקובץ ' + src + ' לא נטען')); };
+      s.onload = () => (window[name] ? resolve(window[name]) : reject(new Error(T('הקובץ {src} לא נטען', { src }))));
+      s.onerror = () => { delete loading[src]; s.remove(); reject(new Error(T('הקובץ {src} לא נטען', { src }))); };
       document.head.append(s);
     }));
   }
@@ -67,20 +67,20 @@ window.epvHandoff = (() => {
     if (!p) return;
     const box = $('handoffCode');
     box.replaceChildren();
-    $('handoffTitle').textContent = api.phone ? 'המשך במחשב' : 'המשך בטלפון';
+    $('handoffTitle').textContent = api.phone ? T('המשך במחשב') : T('המשך בטלפון');
     $('handoffWhere').textContent = [p.title, p.chapter].filter(Boolean).join(' · ');
     $('handoffHow').textContent = api.phone
-      ? 'במחשב, בקורא: „סרוק מהטלפון” בסרגל (מסגרת עם קו באמצע), והחזק את הטלפון מול המצלמה של המחשב.'
-      : 'בטלפון, ביישום של הקורא: ⋯ ← „סרוק מהמחשב”, וכוון את המצלמה לקוד.';
+      ? T('במחשב, בקורא: „סרוק מהטלפון” בסרגל (מסגרת עם קו באמצע), והחזק את הטלפון מול המצלמה של המחשב.')
+      : T('בטלפון, ביישום של הקורא: ⋯ ← „סרוק מהמחשב”, וכוון את המצלמה לקוד.');
     $('handoffDialog').showModal();
     try {
       const c = await draw(encode(p));
       c.id = 'handoffCanvas';
       c.setAttribute('role', 'img');
-      c.setAttribute('aria-label', 'קוד מצולם של המקום בספר');
+      c.setAttribute('aria-label', T('קוד מצולם של המקום בספר'));
       box.replaceChildren(c);
     } catch (e) {
-      box.replaceChildren(Object.assign(document.createElement('p'), { className: 'handoff-error', textContent: 'לא ניתן להציג את הקוד: ' + api.reason(e) }));
+      box.replaceChildren(Object.assign(document.createElement('p'), { className: 'handoff-error', textContent: T('לא ניתן להציג את הקוד: {reason}', { reason: api.reason(e) }) }));
     }
   }
   $('handoffClose').addEventListener('click', () => $('handoffDialog').close());
@@ -97,10 +97,10 @@ window.epvHandoff = (() => {
   function say(text) { $('scanSay').textContent = text; }
   async function scan() {
     const dialog = $('scanDialog');
-    $('scanTitle').textContent = api.phone ? 'סרוק מהמחשב' : 'סרוק מהטלפון';
+    $('scanTitle').textContent = api.phone ? T('סרוק מהמחשב') : T('סרוק מהטלפון');
     $('scanHow').textContent = api.phone
-      ? 'כוון את המצלמה לקוד שבמסך המחשב. הספר ייפתח כאן, באותו מקום.'
-      : 'החזק את הטלפון, עם הקוד שבמסך שלו, מול המצלמה של המחשב. הספר ייפתח כאן, באותו מקום.';
+      ? T('כוון את המצלמה לקוד שבמסך המחשב. הספר ייפתח כאן, באותו מקום.')
+      : T('החזק את הטלפון, עם הקוד שבמסך שלו, מול המצלמה של המחשב. הספר ייפתח כאן, באותו מקום.');
     $('scanFrame').hidden = false;
     $('scanHow').hidden = false;
     $('scanMissing').hidden = true;
@@ -110,15 +110,15 @@ window.epvHandoff = (() => {
     const reader = load('vendor/jsQR.js', 'jsQR');
     let stream = null;
     try {
-      if (!navigator.mediaDevices?.getUserMedia) throw Object.assign(new Error('הדפדפן לא נותן לדף להשתמש במצלמה'), { name: 'NoCamera' });
+      if (!navigator.mediaDevices?.getUserMedia) throw Object.assign(new Error(T('הדפדפן לא נותן לדף להשתמש במצלמה')), { name: 'NoCamera' });
       stream = await navigator.mediaDevices.getUserMedia({
         audio: false,
         video: { facingMode: api.phone ? 'environment' : 'user', width: { ideal: 1280 }, height: { ideal: 720 } },
       });
     } catch (e) {
-      say(e?.name === 'NotAllowedError' ? 'אין הרשאה להשתמש במצלמה. אפשר לתת אותה בהגדרות של הדפדפן לאתר הזה.'
-        : e?.name === 'NotFoundError' || e?.name === 'OverconstrainedError' ? 'לא נמצאה מצלמה.'
-          : 'לא ניתן להשתמש במצלמה: ' + api.reason(e));
+      say(e?.name === 'NotAllowedError' ? T('אין הרשאה להשתמש במצלמה. אפשר לתת אותה בהגדרות של הדפדפן לאתר הזה.')
+        : e?.name === 'NotFoundError' || e?.name === 'OverconstrainedError' ? T('לא נמצאה מצלמה.')
+          : T('לא ניתן להשתמש במצלמה: {reason}', { reason: api.reason(e) }));
       return;
     }
     if (!dialog.open) { for (const t of stream.getTracks()) t.stop(); return; }
@@ -146,7 +146,8 @@ window.epvHandoff = (() => {
           try { text = new TextDecoder('utf-8', { fatal: true }).decode(new Uint8Array(code.binaryData)); } catch (e) { text = code.data || ''; }
           const p = decode(text);
           if (p) { await found(p); return; }
-          say('זה לא קוד של הקורא. הקוד נמצא בקורא: ' + (api.phone ? 'במחשב, בספר הפתוח: „המשך בטלפון” בסרגל (סמל של טלפון).' : 'בטלפון, ⋯ ← „המשך במחשב…”.'));
+          say(api.phone ? T('זה לא קוד של הקורא. הקוד נמצא בקורא: במחשב, בספר הפתוח: „המשך בטלפון” בסרגל (סמל של טלפון).')
+            : T('זה לא קוד של הקורא. הקוד נמצא בקורא: בטלפון, ⋯ ← „המשך במחשב…”.'));
         }
       }
       if (scanning?.stream === stream) scanning.timer = setTimeout(look, 150);
@@ -162,23 +163,23 @@ window.epvHandoff = (() => {
     try {
       opened = await api.arrive(p);
     } catch (e) {
-      say('הספר לא נפתח: ' + api.reason(e));
+      say(T('הספר לא נפתח: {reason}', { reason: api.reason(e) }));
       return;
     }
     if (opened === true) { closeScan(); return; }
     $('scanFrame').hidden = true;
     $('scanHow').hidden = true;
-    const name = p.title ? 'הספר „' + p.title + '”' : 'הספר';
+    const name = p.title ? T('הספר „{title}”', { title: p.title }) : T('הספר');
     if (typeof opened === 'function') {
       next = opened;
-      $('scanMissingText').textContent = name + ' נמצא.';
-      $('scanAdd').textContent = 'פתח אותו';
+      $('scanMissingText').textContent = T('{name} נמצא.', { name });
+      $('scanAdd').textContent = T('פתח אותו');
     } else {
       next = api.pick;
       $('scanMissingText').textContent = api.phone
-        ? name + ' לא נמצא בטלפון. אחרי שתוסיף אותו, הוא ייפתח במקום מהקוד.'
-        : name + ' לא נמצא במחשב — לא ברשימת הספרים האחרונים ולא בספרייה. אחרי שתפתח אותו, הוא ייפתח במקום מהקוד.';
-      $('scanAdd').textContent = api.phone ? 'הוסף ספרים' : 'פתח ספר…';
+        ? T('{name} לא נמצא בטלפון. אחרי שתוסיף אותו, הוא ייפתח במקום מהקוד.', { name })
+        : T('{name} לא נמצא במחשב — לא ברשימת הספרים האחרונים ולא בספרייה. אחרי שתפתח אותו, הוא ייפתח במקום מהקוד.', { name });
+      $('scanAdd').textContent = api.phone ? T('הוסף ספרים') : T('פתח ספר…');
     }
     $('scanMissing').hidden = false;
   }
@@ -197,10 +198,10 @@ window.epvHandoff = (() => {
 
   function init(a) {
     api = a;
-    $('menuHandoffLabel').textContent = api.phone ? 'המשך במחשב…' : 'המשך בטלפון…';
-    $('menuScanLabel').textContent = api.phone ? 'סרוק מהמחשב' : 'סרוק מהטלפון';
-    $('menuHandoff').title = api.phone ? 'קוד מצולם של המקום בספר, לקורא שבמחשב' : 'קוד מצולם של המקום בספר, לקורא שבטלפון';
-    $('menuScan').title = api.phone ? 'פתיחת הספר במקום שבו הוא פתוח במחשב, מהקוד שבמסך שלו' : 'פתיחת הספר במקום שבו הוא פתוח בטלפון, מהקוד שבמסך שלו';
+    $('menuHandoffLabel').textContent = api.phone ? T('המשך במחשב…') : T('המשך בטלפון…');
+    $('menuScanLabel').textContent = api.phone ? T('סרוק מהמחשב') : T('סרוק מהטלפון');
+    $('menuHandoff').title = api.phone ? T('קוד מצולם של המקום בספר, לקורא שבמחשב') : T('קוד מצולם של המקום בספר, לקורא שבטלפון');
+    $('menuScan').title = api.phone ? T('פתיחת הספר במקום שבו הוא פתוח במחשב, מהקוד שבמסך שלו') : T('פתיחת הספר במקום שבו הוא פתוח בטלפון, מהקוד שבמסך שלו');
     $('menuHandoff').querySelector('.ico-phone').style.display = api.phone ? 'none' : '';
     $('menuHandoff').querySelector('.ico-computer').style.display = api.phone ? '' : 'none';
   }

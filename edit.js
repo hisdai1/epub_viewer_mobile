@@ -44,7 +44,7 @@ window.epvEdit = (() => {
     const n = text.length;
     const skipTo = (s, from) => {
       const k = text.indexOf(s, from);
-      if (k < 0) throw new EditError('מבנה הפרק לא נקרא (תגית לא נסגרה)');
+      if (k < 0) throw new EditError(T('מבנה הפרק לא נקרא (תגית לא נסגרה)'));
       return k + s.length;
     };
     while (i < n) {
@@ -65,7 +65,7 @@ window.epvEdit = (() => {
           else if (c === '>' && depth <= 0) break;
           if (k < 0) break;
         }
-        if (k < 0 || k >= n) throw new EditError('מבנה הפרק לא נקרא (הגדרת המסמך)');
+        if (k < 0 || k >= n) throw new EditError(T('מבנה הפרק לא נקרא (הגדרת המסמך)'));
         i = k + 1;
         continue;
       }
@@ -78,17 +78,17 @@ window.epvEdit = (() => {
         const c = text[k];
         if (c === '"' || c === "'") {
           k = text.indexOf(c, k + 1);
-          if (k < 0) throw new EditError('מבנה הפרק לא נקרא (ערך לא נסגר)');
+          if (k < 0) throw new EditError(T('מבנה הפרק לא נקרא (ערך לא נסגר)'));
         } else if (c === '>') break;
       }
-      if (k >= n) throw new EditError('מבנה הפרק לא נקרא (תגית לא נסגרה)');
+      if (k >= n) throw new EditError(T('מבנה הפרק לא נקרא (תגית לא נסגרה)'));
       const local = name.split(':').pop().toLowerCase();
       const selfClosing = !close && (text[k - 1] === '/' || (html && HTML_VOID.has(local)));
       tags.push({ close, name, local, start: lt, end: k + 1, selfClosing });
       i = k + 1;
       if (html && !close && RAW_TEXT.has(local)) {
         const endTag = text.toLowerCase().indexOf('</' + local, i);
-        if (endTag < 0) throw new EditError('מבנה הפרק לא נקרא');
+        if (endTag < 0) throw new EditError(T('מבנה הפרק לא נקרא'));
         i = endTag;
       }
     }
@@ -103,7 +103,7 @@ window.epvEdit = (() => {
     for (let t = 0; t < tags.length; t++) {
       if (!tags[t].close && ++seen === ordinal) { at = t; break; }
     }
-    if (at < 0) throw new EditError('הפסקה לא נמצאה במקור של הפרק');
+    if (at < 0) throw new EditError(T('הפסקה לא נמצאה במקור של הפרק'));
     const open = tags[at];
     if (open.selfClosing) return { open, contentStart: open.end, contentEnd: open.end, closeEnd: open.end };
     let depth = 0;
@@ -113,7 +113,7 @@ window.epvEdit = (() => {
       else if (!tag.selfClosing) depth++;
       if (depth === 0) return { open, contentStart: open.end, contentEnd: tag.start, closeEnd: tag.end, closeName: tag.local };
     }
-    throw new EditError('סוף הפסקה לא נמצא במקור של הפרק');
+    throw new EditError(T('סוף הפסקה לא נמצא במקור של הפרק'));
   }
 
   const withoutScripts = (el) => {
@@ -126,24 +126,24 @@ window.epvEdit = (() => {
   function prepare(shown, sourceText, mediaType) {
     const xml = /xml/.test(mediaType || '');
     const srcDoc = parse(sourceText, xml);
-    if (!srcDoc) throw new EditError('עריכה אפשרית רק בפרקים שכתובים ב־XHTML תקין');
+    if (!srcDoc) throw new EditError(T('עריכה אפשרית רק בפרקים שכתובים ב־XHTML תקין'));
     const shownAll = [...shown.ownerDocument.body.querySelectorAll('*')];
     const srcAll = [...srcDoc.body.querySelectorAll('*')].filter((e) => e.localName !== 'script');
     if (shownAll.length !== srcAll.length || shownAll.some((e, i) => e.localName !== srcAll[i].localName)) {
-      throw new EditError('הפרק המוצג אינו תואם למקור שלו');
+      throw new EditError(T('הפרק המוצג אינו תואם למקור שלו'));
     }
     const idx = shownAll.indexOf(shown);
     const srcEl = srcAll[idx];
-    if (!srcEl) throw new EditError('הפסקה לא נמצאה במקור של הפרק');
-    if (srcEl.querySelector('script')) throw new EditError('בפסקה יש תסריט, ולכן אי אפשר לערוך אותה');
-    if (withoutScripts(srcEl).textContent !== shown.textContent) throw new EditError('הטקסט המוצג אינו תואם למקור');
+    if (!srcEl) throw new EditError(T('הפסקה לא נמצאה במקור של הפרק'));
+    if (srcEl.querySelector('script')) throw new EditError(T('בפסקה יש תסריט, ולכן אי אפשר לערוך אותה'));
+    if (withoutScripts(srcEl).textContent !== shown.textContent) throw new EditError(T('הטקסט המוצג אינו תואם למקור'));
     // the elements inside the paragraph, shown -> source
     const map = new Map();
     const inside = shown.querySelectorAll('*').length;
     for (let k = idx; k <= idx + inside; k++) map.set(shownAll[k], srcAll[k]);
     const ordinal = [...srcDoc.querySelectorAll('*')].indexOf(srcEl);
     const range = elementRange(sourceText, ordinal, false);
-    if (range.open.local !== srcEl.localName) throw new EditError('הפסקה לא נמצאה במקור של הפרק');
+    if (range.open.local !== srcEl.localName) throw new EditError(T('הפסקה לא נמצאה במקור של הפרק'));
     return { srcDoc, srcEl, map, ordinal, range, sourceText, mediaType, before: shown.textContent };
   }
 
@@ -212,11 +212,11 @@ window.epvEdit = (() => {
   function verify(session, text, expected) {
     const { srcDoc, srcEl, ordinal } = session;
     const doc = parse(text, true);
-    if (!doc) throw new EditError('הטקסט החדש שבר את מבנה הפרק');
+    if (!doc) throw new EditError(T('הטקסט החדש שבר את מבנה הפרק'));
     const all = [...doc.querySelectorAll('*')];
     const el = all[ordinal];
-    if (!el || el.localName !== srcEl.localName) throw new EditError('הבדיקה נכשלה: הפסקה זזה ממקומה');
-    if (withoutScripts(el).textContent !== expected) throw new EditError('הבדיקה נכשלה: הטקסט שנשמר אינו הטקסט שנכתב');
+    if (!el || el.localName !== srcEl.localName) throw new EditError(T('הבדיקה נכשלה: הפסקה זזה ממקומה'));
+    if (withoutScripts(el).textContent !== expected) throw new EditError(T('הבדיקה נכשלה: הטקסט שנשמר אינו הטקסט שנכתב'));
     // everything outside the paragraph: the same elements and the same text
     const outside = (d, k) => {
       const root = d.documentElement.cloneNode(true);
@@ -226,7 +226,7 @@ window.epvEdit = (() => {
     };
     const a = outside(srcDoc, ordinal);
     const b = outside(doc, ordinal);
-    if (a.count !== b.count || a.text !== b.text) throw new EditError('הבדיקה נכשלה: השינוי נגע גם מחוץ לפסקה');
+    if (a.count !== b.count || a.text !== b.text) throw new EditError(T('הבדיקה נכשלה: השינוי נגע גם מחוץ לפסקה'));
   }
 
   // Where the content of every element is in the text, by its number in document order: one reading of the tags.
@@ -240,11 +240,11 @@ window.epvEdit = (() => {
         if (!tag.selfClosing) open.push(r);
       } else {
         const r = open.pop();
-        if (!r || r.open.name !== tag.name) throw new EditError('מבנה הפרק לא נקרא (תגית לא נסגרה)');
+        if (!r || r.open.name !== tag.name) throw new EditError(T('מבנה הפרק לא נקרא (תגית לא נסגרה)'));
         r.contentEnd = tag.start;
       }
     }
-    if (open.length) throw new EditError('מבנה הפרק לא נקרא (תגית לא נסגרה)');
+    if (open.length) throw new EditError(T('מבנה הפרק לא נקרא (תגית לא נסגרה)'));
     return out;
   }
 
@@ -254,23 +254,23 @@ window.epvEdit = (() => {
   // source. When anything does not match, an EditError - what was changed in `body` is the caller's to put back.
   function changeMany(body, paras, sourceText, mediaType, change) {
     const srcDoc = /xml/.test(mediaType || '') ? parse(sourceText, true) : null;
-    if (!srcDoc) throw new EditError('עריכה אפשרית רק בפרקים שכתובים ב־XHTML תקין');
+    if (!srcDoc) throw new EditError(T('עריכה אפשרית רק בפרקים שכתובים ב־XHTML תקין'));
     const shownAll = [...body.querySelectorAll('*')];
     const srcAll = [...srcDoc.body.querySelectorAll('*')].filter((e) => e.localName !== 'script');
     if (shownAll.length !== srcAll.length || shownAll.some((e, i) => e.localName !== srcAll[i].localName)) {
-      throw new EditError('הפרק המוצג אינו תואם למקור שלו');
+      throw new EditError(T('הפרק המוצג אינו תואם למקור שלו'));
     }
     const srcOf = new Map(shownAll.map((e, i) => [e, srcAll[i]]));
     const numberOf = new Map([...srcDoc.querySelectorAll('*')].map((e, i) => [e, i]));
     const ranges = allRanges(sourceText);
-    if (ranges.length !== numberOf.size) throw new EditError('הפרק המוצג אינו תואם למקור שלו');
+    if (ranges.length !== numberOf.size) throw new EditError(T('הפרק המוצג אינו תואם למקור שלו'));
     const cuts = [];
     for (const para of paras) {
       const srcEl = srcOf.get(para);
       const range = srcEl && ranges[numberOf.get(srcEl)];
-      if (!range || range.open.local !== srcEl.localName) throw new EditError('הפסקה לא נמצאה במקור של הפרק');
-      if (range.open.selfClosing || srcEl.querySelector('script')) throw new EditError('בפסקה יש תסריט, ולכן אי אפשר לערוך אותה');
-      if (srcEl.textContent !== para.textContent) throw new EditError('הטקסט המוצג אינו תואם למקור');
+      if (!range || range.open.local !== srcEl.localName) throw new EditError(T('הפסקה לא נמצאה במקור של הפרק'));
+      if (range.open.selfClosing || srcEl.querySelector('script')) throw new EditError(T('בפסקה יש תסריט, ולכן אי אפשר לערוך אותה'));
+      if (srcEl.textContent !== para.textContent) throw new EditError(T('הטקסט המוצג אינו תואם למקור'));
       change(para);
       const fresh = srcEl.cloneNode(false);
       rebuild(fresh, para, srcOf, srcDoc);
@@ -279,7 +279,7 @@ window.epvEdit = (() => {
       cuts.push({ number: numberOf.get(srcEl), start: range.contentStart, end: range.contentEnd, inner, expected: para.textContent });
     }
     cuts.sort((a, b) => a.start - b.start);
-    if (cuts.some((c, i) => i && c.start < cuts[i - 1].end)) throw new EditError('הפסקאות נמצאות זו בתוך זו');
+    if (cuts.some((c, i) => i && c.start < cuts[i - 1].end)) throw new EditError(T('הפסקאות נמצאות זו בתוך זו'));
     let text = '';
     let at = 0;
     for (const c of cuts) {
@@ -290,16 +290,16 @@ window.epvEdit = (() => {
 
     // the same chapter: each paragraph holds what it should, and outside them nothing changed
     const doc = parse(text, true);
-    if (!doc) throw new EditError('הטקסט החדש שבר את מבנה הפרק');
+    if (!doc) throw new EditError(T('הטקסט החדש שבר את מבנה הפרק'));
     const was = [...srcDoc.querySelectorAll('*')];
     const now = [...doc.querySelectorAll('*')];
-    if (was.length !== now.length || was.some((e, i) => e.nodeName !== now[i].nodeName)) throw new EditError('הבדיקה נכשלה: מבנה הפרק השתנה');
+    if (was.length !== now.length || was.some((e, i) => e.nodeName !== now[i].nodeName)) throw new EditError(T('הבדיקה נכשלה: מבנה הפרק השתנה'));
     for (const c of cuts) {
-      if (now[c.number].textContent !== c.expected) throw new EditError('הבדיקה נכשלה: הטקסט שנשמר אינו הטקסט שנכתב');
+      if (now[c.number].textContent !== c.expected) throw new EditError(T('הבדיקה נכשלה: הטקסט שנשמר אינו הטקסט שנכתב'));
       was[c.number].replaceChildren();
       now[c.number].replaceChildren();
     }
-    if (srcDoc.documentElement.outerHTML !== doc.documentElement.outerHTML) throw new EditError('הבדיקה נכשלה: השינוי נגע גם מחוץ לפסקאות');
+    if (srcDoc.documentElement.outerHTML !== doc.documentElement.outerHTML) throw new EditError(T('הבדיקה נכשלה: השינוי נגע גם מחוץ לפסקאות'));
     return text;
   }
 
@@ -310,24 +310,24 @@ window.epvEdit = (() => {
   // new text, and the references to pictures the element held (src, href), as the source writes them.
   function cut(shown, sourceText, mediaType) {
     const srcDoc = parse(sourceText, /xml/.test(mediaType || ''));
-    if (!srcDoc) throw new EditError('עריכה אפשרית רק בפרקים שכתובים ב־XHTML תקין');
+    if (!srcDoc) throw new EditError(T('עריכה אפשרית רק בפרקים שכתובים ב־XHTML תקין'));
     const shownAll = [...shown.ownerDocument.body.querySelectorAll('*')];
     const srcAll = [...srcDoc.body.querySelectorAll('*')].filter((e) => e.localName !== 'script');
     if (shownAll.length !== srcAll.length || shownAll.some((e, i) => e.localName !== srcAll[i].localName)) {
-      throw new EditError('הפרק המוצג אינו תואם למקור שלו');
+      throw new EditError(T('הפרק המוצג אינו תואם למקור שלו'));
     }
     const srcEl = srcAll[shownAll.indexOf(shown)];
-    if (!srcEl || withoutScripts(srcEl).textContent !== shown.textContent) throw new EditError('התמונה לא נמצאה במקור של הפרק');
+    if (!srcEl || withoutScripts(srcEl).textContent !== shown.textContent) throw new EditError(T('התמונה לא נמצאה במקור של הפרק'));
     const ordinal = [...srcDoc.querySelectorAll('*')].indexOf(srcEl);
     const range = elementRange(sourceText, ordinal, false);
-    if (range.open.local !== srcEl.localName) throw new EditError('התמונה לא נמצאה במקור של הפרק');
+    if (range.open.local !== srcEl.localName) throw new EditError(T('התמונה לא נמצאה במקור של הפרק'));
     const text = sourceText.slice(0, range.open.start) + sourceText.slice(range.closeEnd);
     const doc = parse(text, true);
-    if (!doc) throw new EditError('המחיקה שברה את מבנה הפרק');
+    if (!doc) throw new EditError(T('המחיקה שברה את מבנה הפרק'));
     const root = srcDoc.documentElement.cloneNode(true);
     [root, ...root.querySelectorAll('*')][ordinal].remove();
     if (doc.querySelectorAll('*').length !== root.querySelectorAll('*').length + 1 || doc.documentElement.textContent !== root.textContent) {
-      throw new EditError('הבדיקה נכשלה: המחיקה נגעה גם במה שמסביב לתמונה');
+      throw new EditError(T('הבדיקה נכשלה: המחיקה נגעה גם במה שמסביב לתמונה'));
     }
     const refs = [srcEl, ...srcEl.querySelectorAll('*')].filter((e) => e.localName === 'img' || e.localName === 'image')
       .map((e) => e.getAttribute('src') ?? e.getAttributeNS('http://www.w3.org/1999/xlink', 'href') ?? e.getAttribute('href'))

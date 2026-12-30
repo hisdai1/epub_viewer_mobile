@@ -239,8 +239,9 @@ window.epvCoverArt = (() => {
     },
     letters(c) {
       const L = c.line;
-      return [...'אבגדהוזחטיכל'].map((ch, i) => {
-        const x = 8 + (3 - i % 4) * 22, y = 17 + Math.floor(i / 4) * 22;
+      const he = epvLang.id === 'he';   // the letters of the reader's language, in its direction
+      return [...(he ? 'אבגדהוזחטיכל' : 'ABCDEFGHIJKL')].map((ch, i) => {
+        const x = 8 + (he ? 3 - i % 4 : i % 4) * 22, y = 17 + Math.floor(i / 4) * 22;
         return `<rect x="${x}" y="${y}" width="18" height="18" rx="1.5" fill="${L}" fill-opacity="${[0, 5, 10].includes(i) ? .22 : 0}" stroke="${L}" stroke-width=".7"/>`
           + `<text x="${x + 9}" y="${f(y + 13.6, 1)}" text-anchor="middle" font-family="Frank Ruhl Libre" font-weight="700" font-size="12.5" fill="${L}">${ch}</text>`;
       }).join('');
@@ -415,37 +416,37 @@ window.epvCoverArt = (() => {
   // (the first `regular` of them chosen by the title, the rest only by number), and the color that stands for each.
   const FAMILIES = {
     classic: {
-      label: 'ספרות', build: classic, regular: 6, swatch: 'bg',
-      emblems: [['chain', 'מעוינים'], ['meander', 'יווני'], ['tiles', 'אריחים'], ['coins', 'מטבעות'], ['arcade', 'קשתות']],
+      label: T('ספרות'), build: classic, regular: 6, swatch: 'bg',
+      emblems: [['chain', T('מעוינים')], ['meander', T('יווני')], ['tiles', T('אריחים')], ['coins', T('מטבעות')], ['arcade', T('קשתות')]],
       colors: [{ bg: '#1f3b33', line: '#c9ad6e', ink: '#f1e9d6' }, { bg: '#22304d', line: '#c7ae78', ink: '#efe8d8' },
         { bg: '#4d1f24', line: '#d1b277', ink: '#f4ead8' }, { bg: '#3a2a1e', line: '#d6bd85', ink: '#f3e9d4' },
         { bg: '#2a2b2f', line: '#bca777', ink: '#ece6d8' }, { bg: '#2d2440', line: '#c9b07c', ink: '#efe7da' }],
     },
     love: {
-      label: 'אהבה', build: love, regular: 6, swatch: 'top',
-      emblems: [['ribbons', 'סרטים'], ['rings', 'טבעות'], ['flame', 'להבה'], ['rosette', 'שושנה'], ['lotus', 'לוטוס'], ['drop', 'טיפה']],
+      label: T('אהבה'), build: love, regular: 6, swatch: 'top',
+      emblems: [['ribbons', T('סרטים')], ['rings', T('טבעות')], ['flame', T('להבה')], ['rosette', T('שושנה')], ['lotus', T('לוטוס')], ['drop', T('טיפה')]],
       colors: [{ top: '#5a1a2c', bottom: '#250b15', line: '#e2b59c', ink: '#f7e8de' }, { top: '#4a2048', bottom: '#1f0f24', line: '#dcb3c9', ink: '#f4e6ee' },
         { top: '#24335f', bottom: '#0e1530', line: '#c4cdea', ink: '#ecf0fa' }, { top: '#6b2a3a', bottom: '#341420', line: '#efc3a8', ink: '#f8eadf' },
         { top: '#1d4048', bottom: '#0d2126', line: '#bfd8cf', ink: '#e9f3ef' }, { top: '#5c3418', bottom: '#2a170b', line: '#ebc58e', ink: '#f7ecdc' },
         { top: '#8e1d27', bottom: '#3a0910', line: '#f2b89e', ink: '#fcebe2' }, { top: '#1f4597', bottom: '#0b1a42', line: '#adc8f2', ink: '#e9f1fd' }],
     },
     thought: {
-      label: 'עיון ורוח', build: thought, regular: 5, swatch: 'accent',
-      emblems: [['ripples', 'אדוות'], ['gear', 'גלגל שיניים'], ['sun', 'שמש'], ['moon', 'ירח'], ['quote', 'מירכאות'], ['eye', 'עין'], ['scales', 'מאזניים']],
+      label: T('עיון ורוח'), build: thought, regular: 5, swatch: 'accent',
+      emblems: [['ripples', T('אדוות')], ['gear', T('גלגל שיניים')], ['sun', T('שמש')], ['moon', T('ירח')], ['quote', T('מירכאות')], ['eye', T('עין')], ['scales', T('מאזניים')]],
       colors: [{ bg: '#efe7d6', accent: '#1f5c5a', ink: '#262320', soft: '#dfd5bf' }, { bg: '#f1e8dc', accent: '#9a3d2a', ink: '#2b2420', soft: '#e2d3c0' },
         { bg: '#ece9e1', accent: '#2d3f73', ink: '#24262b', soft: '#d9d6cb' }, { bg: '#efe9da', accent: '#6b5a1e', ink: '#2a261d', soft: '#ddd4bc' },
         { bg: '#ece6e1', accent: '#5b2e4f', ink: '#28232a', soft: '#dbd1d4' }],
     },
     practical: {
-      label: 'מעשי ומדע', build: practical, regular: 6, swatch: 'block',
-      emblems: [['chart', 'גרף'], ['steps', 'מדרגות'], ['network', 'רשת'], ['pen', 'עט'], ['strokes', 'כתב'], ['letters', 'אותיות'], ['shapes', 'צורות']],
+      label: T('מעשי ומדע'), build: practical, regular: 6, swatch: 'block',
+      emblems: [['chart', T('גרף')], ['steps', T('מדרגות')], ['network', T('רשת')], ['pen', T('עט')], ['strokes', T('כתב')], ['letters', T('אותיות')], ['shapes', T('צורות')]],
       colors: [{ block: '#1f4e79', line: '#d6e6f5', bg: '#f3f1ec', ink: '#1b1d22' }, { block: '#0f5b4a', line: '#cdebe1', bg: '#f2f1ec', ink: '#1a1f1d' },
         { block: '#b04429', line: '#fbe1d4', bg: '#f4f0ea', ink: '#221b18' }, { block: '#2b2d42', line: '#d6d9ec', bg: '#f2f1ee', ink: '#1d1e26' },
         { block: '#6f4590', line: '#ecdcf7', bg: '#f3f0f2', ink: '#211a25' }, { block: '#a87412', line: '#fff0cc', bg: '#f5f1e8', ink: '#221d12' }],
     },
     // calm colors, chosen by the title
     plain: {
-      label: 'פשוטה', build: plain, regular: 8, swatch: 'bg', emblems: [['', 'פשוטה']],
+      label: T('פשוטה'), build: plain, regular: 8, swatch: 'bg', emblems: [['', T('פשוטה')]],
       colors: [['#1f4b56', '#c8b27c', '#f3ecdc'], ['#2b3d5b', '#c3b07f', '#f1ebdd'], ['#2e4a3b', '#c9b47e', '#f2ecdc'],
         ['#58262f', '#d0b37a', '#f5ecdc'], ['#43304f', '#c8b07e', '#f2ebdf'], ['#2c2c30', '#bfa874', '#efe9dc'],
         ['#64472c', '#e2c98f', '#f7efdf'], ['#e8e0cf', '#8a6d3b', '#2b2a28']].map(([bg, line, ink]) => ({ bg, line, ink })),
@@ -456,7 +457,7 @@ window.epvCoverArt = (() => {
   function parse(style, title) {
     const [fam = 'plain', emblem = '', tone = ''] = String(style || 'plain').split(':');
     const F = FAMILIES[fam];
-    if (!F) throw new Error('אין סגנון כריכה כזה: ' + fam);
+    if (!F) throw new Error(T('אין סגנון כריכה כזה: {fam}', { fam }));
     return { fam, emblem, color: tone !== '' ? Number(tone) % F.colors.length : hash(title || '') % F.regular };
   }
 
@@ -550,7 +551,7 @@ window.epvCoverArt = (() => {
       canvas.width = width;
       canvas.height = height;
       canvas.getContext('2d').drawImage(img, 0, 0, width, height);
-      return await new Promise((ok, no) => canvas.toBlob((b) => (b ? ok(b) : no(new Error('הכריכה לא צוירה'))), type, 0.9));
+      return await new Promise((ok, no) => canvas.toBlob((b) => (b ? ok(b) : no(new Error(T('הכריכה לא צוירה')))), type, 0.9));
     } finally {
       hold.remove();
     }

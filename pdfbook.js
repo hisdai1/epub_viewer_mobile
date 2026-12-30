@@ -31,7 +31,7 @@ window.epvPdf = (() => {
     const s = document.createElement('script');
     s.src = src;
     s.onload = resolve;
-    s.onerror = () => reject(new Error('מנוע ה־PDF לא נטען'));
+    s.onerror = () => reject(new Error(T('מנוע ה־PDF לא נטען')));
     document.head.append(s);
   });
   // A worker that answers: its first message says it is ready. One that does not (its file not served, a
@@ -85,14 +85,14 @@ window.epvPdf = (() => {
     let refused = false;
     task.onPassword = (answer, why) => {
       const word = ask ? prompt(why === lib.PasswordResponses.INCORRECT_PASSWORD
-        ? 'הסיסמה לא נכונה. הסיסמה של „' + file.name + '”:' : 'הקובץ „' + file.name + '” מוגן בסיסמה. הסיסמה:') : null;
+        ? T('הסיסמה לא נכונה. הסיסמה של „{name}”:', { name: file.name }) : T('הקובץ „{name}” מוגן בסיסמה. הסיסמה:', { name: file.name })) : null;
       if (word == null) { refused = true; task.destroy(); } else answer(word);
     };
     try {
       return await task.promise;
     } catch (e) {
-      if (refused || e?.name === 'PasswordException') throw new Error('הקובץ מוגן בסיסמה');
-      if (e?.name === 'InvalidPDFException') throw new Error('הקובץ אינו PDF תקין');
+      if (refused || e?.name === 'PasswordException') throw new Error(T('הקובץ מוגן בסיסמה'));
+      if (e?.name === 'InvalidPDFException') throw new Error(T('הקובץ אינו PDF תקין'));
       throw e;
     }
   }

@@ -13,8 +13,8 @@ window.epvCard = (() => {
   let api = null;     // { store, sync }
   let now = null;     // { info, opts }
 
-  const STATUS = [['', 'לפי ההתקדמות'], ['unread', 'לא נקרא'], ['finished', 'נקרא'], ['abandoned', 'בהמתנה']];
-  const STATUS_NOW = { unread: 'לא נקרא', reading: 'בקריאה', finished: 'נקרא', abandoned: 'בהמתנה' };
+  const STATUS = [['', T('לפי ההתקדמות')], ['unread', T('לא נקרא')], ['finished', T('נקרא')], ['abandoned', T('בהמתנה')]];
+  const STATUS_NOW = { unread: T('לא נקרא'), reading: T('בקריאה'), finished: T('נקרא'), abandoned: T('בהמתנה') };
 
   function statusOf(bookId) {
     const s = api.store;
@@ -28,19 +28,19 @@ window.epvCard = (() => {
   // ---------- words for values ----------
   function language(code) {
     if (!code) return '';
-    try { return new Intl.DisplayNames(['he'], { type: 'language' }).of(code) || code; } catch (e) { return code; }
+    try { return new Intl.DisplayNames([epvLang.locale], { type: 'language' }).of(code) || code; } catch (e) { return code; }
   }
   function day(value) {
     if (!value) return '';
     if (/^\d{4}$/.test(value)) return value;
     const d = new Date(typeof value === 'number' ? value : String(value));
     if (isNaN(d)) return String(value);
-    return d.toLocaleDateString('he-IL', { day: 'numeric', month: 'long', year: 'numeric' });
+    return d.toLocaleDateString(epvLang.locale, { day: 'numeric', month: 'long', year: 'numeric' });
   }
   function size(bytes) {
     if (!bytes) return '';
-    if (bytes < 1024 * 1024) return Math.max(1, Math.round(bytes / 1024)) + ' קילובייט';
-    return (bytes / 1024 / 1024).toFixed(1).replace(/\.0$/, '') + ' מגה־בייט';
+    if (bytes < 1024 * 1024) return T('{size} קילובייט', { size: Math.max(1, Math.round(bytes / 1024)) });
+    return T('{size} מגה־בייט', { size: (bytes / 1024 / 1024).toFixed(1).replace(/\.0$/, '') });
   }
   const list = (xs) => (xs || []).filter(Boolean).join(', ');
 
@@ -117,7 +117,7 @@ window.epvCard = (() => {
   }
   const pagesText = (words) => {
     const p = Math.max(1, Math.round(words / 250));   // a printed page: about 250 words
-    return p === 1 ? 'עמוד' : p === 2 ? 'שני עמודים' : 'כ־' + p + ' עמודים';
+    return p === 1 ? T('עמוד') : p === 2 ? T('שני עמודים') : T('כ־{p} עמודים', { p });
   };
   // The chapters, each under its title, as the book's table of contents nests them: a click opens what is
   // written in it; "לפרק" opens the book there. A part without text of its own (a part's title page) is a
@@ -136,10 +136,10 @@ window.epvCard = (() => {
       head.append(t);
       if (c.summary && c.words) head.append(Object.assign(document.createElement('span'), { className: 'card-ch-len', textContent: pagesText(c.words) }));
       if (go && c.href) {
-        const b = Object.assign(document.createElement('button'), { type: 'button', className: 'card-ch-go', textContent: 'לפרק' });
+        const b = Object.assign(document.createElement('button'), { type: 'button', className: 'card-ch-go', textContent: T('לפרק') });
         b.dataset.href = c.href;
         if (c.find) b.dataset.find = c.find;   // a part of a long chapter: found in the book by its first words
-        b.title = 'פתח את הספר בתחילת הפרק';
+        b.title = T('פתח את הספר בתחילת הפרק');
         head.append(b);
       }
       if (!c.summary) {
@@ -154,8 +154,8 @@ window.epvCard = (() => {
     });
     $('cardChapterList').replaceChildren(...items);
     const n = data.chapters.filter((c) => c.summary).length;
-    $('cardChCount').textContent = n === 1 ? 'פרק אחד' : n + ' פרקים';
-    $('cardChAll').textContent = 'פתח הכול';
+    $('cardChCount').textContent = n === 1 ? T('פרק אחד') : T('{n} פרקים', { n });
+    $('cardChAll').textContent = T('פתח הכול');
     $('cardChapters').hidden = false;
   }
 
@@ -170,7 +170,10 @@ window.epvCard = (() => {
     api.store.set('epv.tags:' + bookId, clean.length ? JSON.stringify(clean) : null);
     api.store.set('epv.tagsAt:' + bookId, String(Date.now()));
   }
+  // The tag is kept in Hebrew in every language, so a book stays a favourite when the language changes; it is shown,
+  // and may be typed, in the language of the interface.
   const FAVORITE = 'מועדפים';
+  const tagName = (t) => (t === FAVORITE ? T('מועדפים') : t);
   function toggleFavorite(bookId, lib) {
     const tags = tagsOf(bookId);
     setTags(bookId, tags.includes(FAVORITE) ? tags.filter(t => t !== FAVORITE) : [...tags, FAVORITE]);
@@ -179,7 +182,7 @@ window.epvCard = (() => {
   function favoriteButton(button, id) {
     const active = tagsOf(id).includes(FAVORITE);
     button.setAttribute('aria-pressed', String(active));
-    button.querySelector('span').textContent = active ? 'הסרה מהמועדפים' : 'הוספה למועדפים';
+    button.querySelector('span').textContent = active ? T('הסרה מהמועדפים') : T('הוספה למועדפים');
   }
   function allTags() {
     const all = new Set();
@@ -187,15 +190,17 @@ window.epvCard = (() => {
       const k = localStorage.key(i);
       if (k?.startsWith('epv.tags:')) { try { JSON.parse(localStorage.getItem(k)).forEach((t) => all.add(t)); } catch (e) { /* not a list */ } }
     }
-    return [...all].sort((a, b) => a.localeCompare(b, 'he'));
+    return [...all].sort((a, b) => a.localeCompare(b, epvLang.id));
   }
   function readingTime(seconds) {
     const m = Math.round((seconds || 0) / 60);
     if (!m) return '';
-    if (m < 60) return m === 1 ? 'דקה' : m + ' דקות';
+    if (m < 60) return m === 1 ? T('דקה') : T('{m} דקות', { m });
     const h = Math.floor(m / 60);
     const rest = m % 60;
-    return (h === 1 ? 'שעה' : h === 2 ? 'שעתיים' : h + ' שעות') + (rest ? ' ו־' + (rest === 1 ? 'דקה' : rest + ' דקות') : '');
+    const hours = h === 1 ? T('שעה') : h === 2 ? T('שעתיים') : T('{h} שעות', { h });
+    const minutes = rest === 1 ? T('דקה') : T('{m} דקות', { m: rest });
+    return rest ? T('{hours} ו־{minutes}', { hours, minutes }) : hours;
   }
 
   // ---------- a cover and details from the web ----------
@@ -251,12 +256,12 @@ window.epvCard = (() => {
   async function showLookup() {
     const { info } = now;
     $('cardLookupSec').hidden = false;
-    $('cardLookupStatus').textContent = 'מחפש את „' + info.title + '”…';
+    $('cardLookupStatus').textContent = T('מחפש את „{title}”…', { title: info.title });
     $('cardCandidates').replaceChildren();
     $('cardLookupSec').scrollIntoView({ block: 'nearest' });
     const found = await lookup(info);
     if (now?.info !== info) return;
-    $('cardLookupStatus').textContent = found.length ? 'נמצאו ' + found.length + '. כריכה, או השלמת הפרטים החסרים בלבד:' : 'לא נמצא ספר כזה במאגרים.';
+    $('cardLookupStatus').textContent = found.length ? T('נמצאו {n}. כריכה, או השלמת הפרטים החסרים בלבד:', { n: found.length }) : T('לא נמצא ספר כזה במאגרים.');
     $('cardCandidates').replaceChildren(...found.map((c, i) => {
       const row = document.createElement('div');
       row.className = 'cand';
@@ -285,7 +290,7 @@ window.epvCard = (() => {
         b.className = 'btn';
         b.dataset.cand = String(i);
         b.dataset.act = 'cover';
-        b.textContent = 'השתמש בכריכה';
+        b.textContent = T('השתמש בכריכה');
         acts.append(b);
       }
       if (now.opts.onSave) {
@@ -294,7 +299,7 @@ window.epvCard = (() => {
         b.className = 'btn';
         b.dataset.cand = String(i);
         b.dataset.act = 'details';
-        b.textContent = 'השלם פרטים חסרים';
+        b.textContent = T('השלם פרטים חסרים');
         acts.append(b);
       }
       text.append(t, m, d, acts);
@@ -425,7 +430,7 @@ window.epvCard = (() => {
       s.className = 'art-swatch';
       s.dataset.color = String(i);
       s.style.background = c[F.swatch];
-      s.setAttribute('aria-label', 'צבע ' + (i + 1));
+      s.setAttribute('aria-label', T('צבע {i}', { i: i + 1 }));
       s.setAttribute('aria-pressed', String(i === color));
       return s;
     }));
@@ -433,7 +438,7 @@ window.epvCard = (() => {
     $('cardArtNum').disabled = !now.art.series;
     $('cardArtSeriesNote').hidden = !seriesOn();
     if (seriesOn()) {
-      $('cardArtSeriesNote').textContent = 'על הכריכה ובשם הספר: „' + artWords().title + '”, ספר ' + now.art.number + ' בסדרה „' + now.art.series + '”.';
+      $('cardArtSeriesNote').textContent = T('על הכריכה ובשם הספר: „{title}”, ספר {number} בסדרה „{series}”.', { title: artWords().title, number: now.art.number, series: now.art.series });
     }
   }
   let artTimer = 0;
@@ -457,7 +462,7 @@ window.epvCard = (() => {
     $('cardHonestText').replaceChildren(...(honest
       ? honest.summary.split(/\n+/).filter(Boolean).map((t) => Object.assign(document.createElement('p'), { textContent: t, dir: 'auto' }))
       : []));
-    $('cardAboutTitle').textContent = honest ? 'התקציר שבספר' : 'תקציר';
+    $('cardAboutTitle').textContent = honest ? T('התקציר שבספר') : T('תקציר');
     $('cardChapters').hidden = true;
     $('cardChapterList').replaceChildren();
     if (honest) showChapters(info, honest);
@@ -467,16 +472,17 @@ window.epvCard = (() => {
   function render() {
     const { info, opts } = now;
     const s = api.store;
-    $('cardTitle').textContent = info.title || 'ללא שם';
-    $('cardTopTitle').textContent = info.title || 'ללא שם';
+    $('cardTitle').textContent = info.title || T('ללא שם');
+    $('cardTopTitle').textContent = info.title || T('ללא שם');
     $('cardSubtitle').textContent = info.subtitle || '';
     $('cardSubtitle').hidden = !info.subtitle;
     const by = [];
     if (info.authors?.length) by.push(list(info.authors));
-    if (info.translators?.length) by.push('תרגום: ' + list(info.translators));
+    if (info.translators?.length) by.push(T('תרגום: {list}', { list: list(info.translators) }));
     $('cardBy').textContent = by.join(' · ');
     $('cardBy').hidden = !by.length;
-    $('cardSeries').textContent = info.series ? 'סדרה: ' + info.series + (info.seriesIndex != null ? ' · כרך ' + info.seriesIndex : '') : '';
+    $('cardSeries').textContent = !info.series ? '' : info.seriesIndex != null ? T('סדרה: {series} · כרך {n}', { series: info.series, n: info.seriesIndex })
+      : T('סדרה: {series}', { series: info.series });
     $('cardSeries').hidden = !info.series;
 
     // the cover, or one drawn from the title
@@ -486,7 +492,7 @@ window.epvCard = (() => {
     if (info.cover) {
       const img = document.createElement('img');
       img.src = info.cover;
-      img.alt = 'הכריכה של ' + (info.title || 'הספר');
+      img.alt = info.title ? T('הכריכה של {title}', { title: info.title }) : T('הכריכה של הספר');
       cover.append(img);
     } else {
       let h = 0;
@@ -505,8 +511,8 @@ window.epvCard = (() => {
     const marks = (() => { try { return JSON.parse(s.get('epv.marks:' + info.bookId) || '[]').length; } catch (e) { return 0; } })();
     $('cardProgress').textContent = [
       STATUS_NOW[st] + (frac > 0 && st !== 'finished' ? ' · ' + Math.round(frac * 100) + '%' : ''),
-      read ? 'נקרא לאחרונה ' + day(read) : '',
-      marks ? (marks === 1 ? 'סימון אחד' : marks + ' סימונים') : '',
+      read ? T('נקרא לאחרונה {day}', { day: day(read) }) : '',
+      marks ? (marks === 1 ? T('סימון אחד') : T('{marks} סימונים', { marks })) : '',
     ].filter(Boolean).join(' · ');
     $('cardRead').hidden = !opts.onRead;
     $('cardTopRead').hidden = !opts.onRead;
@@ -517,7 +523,7 @@ window.epvCard = (() => {
     $('cardArt').hidden = !opts.onSaveCover;
     window.epvRecord?.card(info, opts.recordOf);   // "הקלטה לטלפון" (record_book.js: only in the Mac app)
     $('cardDelete').hidden = !opts.onDelete;
-    $('cardDelete').textContent = opts.deleteWords || 'מחק…';
+    $('cardDelete').textContent = opts.deleteWords || T('מחק…');
     hideArt();
     $('bookCard').classList.remove('editing');
     $('cardForm').hidden = true;
@@ -528,21 +534,21 @@ window.epvCard = (() => {
     $('cardTagList').replaceChildren(...tags.map((t) => {
       const c = document.createElement('span');
       c.className = 'chip tag';
-      c.append(t);
+      c.append(tagName(t));
       const x = document.createElement('button');
       x.type = 'button';
       x.dataset.tag = t;
       x.textContent = '×';
-      x.setAttribute('aria-label', 'הסר את התגית ' + t);
+      x.setAttribute('aria-label', T('הסר את התגית {t}', { t: tagName(t) }));
       c.append(x);
       return c;
     }));
     $('cardTagSuggest').replaceChildren(...allTags().filter((t) => !tags.includes(t)).map((t) => {
       const o = document.createElement('option');
-      o.value = t;
+      o.value = tagName(t);
       return o;
     }));
-    $('cardRead').textContent = frac > 0 && st !== 'finished' ? 'המשך לקרוא' : 'קרא';
+    $('cardRead').textContent = frac > 0 && st !== 'finished' ? T('המשך לקרוא') : T('קרא');
     $('cardTopRead').textContent = $('cardRead').textContent;
     const mark = s.get('epv.status:' + info.bookId) || '';
     $('cardStatus').replaceChildren(...STATUS.map(([value, label]) => {
@@ -570,7 +576,7 @@ window.epvCard = (() => {
       $('cardMore').hidden = !long;
       $('cardDesc').classList.toggle('short', long);
     });
-    $('cardMore').textContent = 'הצג עוד';
+    $('cardMore').textContent = T('הצג עוד');
 
     // subjects
     $('cardSubjects').hidden = !info.subjects?.length;
@@ -583,17 +589,17 @@ window.epvCard = (() => {
 
     // details: only what is known
     const rows = [
-      ['יצא לאור', day(info.published)],
-      ['הוצאה', info.publisher],
-      ['שפה', language(info.language)],
-      ['נוסף לספרייה', info.added ? day(info.added) : ''],
-      ['זמן קריאה בספר', readingTime(api.sync?.timeOf ? api.sync.timeOf(info.bookId) : Number(s.get('epv.time:' + info.bookId)))],
-      ['סוג', info.kind === 'folder' ? 'ספר ששמור כתיקייה (EPUB)' : info.kind === 'pdf' ? 'קובץ PDF' : 'קובץ EPUB'],
-      ['עמודים', info.kind === 'pdf' && info.pages ? String(info.pages) : ''],
-      ['גודל', size(info.size)],
-      [info.path ? 'מיקום בספרייה' : 'קובץ', info.path || info.name],
-      ['נבנה ב', info.generated ? 'פרוייקט התרגום-לוח הבקרה' : ''],
-      ['מזהה', info.identifier],
+      [T('יצא לאור'), day(info.published)],
+      [T('הוצאה'), info.publisher],
+      [T('שפה'), language(info.language)],
+      [T('נוסף לספרייה'), info.added ? day(info.added) : ''],
+      [T('זמן קריאה בספר'), readingTime(api.sync?.timeOf ? api.sync.timeOf(info.bookId) : Number(s.get('epv.time:' + info.bookId)))],
+      [T('סוג'), info.kind === 'folder' ? T('ספר ששמור כתיקייה (EPUB)') : info.kind === 'pdf' ? T('קובץ PDF') : T('קובץ EPUB')],
+      [T('עמודים'), info.kind === 'pdf' && info.pages ? String(info.pages) : ''],
+      [T('גודל'), size(info.size)],
+      [info.path ? T('מיקום בספרייה') : T('קובץ'), info.path || info.name],
+      [T('נבנה ב'), info.generated ? T('פרוייקט התרגום-לוח הבקרה') : ''],
+      [T('מזהה'), info.identifier],
     ].filter(([, v]) => v);
     $('cardDetails').replaceChildren(...rows.flatMap(([k, v]) => {
       const dt = document.createElement('dt');
@@ -601,12 +607,12 @@ window.epvCard = (() => {
       const dd = document.createElement('dd');
       dd.dir = 'auto';
       dd.textContent = v;
-      if (k === 'מזהה') {
+      if (k === T('מזהה')) {
         const b = document.createElement('button');
         b.type = 'button';
         b.className = 'card-copy';
-        b.textContent = 'העתק';
-        b.addEventListener('click', () => navigator.clipboard.writeText(v).then(() => { b.textContent = 'הועתק'; }));
+        b.textContent = T('העתק');
+        b.addEventListener('click', () => navigator.clipboard.writeText(v).then(() => { b.textContent = T('הועתק'); }));
         dd.append(' ', b);
       }
       return [dt, dd];
@@ -646,7 +652,7 @@ window.epvCard = (() => {
     $('bookCard').addEventListener('click', (e) => { if (e.target === $('bookCard')) $('bookCard').close(); });
     $('cardMore').addEventListener('click', () => {
       const short = $('cardDesc').classList.toggle('short');
-      $('cardMore').textContent = short ? 'הצג עוד' : 'הצג פחות';
+      $('cardMore').textContent = short ? T('הצג עוד') : T('הצג פחות');
     });
     const read = () => {
       const run = now?.opts.onRead;
@@ -675,7 +681,7 @@ window.epvCard = (() => {
       const all = [...$('cardChapterList').querySelectorAll('details')];
       const open = all.some((d) => !d.open);
       all.forEach((d) => { d.open = open; });
-      $('cardChAll').textContent = open ? 'סגור הכול' : 'פתח הכול';
+      $('cardChAll').textContent = open ? T('סגור הכול') : T('פתח הכול');
     });
     $('cardWeb').addEventListener('click', () => {
       const { info } = now;
@@ -695,7 +701,7 @@ window.epvCard = (() => {
       e.preventDefault();
       const t = $('cardTagInput').value.trim();
       if (!t) return;
-      setTags(now.info.bookId, [...tagsOf(now.info.bookId), t]);
+      setTags(now.info.bookId, [...tagsOf(now.info.bookId), t === tagName(FAVORITE) ? FAVORITE : t]);
       $('cardTagInput').value = '';
       api.sync.push(now.opts.syncLib, now.info.bookId);
       render();
@@ -758,10 +764,10 @@ window.epvCard = (() => {
         const info = await now.opts.onSave(edits);
         now.info = { ...now.info, ...info };
         render();
-        api.toast?.('הפרטים נשמרו בספר');
+        api.toast?.(T('הפרטים נשמרו בספר'));
       } catch (err) {
         console.error(err);
-        api.toast?.('הפרטים לא נשמרו: ' + ((err && err.message) || err), 'error');
+        api.toast?.(T('הפרטים לא נשמרו: {err}', { err: (err && err.message) || err }), 'error');
       } finally {
         submit.disabled = false;
       }
@@ -813,10 +819,10 @@ window.epvCard = (() => {
         const info = await now.opts.onSaveCover(blob, { style, edits });
         now.info = { ...now.info, ...info };
         render();
-        api.toast?.('הכריכה המצוירת נשמרה בספר');
+        api.toast?.(T('הכריכה המצוירת נשמרה בספר'));
       } catch (err) {
         console.error(err);
-        api.toast?.('הכריכה לא נשמרה: ' + ((err && err.message) || err), 'error');
+        api.toast?.(T('הכריכה לא נשמרה: {err}', { err: (err && err.message) || err }), 'error');
       } finally {
         b.disabled = false;
       }
@@ -830,22 +836,22 @@ window.epvCard = (() => {
         if (b.dataset.act === 'cover') {
           const res = await fetch(c.cover);
           const blob = await res.blob();
-          if (!res.ok || !/^image\//.test(blob.type) || blob.size < 200) throw new Error('הכריכה לא הורדה');
+          if (!res.ok || !/^image\//.test(blob.type) || blob.size < 200) throw new Error(T('הכריכה לא הורדה'));
           const info = await now.opts.onSaveCover(blob);
           now.info = { ...now.info, ...info };
           render();
-          api.toast?.('הכריכה נשמרה בספר');
+          api.toast?.(T('הכריכה נשמרה בספר'));
         } else {
           const edits = await fillMissing(c);
-          if (!Object.keys(edits).length) { api.toast?.('אין פרטים חסרים שאפשר להשלים מכאן'); b.disabled = false; return; }
+          if (!Object.keys(edits).length) { api.toast?.(T('אין פרטים חסרים שאפשר להשלים מכאן')); b.disabled = false; return; }
           const info = await now.opts.onSave(edits);
           now.info = { ...now.info, ...info };
           render();
-          api.toast?.('הושלמו: ' + Object.keys(edits).map((k) => ({ description: 'תקציר', publisher: 'הוצאה', published: 'שנה', subjects: 'נושאים', language: 'שפה' })[k]).join(', '));
+          api.toast?.(T('הושלמו: {names}', { names: Object.keys(edits).map((k) => ({ description: T('תקציר'), publisher: T('הוצאה'), published: T('שנת ההוצאה'), subjects: T('נושאים'), language: T('שפה') })[k]).join(', ') }));
         }
       } catch (err) {
         console.error(err);
-        api.toast?.('לא נשמר: ' + ((err && err.message) || err), 'error');
+        api.toast?.(T('לא נשמר: {err}', { err: (err && err.message) || err }), 'error');
         b.disabled = false;
       }
     });
@@ -862,5 +868,5 @@ window.epvCard = (() => {
     });
   }
 
-  return { init, open, description, tagsOf, allTags, FAVORITE, toggleFavorite, favoriteButton, readingTime, honestOf, contentsOf, get isOpen() { return $('bookCard').open; } };
+  return { init, open, description, tagsOf, allTags, FAVORITE, tagName, toggleFavorite, favoriteButton, readingTime, honestOf, contentsOf, get isOpen() { return $('bookCard').open; } };
 })();

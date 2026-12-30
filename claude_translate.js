@@ -116,7 +116,7 @@
   function computeFix(blocks, before, after) {
     const old = flat(before);
     const now = flat(after);
-    if (old === now) throw new NotRecorded('לא השתנה דבר');
+    if (old === now) throw new NotRecorded(T('לא השתנה דבר'));
     // the words that changed: what the two texts do not share at their start and end, widened to whole words
     let p = 0;
     while (p < old.length && p < now.length && old[p] === now[p]) p++;
@@ -145,7 +145,7 @@
     const windows = [];
     for (let n = 0; n <= MAX_CONTEXT; n++) windows.push([lefts[Math.min(n, lefts.length - 1)], rights[Math.min(n, rights.length - 1)]]);
     windows.push([0, old.length]);
-    let lastReason = 'המילים שתוקנו לא נמצאו בטקסט של פרוייקט התרגום-לוח הבקרה';
+    let lastReason = T('המילים שתוקנו לא נמצאו בטקסט של פרוייקט התרגום-לוח הבקרה');
     for (const [ws, we] of windows) {
       const snippet = old.slice(ws, we);
       if (snippet.trim().length < 6 && (ws > 0 || we < old.length)) continue;   // too short to be found once
@@ -158,7 +158,7 @@
         if (ws === 0 && we === old.length) break;
         continue;   // a word around the change may be shown otherwise than kept: try a wider window, then give up
       }
-      if (found.length > 1) { lastReason = 'המשפט מופיע בספר יותר מפעם אחת'; continue; }
+      if (found.length > 1) { lastReason = T('המשפט מופיע בספר יותר מפעם אחת'); continue; }
       const [bi, k] = found[0];
       const { at, end } = texts[bi];
       const src = blocks[bi].src;
@@ -166,14 +166,14 @@
       const src1 = end[k + snippet.length - 1];
       const ch0 = at[k + (s - ws)];                       // the changed words, in src
       const ch1 = e > s ? end[k + (e - ws) - 1] : ch0;
-      if (/[<>]/.test(src.slice(ch0, ch1))) throw new NotRecorded('המילים שתוקנו כוללות עיצוב (נטוי, מודגש או הפניה להערה)');
+      if (/[<>]/.test(src.slice(ch0, ch1))) throw new NotRecorded(T('המילים שתוקנו כוללות עיצוב (נטוי, מודגש או הפניה להערה)'));
       const fix = {
         i: blocks[bi].i ?? bi,
         before: src.slice(src0, src1),
         after: src.slice(src0, ch0) + escape(now.slice(s, now.length - tail)) + src.slice(ch1, src1),
       };
-      if (fix.before === fix.after) throw new NotRecorded('לא השתנה דבר');
-      if (ratio(fix.before, fix.after) < MIN_SIMILARITY) { lastReason = 'התיקון שונה מדי מהטקסט שהוא מחליף'; continue; }
+      if (fix.before === fix.after) throw new NotRecorded(T('לא השתנה דבר'));
+      if (ratio(fix.before, fix.after) < MIN_SIMILARITY) { lastReason = T('התיקון שונה מדי מהטקסט שהוא מחליף'); continue; }
       return fix;
     }
     throw new NotRecorded(lastReason);
@@ -226,11 +226,11 @@
     try {
       const text = await (await (await data.getFileHandle('fixes.json')).getFile()).text();
       list = JSON.parse(text);
-      if (!Array.isArray(list)) throw new NotRecorded('קובץ התיקונים של הספר אינו רשימה');
+      if (!Array.isArray(list)) throw new NotRecorded(T('קובץ התיקונים של הספר אינו רשימה'));
       ending = text.endsWith('\n') ? '\n' : '';
     } catch (e) {
       if (e instanceof NotRecorded) throw e;
-      if (e.name !== 'NotFoundError') throw new NotRecorded('קובץ התיקונים של הספר לא נקרא: ' + e.message);
+      if (e.name !== 'NotFoundError') throw new NotRecorded(T('קובץ התיקונים של הספר לא נקרא: {message}', { message: e.message }));
     }
     if (!list.some((f) => f.i === fix.i && f.before === fix.before && f.after === fix.after)) {
       list.push({ i: fix.i, before: fix.before, after: fix.after, why });
@@ -280,11 +280,11 @@
     try {
       const text = await (await (await data.getFileHandle('reader_notes.json')).getFile()).text();
       list = JSON.parse(text);
-      if (!Array.isArray(list)) throw new NotRecorded('קובץ ההערות של הספר אינו רשימה');
+      if (!Array.isArray(list)) throw new NotRecorded(T('קובץ ההערות של הספר אינו רשימה'));
       ending = text.endsWith('\n') ? '\n' : '';
     } catch (e) {
       if (e instanceof NotRecorded) throw e;
-      if (e.name !== 'NotFoundError') throw new NotRecorded('קובץ ההערות של הספר לא נקרא: ' + e.message);
+      if (e.name !== 'NotFoundError') throw new NotRecorded(T('קובץ ההערות של הספר לא נקרא: {message}', { message: e.message }));
     }
     const d = new Date();
     const two = (n) => String(n).padStart(2, '0');
@@ -320,7 +320,7 @@
     const text = await (await fh.getFile()).text();
     const list = JSON.parse(text);
     const note = list.find((n) => n.id === id);
-    if (!note) throw new NotRecorded('ההערה כבר לא ברשימה של פרוייקט התרגום-לוח הבקרה');
+    if (!note) throw new NotRecorded(T('ההערה כבר לא ברשימה של פרוייקט התרגום-לוח הבקרה'));
     const d = new Date();
     const two = (n) => String(n).padStart(2, '0');
     note.note = (note.note ? note.note + '\n\n' : '') + 'תשובה: ' + answer;

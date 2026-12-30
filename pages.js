@@ -42,9 +42,9 @@ window.epvPages = (() => {
     const container = await source.loadText('META-INF/container.xml');
     const opfPath = dec(container?.match(/full-path\s*=\s*(["'])(.*?)\1/)?.[2] || '');
     const opf = opfPath ? await source.loadText(opfPath) : null;
-    if (!opf) throw new Error('קובץ ההגדרות של הספר לא נמצא');
+    if (!opf) throw new Error(T('קובץ ההגדרות של הספר לא נמצא'));
     const doc = new DOMParser().parseFromString(opf, 'application/xml');
-    if (doc.querySelector('parsererror')) throw new Error('קובץ ההגדרות של הספר לא נקרא');
+    if (doc.querySelector('parsererror')) throw new Error(T('קובץ ההגדרות של הספר לא נקרא'));
     const items = new Map();
     for (const el of doc.getElementsByTagNameNS('*', 'item')) {
       const id = el.getAttribute('id');
@@ -61,7 +61,7 @@ window.epvPages = (() => {
     const coverMeta = [...doc.getElementsByTagNameNS('*', 'meta')].find((m) => m.getAttribute('name') === 'cover')?.getAttribute('content') || null;
     const cover = all.find((i) => i.properties.includes('cover-image')) || items.get(coverMeta) || null;
     const pages = spine.map((idref, i) => ({ i, idref, path: items.get(idref)?.path || null }));
-    if (pages.some((p) => !p.path)) throw new Error('בספר יש עמוד שאינו ברשימת הקבצים שלו');
+    if (pages.some((p) => !p.path)) throw new Error(T('בספר יש עמוד שאינו ברשימת הקבצים שלו'));
     return { source, opfPath, opf, items, pages, nav, ncx, cover, coverMeta, shown: new Map() };
   }
   // the pictures a page shows (their paths in the book), read once
@@ -251,7 +251,7 @@ window.epvPages = (() => {
     const left = new DOMParser().parseFromString(opf, 'application/xml');
     const ids = itemsOf(opf).map((el) => el.getAttribute('id'));
     if (left.querySelector('parsererror') || ids.length !== itemsOf(pkg.opf).length - gone.length || ids.some((id) => goneIds.has(id))) {
-      throw new Error('הבדיקה של קובץ ההגדרות נכשלה');
+      throw new Error(T('הבדיקה של קובץ ההגדרות נכשלה'));
     }
     return { files: [{ name: pkg.opfPath, data: opf }], removed: gone.map((it) => it.path) };
   }
@@ -267,7 +267,7 @@ window.epvPages = (() => {
     try {
       pkg = await readPackage(source);
     } catch (e) {
-      api.toast('אי אפשר לערוך את העמודים של הספר הזה: ' + api.reason(e), 'error');
+      api.toast(T('אי אפשר לערוך את העמודים של הספר הזה: {reason}', { reason: api.reason(e) }), 'error');
       return;
     }
     Object.assign(ed, { pkg, order: pkg.pages.map((p) => p.i), sel: new Set(), anchor: null, focus: null, undo: [] });
@@ -276,7 +276,7 @@ window.epvPages = (() => {
     ed.seen = new IntersectionObserver((entries) => {
       for (const e of entries) if (e.isIntersecting) { ed.seen.unobserve(e.target); showThumb(e.target); }
     }, { root: $('pagesGrid'), rootMargin: '600px 0px' });
-    $('pagesTitle').textContent = 'עריכת עמודים — ' + (api.title() || source.name);
+    $('pagesTitle').textContent = T('עריכת עמודים — {title}', { title: api.title() || source.name });
     for (const p of pkg.pages) ed.tiles.set(p.i, makeTile(p));
     const at = api.current();
     if (Number.isInteger(at) && ed.tiles.has(at)) ed.focus = at;
@@ -326,18 +326,18 @@ window.epvPages = (() => {
       num.textContent = String(k + 1);
       if (i !== k) {
         const was = document.createElement('small');
-        was.textContent = 'במקור ' + (i + 1);
+        was.textContent = T('במקור {i}', { i: i + 1 });
         num.append(' ', was);
       }
       tile.setAttribute('aria-selected', String(ed.sel.has(i)));
       tile.tabIndex = i === (ed.focus ?? ed.order[0]) ? 0 : -1;
-      tile.title = 'עמוד ' + (k + 1) + (i !== k ? ' (במקור ' + (i + 1) + ')' : '');
+      tile.title = i !== k ? T('עמוד {n} (במקור {was})', { n: k + 1, was: i + 1 }) : T('עמוד {n}', { n: k + 1 });
     });
     const n = ed.pkg.pages.length;
-    const parts = [ed.order.length + ' עמודים'];
-    if (ed.order.length < n) parts.push(n - ed.order.length === 1 ? 'עמוד אחד נמחק' : (n - ed.order.length) + ' נמחקו');
-    if (changed() && ed.order.some((i, k) => k && i < ed.order[k - 1])) parts.push('הסדר השתנה');
-    if (ed.sel.size) parts.push(ed.sel.size === 1 ? 'עמוד אחד נבחר' : ed.sel.size + ' נבחרו');
+    const parts = [T('{n} עמודים', { n: ed.order.length })];
+    if (ed.order.length < n) parts.push(n - ed.order.length === 1 ? T('עמוד אחד נמחק') : T('{n} נמחקו', { n: n - ed.order.length }));
+    if (changed() && ed.order.some((i, k) => k && i < ed.order[k - 1])) parts.push(T('הסדר השתנה'));
+    if (ed.sel.size) parts.push(ed.sel.size === 1 ? T('עמוד אחד נבחר') : T('{n} נבחרו', { n: ed.sel.size }));
     $('pagesCount').textContent = parts.join(' · ');
     $('pagesDelete').disabled = !ed.sel.size || ed.saving;
     $('pagesEarlier').disabled = !ed.sel.size || ed.saving;
@@ -355,7 +355,7 @@ window.epvPages = (() => {
   function remove() {
     if (!ed.sel.size) return;
     const order = ed.order.filter((i) => !ed.sel.has(i));
-    if (!order.length) { api.toast('אי אפשר למחוק את כל העמודים של הספר', 'error'); return; }
+    if (!order.length) { api.toast(T('אי אפשר למחוק את כל העמודים של הספר'), 'error'); return; }
     // the keyboard goes on to the page after the last one taken out
     const last = Math.max(...ed.order.map((i, k) => (ed.sel.has(i) ? k : -1)));
     ed.focus = ed.order.slice(last + 1).find((i) => !ed.sel.has(i)) ?? order.at(-1);
@@ -404,7 +404,7 @@ window.epvPages = (() => {
   }
   async function close(ask = true) {
     if (ed.saving) return false;
-    if (ask && changed() && !confirm('השינויים בעמודים לא נשמרו. לסגור בלי לשמור?')) return false;
+    if (ask && changed() && !confirm(T('השינויים בעמודים לא נשמרו. לסגור בלי לשמור?'))) return false;
     if ($('pagesDialog').open) $('pagesDialog').close();
     ed.seen?.disconnect();
     for (const url of ed.urls) URL.revokeObjectURL(url);
@@ -419,11 +419,11 @@ window.epvPages = (() => {
     const pkg = ed.pkg;
     // the permission first, while the click still counts as the reader's own act
     if (pkg.source.handle && !(await epvBook.canWrite(pkg.source.handle))) {
-      api.toast('לא ניתנה הרשאה לכתוב לספר', 'error');
+      api.toast(T('לא ניתנה הרשאה לכתוב לספר'), 'error');
       return;
     }
     ed.saving = true;
-    $('pagesSave').textContent = 'שומר…';
+    $('pagesSave').textContent = T('שומר…');
     render();
     try {
       const out = await rewrite(pkg, ed.order);
@@ -434,10 +434,10 @@ window.epvPages = (() => {
       await api.saved({ place: out.place, near: out.near, how, taken });
     } catch (e) {
       console.error(e);
-      api.toast('העמודים לא נשמרו: ' + api.reason(e), 'error');
+      api.toast(T('העמודים לא נשמרו: {reason}', { reason: api.reason(e) }), 'error');
     } finally {
       ed.saving = false;
-      $('pagesSave').textContent = 'שמור בספר';
+      $('pagesSave').textContent = T('שמור בספר');
       if (ed.pkg) render();
     }
   }

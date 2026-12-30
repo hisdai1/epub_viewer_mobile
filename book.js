@@ -124,7 +124,7 @@ window.epvBook = (() => {
       }
     }
     await walk(dir, '');
-    if (!files.has('META-INF/container.xml')) throw new Error('התיקייה אינה ספר: אין בה META-INF/container.xml');
+    if (!files.has('META-INF/container.xml')) throw new Error(T('התיקייה אינה ספר: אין בה META-INF/container.xml'));
     const source = { kind: 'folder', name: dir.name, handle: dir, files };
     source.loadText = (name) => (files.has(name) ? files.get(name).file.text() : null);
     source.loadBlob = (name) => files.get(name)?.file ?? null;
@@ -148,7 +148,7 @@ window.epvBook = (() => {
       }
     }
     await walk(entry, '');
-    if (!files.has('META-INF/container.xml')) throw new Error('התיקייה אינה ספר: אין בה META-INF/container.xml');
+    if (!files.has('META-INF/container.xml')) throw new Error(T('התיקייה אינה ספר: אין בה META-INF/container.xml'));
     const source = { kind: 'folder', name: entry.name, handle: null, files };
     source.loadText = (name) => (files.has(name) ? files.get(name).file.text() : null);
     source.loadBlob = (name) => files.get(name)?.file ?? null;
@@ -232,11 +232,11 @@ window.epvBook = (() => {
     for (let i = tail.length - 22; i >= 0; i--) {
       if (tdv.getUint32(i, true) === SIG_END) { end = i; break; }
     }
-    if (end < 0) throw new Error('הקובץ אינו ארכיון תקין');
+    if (end < 0) throw new Error(T('הקובץ אינו ארכיון תקין'));
     const count = tdv.getUint16(end + 10, true);
     const cdLength = tdv.getUint32(end + 12, true);
     const cdOffset = tdv.getUint32(end + 16, true);
-    if (count === 0xffff || cdOffset === 0xffffffff || cdLength === 0xffffffff) throw new Error('ארכיון גדול מדי לעריכה (ZIP64)');
+    if (count === 0xffff || cdOffset === 0xffffffff || cdLength === 0xffffffff) throw new Error(T('ארכיון גדול מדי לעריכה (ZIP64)'));
 
     // the list of its files
     const cd = await bytesAt(cdOffset, cdOffset + cdLength);
@@ -244,7 +244,7 @@ window.epvBook = (() => {
     const records = [];
     let p = 0;
     for (let i = 0; i < count; i++) {
-      if (p + 46 > cd.length || dv.getUint32(p, true) !== SIG_CENTRAL) throw new Error('הארכיון פגום: רשימת הקבצים שבסופו שבורה');
+      if (p + 46 > cd.length || dv.getUint32(p, true) !== SIG_CENTRAL) throw new Error(T('הארכיון פגום: רשימת הקבצים שבסופו שבורה'));
       const n = dv.getUint16(p + 28, true);
       const extra = dv.getUint16(p + 30, true);
       const len = 46 + n + extra + dv.getUint16(p + 32, true);
@@ -266,13 +266,13 @@ window.epvBook = (() => {
           if (offset === 0xffffffff) { offset = Number(dv.getBigUint64(q, true)); offsetAt = q - p; }
           break;
         }
-        if (usize >= 0xffffffff || csize >= 0xffffffff || offset >= 0xffffffff) throw new Error('ארכיון גדול מדי לעריכה (מעל 4 גיגה)');
+        if (usize >= 0xffffffff || csize >= 0xffffffff || offset >= 0xffffffff) throw new Error(T('ארכיון גדול מדי לעריכה (מעל 4 גיגה)'));
       }
       records.push({ at: p, len, flags: dv.getUint16(p + 8, true), csize, offset, usizeAt, csizeAt, offsetAt, name: cd.slice(p + 46, p + 46 + n) });
       p += len;
     }
-    for (const index of [...changes.keys(), ...removed]) if (index < 0 || index >= records.length) throw new Error('הקובץ לא נמצא בארכיון');
-    if (removed.has(0)) throw new Error('הקובץ הראשון של הספר לא נמחק');
+    for (const index of [...changes.keys(), ...removed]) if (index < 0 || index >= records.length) throw new Error(T('הקובץ לא נמצא בארכיון'));
+    if (removed.has(0)) throw new Error(T('הקובץ הראשון של הספר לא נמחק'));
     // a new entry, or a changed one: compressed, with its sizes known (no descriptor)
     // (data: bytes, or a blob: a large one that is stored is not held in the memory with all the others)
     const entry = async (nameBytes, given, flags, stored) => {
@@ -303,7 +303,7 @@ window.epvBook = (() => {
       if (removed.has(i)) continue;
       const lp = r.offset;
       const head = new DataView((await bytesAt(lp, lp + 30)).buffer);
-      if (head.byteLength < 30 || head.getUint32(0, true) !== SIG_LOCAL) throw new Error('הארכיון פגום: כותרת של קובץ חסרה');
+      if (head.byteLength < 30 || head.getUint32(0, true) !== SIG_LOCAL) throw new Error(T('הארכיון פגום: כותרת של קובץ חסרה'));
       const dataStart = lp + 30 + head.getUint16(26, true) + head.getUint16(28, true);
       let dataEnd = dataStart + r.csize;
       if (r.flags & 8) {
@@ -363,7 +363,7 @@ window.epvBook = (() => {
       pos += head.length + size;
     }
     const cdSize = central.reduce((s, r) => s + r.length, 0);
-    if (pos + cdSize >= 0xffffffff) throw new Error('ארכיון גדול מדי לעריכה (מעל 4 גיגה)');
+    if (pos + cdSize >= 0xffffffff) throw new Error(T('ארכיון גדול מדי לעריכה (מעל 4 גיגה)'));
     const endRec = tail.slice(end, end + 22 + tdv.getUint16(end + 20, true));
     const edv = new DataView(endRec.buffer);
     const total = records.length - removed.size + added.length;
@@ -400,21 +400,21 @@ window.epvBook = (() => {
       if (index >= 0) changes.set(index, f.data); else added.push(f);
     }
     const gone = new Set(removed.map((name) => source.indexOf(name)));
-    if (gone.has(-1)) throw new Error('קובץ שהיה אמור לצאת מהספר לא נמצא בו');
+    if (gone.has(-1)) throw new Error(T('קובץ שהיה אמור לצאת מהספר לא נמצא בו'));
     const blob = await rewriteZip(source.file, changes, added, gone);
     const check = await zipMap(blob);
-    if (check.entries.length !== source.count() + added.length - gone.size) throw new Error('הבדיקה של הארכיון החדש נכשלה: מספר הקבצים השתנה');
-    if (removed.some((name) => check.map.has(name))) throw new Error('הבדיקה של הארכיון החדש נכשלה: קובץ שהוצא נשאר בו');
+    if (check.entries.length !== source.count() + added.length - gone.size) throw new Error(T('הבדיקה של הארכיון החדש נכשלה: מספר הקבצים השתנה'));
+    if (removed.some((name) => check.map.has(name))) throw new Error(T('הבדיקה של הארכיון החדש נכשלה: קובץ שהוצא נשאר בו'));
     for (const { name, data: given } of bytes) {
       const data = given instanceof Blob ? new Uint8Array(await given.arrayBuffer()) : given;
       const back = new Uint8Array(await (await check.map.get(name)?.getData(new BlobWriter()))?.arrayBuffer() ?? new ArrayBuffer(0));
-      if (back.length !== data.length || back.some((x, k) => x !== data[k])) throw new Error('הבדיקה של הארכיון החדש נכשלה: ' + name + ' לא נקרא בחזרה');
+      if (back.length !== data.length || back.some((x, k) => x !== data[k])) throw new Error(T('הבדיקה של הארכיון החדש נכשלה: {name} לא נקרא בחזרה', { name }));
     }
     return blob;
   }
   // The book with these files in it, as a new file. The one it was opened from is not written.
   async function copyWith(source, files) {
-    if (source.kind !== 'zip') throw new Error('רק ספר שהוא קובץ אחד אפשר להעתיק עם הקלטה');
+    if (source.kind !== 'zip') throw new Error(T('רק ספר שהוא קובץ אחד אפשר להעתיק עם הקלטה'));
     return changed(source, inBytes(files));
   }
 
@@ -423,8 +423,8 @@ window.epvBook = (() => {
   async function writeFiles(source, files, removed = []) {
     const bytes = inBytes(files);
     if (source.kind === 'folder') {
-      if (!source.handle) throw new Error('אין לדפדפן גישה לכתוב לתיקייה הזו. פתח אותה מתוך ספרייה.');
-      if (!(await canWrite(source.handle))) throw new Error('לא ניתנה הרשאה לכתוב לתיקייה.');
+      if (!source.handle) throw new Error(T('אין לדפדפן גישה לכתוב לתיקייה הזו. פתח אותה מתוך ספרייה.'));
+      if (!(await canWrite(source.handle))) throw new Error(T('לא ניתנה הרשאה לכתוב לתיקייה.'));
       for (const { name, data } of bytes) {
         const parts = name.split('/');
         let dir = source.handle;
@@ -446,10 +446,10 @@ window.epvBook = (() => {
     }
     // the permission first, while the key press or click that saves still counts as the reader's own act
     if (source.handle) {
-      if (!(await canWrite(source.handle))) throw new Error('לא ניתנה הרשאה לכתוב לקובץ.');
+      if (!(await canWrite(source.handle))) throw new Error(T('לא ניתנה הרשאה לכתוב לקובץ.'));
       const now = await source.handle.getFile();
       if (now.lastModified !== source.lastModified || now.size !== source.file.size) {
-        throw new Error('הספר השתנה בדיסק מאז שנפתח. פתח אותו מחדש ונסה שוב.');
+        throw new Error(T('הספר השתנה בדיסק מאז שנפתח. פתח אותו מחדש ונסה שוב.'));
       }
     }
     const blob = await changed(source, bytes, removed);

@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="קורא ספרים">
+<meta name="apple-mobile-web-app-title" content="Book Reader">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="theme-color" content="#f7f9f7" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#1d2124" media="(prefers-color-scheme: dark)">
@@ -15,10 +15,12 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'self' blob: data:; script-src 'self'; style-src 'self' 'unsafe-inline' blob: data:; connect-src 'self' blob: data: https://openlibrary.org https://covers.openlibrary.org https://archive.org https://*.archive.org https://www.googleapis.com https://books.google.com; img-src 'self' blob: data: https://covers.openlibrary.org https://archive.org https://*.archive.org https://books.google.com; object-src 'none'; base-uri 'none'; form-action 'none'">
 <!-- The two book databases (Open Library, Google Books) are reached only from "פרטים מהרשת" in a book's
      card: their answers, and the covers they offer. -->
-<title>קורא ספרים</title>
+<title>Book Reader</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/favicon.ico" sizes="16x16 24x24 32x32 48x48">
 <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<!-- the language of the interface, and its direction: first of all (english.js, at the end, has the English) -->
+<script src="lang.js"></script>
 <!-- the look chosen last (theme, palette), before anything is drawn: the same file as md_viewer's -->
 <script src="inapp_strip.js"></script>
 <script src="look.js"></script>
@@ -296,7 +298,7 @@ body:not(.has-book) #flowSeg { visibility: hidden; }
 #bookMenu { width: 300px; }
 /* keys in a menu read left to right: "⌘[" - not mirrored into "]⌘" in a right-to-left line */
 .menu-item kbd.keys { direction: ltr; unicode-bidi: isolate; }
-#bookMenu .menu-item span { min-width: 0; overflow: hidden; text-overflow: ellipsis; unicode-bidi: plaintext; text-align: right; }
+#bookMenu .menu-item span { min-width: 0; overflow: hidden; text-overflow: ellipsis; unicode-bidi: plaintext; text-align: var(--start); }
 .menu-item .ico { color: var(--text-muted); }
 /* what stands at a menu item's end - a key (⌘O), how far (40%), how many (6 ספרים): in the menu's font, each in
    the direction of its own first letter */
@@ -386,7 +388,8 @@ body:not(.has-book) #flowSeg { visibility: hidden; }
 .side-search .ico { position: absolute; inset-inline-start: 9px; top: 50%; width: 14px; height: 14px; margin-top: -7px; color: var(--text-muted); pointer-events: none; }
 #searchInput {
   width: 100%;
-  padding: 6px 30px 6px 10px;
+  padding-block: 6px;
+  padding-inline: 30px 10px;
   border: 1px solid var(--border-strong);
   border-radius: 8px;
   background: var(--bg);
@@ -467,7 +470,7 @@ body:not(.has-book) #flowSeg { visibility: hidden; }
   border-inline-start: 1px solid var(--border); color: var(--text); background: var(--surface);
 }
 #pageSource header { display: flex; align-items: center; justify-content: space-between;
-  padding: 4px 16px 4px 8px; border-bottom: 1px solid var(--border); }
+  padding-block: 4px; padding-inline: 16px 8px; border-bottom: 1px solid var(--border); }
 #sourceRows { overflow: auto; overscroll-behavior: contain; overflow-wrap: anywhere; padding: 0 16px 16px; }
 #sourceRows h3 { font-size: 15px; margin: 14px 0 0; color: var(--primary-strong); }
 #sourceRows article { padding-block: 12px; line-height: 1.55; }
@@ -632,6 +635,7 @@ body.fixed-book #lookPanel .text-only, body:not(.fixed-book) #lookPanel .fixed-o
 #marksAll .marks-empty { color: var(--text-muted); font-size: 13.5px; }
 .daily-card { margin: 0; padding: 18px 22px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); }
 .daily-card blockquote { margin: 0 0 8px; font-size: 17px; line-height: 1.7; color: var(--heading); }
+:root[dir="ltr"] .daily-card blockquote::before { content: "“"; }
 .daily-card blockquote::before { content: "”"; color: var(--primary); font-size: 1.6em; line-height: 0; vertical-align: -.35em; margin-inline-end: 4px; }
 .daily-card p { margin: 0 0 8px; color: var(--text-muted); font-size: 14px; }
 .daily-card figcaption { display: flex; align-items: center; justify-content: space-between; gap: 10px; color: var(--text-muted); font-size: 13px; }
@@ -683,7 +687,7 @@ body.fixed-book #lookPanel .text-only, body:not(.fixed-book) #lookPanel .fixed-o
 .pick-row:hover { background: var(--surface-2); }
 .pick-row:has(input:disabled) { cursor: default; color: var(--text-muted); }
 .pick-row input { width: 16px; height: 16px; margin: 0; accent-color: var(--primary); }
-.pick-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; unicode-bidi: plaintext; text-align: right; }
+.pick-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; unicode-bidi: plaintext; text-align: var(--start); }
 .pick-row small { color: var(--text-muted); font-size: 12px; white-space: nowrap; }
 .pick-note { min-height: 1em; margin: 10px 2px 0; color: var(--text-muted); font-size: 12.5px; }
 .pick-actions { display: flex; gap: 8px; margin-top: 14px; }
@@ -806,7 +810,7 @@ body:is(.on-shelf, .on-all) .bar-end { flex: 0 1 auto; flex-wrap: wrap; row-gap:
 .shelf-search .deep-offer .ico { position: static; width: 16px; height: 16px; margin: 0; color: var(--primary); }
 .deep-offer span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .deep-offer kbd { margin-inline-start: auto; padding-inline-start: 10px; color: var(--text-muted); font: inherit; font-size: 11.5px; direction: ltr; unicode-bidi: isolate; }
-#shelfSearch, #allLibsSearch, #marksSearch { width: 220px; padding: 6px 30px 6px 10px; border: 1px solid var(--border-strong); border-radius: 8px; background: var(--bg); color: var(--text); font: inherit; font-size: 13px; }
+#shelfSearch, #allLibsSearch, #marksSearch { width: 220px; padding-block: 6px; padding-inline: 30px 10px; border: 1px solid var(--border-strong); border-radius: 8px; background: var(--bg); color: var(--text); font: inherit; font-size: 13px; }
 #shelfSearch:focus, #allLibsSearch:focus, #marksSearch:focus { outline: 2px solid var(--primary); outline-offset: -1px; border-color: transparent; }
 #shelfStatus { margin: 10px 22px 0; color: var(--text-muted); font-size: 12.5px; }
 /* a book found for the reader ("up" from it): marked a moment */
@@ -878,7 +882,7 @@ body:is(.on-shelf, .on-all) .bar-end { flex: 0 1 auto; flex-wrap: wrap; row-gap:
 .shelf.grid .shelf-title { margin-top: 8px; font-size: 13px; font-weight: 600; line-height: 1.3; color: var(--heading); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .shelf-author { margin-top: 2px; color: var(--text-muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .shelf-meta { display: flex; align-items: center; gap: 6px; margin-top: 5px; color: var(--text-muted); font-size: 11.5px; font-variant-numeric: tabular-nums; }
-.shelf-bar { flex: 1; max-width: 90px; height: 3px; border-radius: 2px; background: linear-gradient(to left, var(--primary) calc(var(--f) * 100%), var(--border) 0); }
+.shelf-bar { flex: 1; max-width: 90px; height: 3px; border-radius: 2px; background: linear-gradient(to var(--end), var(--primary) calc(var(--f) * 100%), var(--border) 0); }
 .shelf-badge { padding: 0 6px; border-radius: 999px; background: var(--surface-2); font-size: 11px; line-height: 17px; }
 .shelf-badge.unread { background: var(--primary-soft); color: var(--primary-strong); }
 .shelf-badge.finished { background: oklch(.7 .1 150 / .18); color: oklch(.45 .1 150); }
@@ -928,7 +932,7 @@ body:is(.on-shelf, .on-all) .bar-end { flex: 0 1 auto; flex-wrap: wrap; row-gap:
 .shelf.under-names .shelf-book > .shelf-meta,
 .shelf.under-none .shelf-book > .shelf-title, .shelf.under-none .shelf-book > .shelf-author, .shelf.under-none .shelf-book > .shelf-meta { display: none; }
 .cover-bar { display: none; }
-.shelf.under-none .cover-bar { display: block; position: absolute; inset: auto 0 0; z-index: 1; height: 4px; background: linear-gradient(to left, var(--primary) calc(var(--f) * 100%), oklch(.2 .02 var(--h) / .35) 0); }
+.shelf.under-none .cover-bar { display: block; position: absolute; inset: auto 0 0; z-index: 1; height: 4px; background: linear-gradient(to var(--end), var(--primary) calc(var(--f) * 100%), oklch(.2 .02 var(--h) / .35) 0); }
 /* whole covers: each in its own shape, standing on the line under it as on a shelf */
 .shelf.whole .shelf-book > .shelf-cover:not(.drawn) { overflow: visible; border-radius: 0; background: none; box-shadow: none; }
 .shelf.list.whole > .shelf-book > .shelf-cover:not(.drawn) img { object-position: center; }
@@ -975,8 +979,8 @@ body:is(.on-shelf, .on-all) .bar-end { flex: 0 1 auto; flex-wrap: wrap; row-gap:
 .td { min-width: 0; overflow: hidden; color: var(--text-muted); font-size: 12.5px; white-space: nowrap; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
 .td-title .shelf-title { overflow: hidden; color: var(--heading); font-size: 13.5px; font-weight: 600; text-overflow: ellipsis; }
 /* a name in English reads in its own direction, and every cell keeps to the column's side */
-.td { text-align: right; }
-.td-title .shelf-title, .td.td-author, .td.td-series, .td.td-library { unicode-bidi: plaintext; text-align: right; }
+.td { text-align: var(--start); }
+.td-title .shelf-title, .td.td-author, .td.td-series, .td.td-library { unicode-bidi: plaintext; text-align: var(--start); }
 .td-cover, .td-more { display: flex; justify-content: center; overflow: visible; }
 .td .shelf-author { margin: 0; }
 .td .shelf-meta { margin: 0; }
@@ -1032,7 +1036,7 @@ body.has-book:not(.foot-pinned) #foot.up { opacity: 1; pointer-events: auto; }
 body.has-book:not(.foot-pinned) #stage:has(#foot.up) :is(#jumpBar, #sofarNote) { bottom: calc(var(--foot-height, 46px) + 6px); }
 #jumpBar, #sofarNote { transition: bottom .18s; }
 #chapter { flex: 0 1 auto; max-width: 34%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; unicode-bidi: isolate; }
-/* reading in private ("מראה" ← "קריאה פרטית"): nothing names the book - "קורא ספרים" in its place (reader.js:
+/* reading in private ("מראה" ← "קריאה פרטית"): nothing names the book - "Book Reader" in its place (reader.js:
    shownTitle), and no author, no library and folders, no chapter at the foot, no cover beside the contents */
 body.discreet :is(#bookAuthor, #bookLib, #cover) { display: none !important; }
 body.discreet #chapter { display: none; visibility: hidden; }
@@ -1182,7 +1186,7 @@ body.discreet #chapter { display: none; visibility: hidden; }
 .card-by { margin: 0 0 6px; font-size: 15px; color: var(--text-muted); }
 .card-series { display: inline-block; margin: 0 0 12px; padding: 2px 10px; border-radius: 999px; background: var(--primary-soft); color: var(--primary-strong); font-size: 13px; font-weight: 600; }
 .card-progress { display: flex; align-items: center; gap: 10px; margin: 6px 0 14px; color: var(--text-muted); font-size: 13px; }
-.card-bar { flex: none; width: 110px; height: 5px; border-radius: 3px; background: linear-gradient(to left, var(--primary) calc(var(--f) * 100%), var(--border) 0); }
+.card-bar { flex: none; width: 110px; height: 5px; border-radius: 3px; background: linear-gradient(to var(--end), var(--primary) calc(var(--f) * 100%), var(--border) 0); }
 .card-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
 /* an item of a menu that deletes */
 .menu-item.danger, .menu-item.danger .ico { color: var(--danger); }
@@ -1209,6 +1213,7 @@ body.discreet #chapter { display: none; visibility: hidden; }
 .card-ch-head::-webkit-details-marker { display: none; }
 .card-ch-head::before { content: ''; flex: none; width: 0; height: 0; border-block: 4.5px solid transparent; border-inline-start: 6px solid var(--text-muted); transform: translateY(-1px); transition: transform .15s; }
 details[open] > .card-ch-head::before { transform: translateY(-1px) rotate(-90deg); }   /* the page is right to left: the arrow points left, and down when open */
+:root[dir="ltr"] details[open] > .card-ch-head::before { transform: translateY(-1px) rotate(90deg); }
 .card-ch.bare .card-ch-head { cursor: default; font-weight: 700; color: var(--text-muted); }
 .card-ch.bare .card-ch-head::before { visibility: hidden; }
 .card-ch-title { flex: 1; min-width: 0; }
@@ -1294,6 +1299,7 @@ details[open] > .card-ch-head::before { transform: translateY(-1px) rotate(-90de
 .chart-col:hover .chart-bar, .chart-col:focus-visible .chart-bar { filter: brightness(1.15); }
 .chart-day { position: absolute; bottom: -20px; color: var(--text-muted); font-size: 10.5px; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .chart-col.today .chart-day { color: var(--text); font-weight: 600; }
+@media (max-width: 560px) { .chart-col:nth-last-child(even) .chart-day { visibility: hidden; } }   /* no room for each of the 14: every second one, today's among them */
 #statsChart { margin-bottom: 26px; }
 .chart-tip { position: fixed; z-index: 5; padding: 5px 9px; border: 1px solid var(--border); border-radius: 7px; background: var(--surface); color: var(--text); box-shadow: var(--shadow); font-size: 12.5px; pointer-events: none; transform: translate(-50%, -100%); }
 .stats-table { margin-top: 6px; font-size: 13px; }
@@ -1372,11 +1378,11 @@ body.clean .toolbar, body.clean #side, body.clean #foot { display: none !importa
 body.clean .nav { opacity: 0; }
 body.clean .nav:hover { opacity: .6; }
 #marksList { flex: 1; overflow: auto; padding: 8px 6px 16px; }
-.mark-item { position: relative; display: block; width: 100%; padding: 7px 10px 7px 28px; border: 0; border-radius: 6px; background: none; color: var(--text); font-size: 13px; line-height: 1.45; text-align: start; cursor: pointer; }
+.mark-item { position: relative; display: block; width: 100%; padding-block: 7px; padding-inline: 10px 28px; border: 0; border-radius: 6px; background: none; color: var(--text); font-size: 13px; line-height: 1.45; text-align: start; cursor: pointer; }
 .mark-item:hover { background: var(--surface-2); }
 .mark-item q { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; quotes: none; border-inline-start: 3px solid var(--mark); padding-inline-start: 8px; }
 .mark-item small { display: block; margin-top: 3px; padding-inline-start: 11px; color: var(--text-muted); }
-.mark-item .mark-x { position: absolute; top: 6px; left: 4px; width: 20px; height: 20px; border-radius: 50%; color: var(--text-muted); text-align: center; line-height: 20px; opacity: 0; }
+.mark-item .mark-x { position: absolute; top: 6px; inset-inline-end: 4px; width: 20px; height: 20px; border-radius: 50%; color: var(--text-muted); text-align: center; line-height: 20px; opacity: 0; }
 .mark-item:hover .mark-x { opacity: 1; }
 .mark-item .mark-x:hover { background: var(--border); color: var(--danger); }
 #markCt { display: flex; flex-direction: column; gap: 6px; }
@@ -1429,7 +1435,8 @@ body:not(.has-book) #btnEditBook, body:not(.has-book) #btnHandoff { display: non
   align-items: center;
   gap: 10px;
   max-width: calc(100% - 40px);
-  padding: 8px 10px 8px 14px;
+  padding-block: 8px;
+  padding-inline: 10px 14px;
   border: 1px solid var(--border);
   border-radius: 12px;
   background: var(--surface);
@@ -1494,7 +1501,7 @@ body:not(.has-book) #btnEditBook, body:not(.has-book) #btnHandoff { display: non
     <button class="bar-icon" id="btnSide" type="button" aria-pressed="false" title="תוכן העניינים" disabled>
       <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h12M3 12h12M3 19h12M19 5h2M19 12h2M19 19h2"/></svg>
     </button>
-    <div class="book-name"><button class="book-lib" id="bookLib" type="button" hidden></button><span class="book-byline"><span id="bookTitle">קורא ספרים</span><span id="bookAuthor"></span></span>
+    <div class="book-name"><button class="book-lib" id="bookLib" type="button" hidden></button><span class="book-byline"><span id="bookTitle">Book Reader</span><span id="bookAuthor"></span></span>
       <button class="info-dot" id="bookInfo" type="button" title="פרטי הספר" aria-label="פרטי הספר" hidden>i</button></div>
     <!-- A library shown, or "כל הספריות": its head is in this bar - where it is, and its tools - a row with the
          rest, not one of its own (library.js: the body's on-shelf / on-all) -->
@@ -1654,7 +1661,7 @@ body:not(.has-book) #btnEditBook, body:not(.has-book) #btnHandoff { display: non
       <div id="empty">
         <div class="empty-card">
           <img src="icons/icon.svg" alt="" width="54" height="54">
-          <h1>קורא ספרים</h1>
+          <h1>Book Reader</h1>
           <p>פתחו ספר EPUB או PDF, או גררו לכאן ספרים ותיקיות. כל תיקייה של ספרים תתווסף כספרייה.</p>
           <div class="row">
             <button class="btn primary" id="emptyOpen" type="button">פתח ספר</button>
@@ -2020,8 +2027,15 @@ body:not(.has-book) #btnEditBook, body:not(.has-book) #btnHandoff { display: non
     </div>
   </details>
   <details id="lookInterface" name="look">
-    <summary><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h3m5 0h10M3 17h10m5 0h3"/><circle cx="8.5" cy="7" r="2.5"/><circle cx="15.5" cy="17" r="2.5"/></svg>ממשק<small>פס ההתקדמות וכלים</small></summary>
+    <summary><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h3m5 0h10M3 17h10m5 0h3"/><circle cx="8.5" cy="7" r="2.5"/><circle cx="15.5" cy="17" r="2.5"/></svg>ממשק<small>שפה, פס ההתקדמות וכלים</small></summary>
     <div class="look-body">
+      <div>
+        <div class="view-label">שפה · Language</div>
+        <div class="choice" id="languageChoice">
+          <button type="button" data-language="he" lang="he">עברית</button>
+          <button type="button" data-language="en" lang="en">English</button>
+        </div>
+      </div>
       <fieldset id="footOptions">
         <legend>פס ההתקדמות</legend>
         <label class="layout-option"><input id="chapterOption" type="checkbox" aria-controls="chapter" checked> שם הפרק</label>
@@ -2425,6 +2439,7 @@ body:not(.has-book) #btnEditBook, body:not(.has-book) #btnHandoff { display: non
 <div id="toast" role="status" hidden></div>
 <input type="file" id="fileInput" accept=".epub,application/epub+zip,.pdf,application/pdf" hidden>
 
+<script src="english.js"></script>
 <script src="inapp.js"></script>
 <script src="vendor/assistant.pack.js"></script>
 <script src="vendor/foliate.js"></script>

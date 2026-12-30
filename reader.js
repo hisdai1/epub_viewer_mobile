@@ -17,6 +17,8 @@
       if (onReading && READING.includes(key)) onReading();
     },
   };
+  const LTR = epvLang.id !== 'he';   // the interface runs from the left (lang.js) - a book has a direction of its own
+
   // the reading settings, from what is kept
   // Flowing text starts in one centred column. Fixed pages keep their spread by default.
   const columnCount = fixed => Number(store.get('epv.columns')) === 1 ? 1
@@ -199,7 +201,7 @@
     $('resumeOption').checked = store.get('epv.resumeHidden') !== '1';
     $('toolsOption').checked = store.get('epv.expanded') === '1';
     $('night').setAttribute('aria-pressed', String(isDark()));
-    $('night').title = $('night').ariaLabel = isDark() ? 'מצב יום' : 'מצב לילה';
+    $('night').title = $('night').ariaLabel = isDark() ? T('מצב יום') : T('מצב לילה');
     const paper = window.mdvLook.palette();
     const preset = paper === 'white' ? (isDark() ? 'night' : 'day') : !isDark() && paper === 'sepia' ? 'sepia' : '';
     for (const b of $('quickPaper').children) b.setAttribute('aria-pressed', String(b.dataset.paper === preset));
@@ -225,6 +227,7 @@
       b.setAttribute('aria-pressed', String(!scrolled && Number(b.dataset.columns) === state.columns));
     }
     for (const b of $('flowSeg').children) b.setAttribute('aria-pressed', String(b.dataset.flow === state.flow));
+    for (const b of $('languageChoice').children) b.setAttribute('aria-pressed', String(b.dataset.language === epvLang.id));
   }
 
   function showPageSize() {
@@ -239,7 +242,7 @@
     b.className = 'swatch';
     b.dataset.paletteSwatch = p.id;
     b.innerHTML = '<i></i>';
-    b.append(p.name);
+    b.append(T(p.name));
     b.addEventListener('click', () => { store.set('mdv.palette', p.id); lookChanged(); });
     $('swatches').append(b);
   }
@@ -254,6 +257,13 @@
     store.set('mdv.theme', b.dataset.theme);
     lookChanged();
   });
+  // Another language is another page: it is loaded again, with the strip and all its tabs - each comes back at its place.
+  $('languageChoice').addEventListener('click', (e) => {
+    const next = e.target.closest('button')?.dataset.language;
+    if (!next || next === epvLang.id || busy()) return;
+    epvLang.choose(next);
+    if (inShell) toShell('reload'); else location.reload();
+  });
   matchMedia('(prefers-color-scheme: dark)').addEventListener('change', lookChanged);
   addEventListener('storage', (e) => { if (e.key?.startsWith('mdv.')) lookChanged(); });
   function setSize(size, remember = true) {
@@ -262,6 +272,7 @@
     renderLook();
     applyBookStyles();
   }
+  if (LTR) { $('sizeOut').before($('sizeDown')); $('sizeOut').after($('sizeUp')); }   // the smaller is on the left in both
   $('sizeDown').addEventListener('click', () => setSize(state.size - 10));
   $('sizeUp').addEventListener('click', () => setSize(state.size + 10));
   $('fontChoice').addEventListener('click', (e) => {
@@ -299,12 +310,12 @@
 
   // ---------- reading in private ----------
   // So that the people around do not see what is read: the headings of the text and its pictures are hidden
-  // (bookCss), and the screen names no book - "קורא ספרים" in the bar, the window's name and the tab's, no
+  // (bookCss), and the screen names no book - "Book Reader" in the bar, the window's name and the tab's, no
   // author, no library and folders, no chapter at the foot, no cover beside the contents. The contents, with
   // the chapters' names, do not open by themselves (they open on a click, as always). Every tab of the strip follows at once (the storage event).
   // The headings: h1-h6, and those a book does not mark as headings (markHeads).
   const HEADS = 'h1, h2, h3, h4, h5, h6, [role~="heading"], [role~="doc-subtitle"], [data-epv-head]';
-  const NEUTRAL_TITLE = 'קורא ספרים';
+  const NEUTRAL_TITLE = 'Book Reader';
   const shownTitle = () => (state.discreet ? NEUTRAL_TITLE : state.title);
   function discreetChanged() {
     if (state.discreet && (tts.track || tts.pending)) ttsStop();
@@ -608,13 +619,13 @@
   // the next start.
   // a library's name on its tab: "ספרייה · <name>" - and "כל הספרים" as it is
   function libTitle(lib) {
-    return lib.virtual ? lib.name : 'ספרייה · ' + lib.name;
+    return lib.virtual ? lib.name : T('ספרייה · {name}', { name: lib.name });
   }
   function tellShell() {
     renderSearchBtn();   // what it searches follows the place shown
     const lib = epvLibrary.current;
     toShell('update', {
-      name: state.book ? shownTitle() : lib ? libTitle(lib) : epvLibrary.allShown ? 'כל הספריות' : state.pending?.title || '',
+      name: state.book ? shownTitle() : lib ? libTitle(lib) : epvLibrary.allShown ? T('כל הספריות') : state.pending?.title || '',
       dirty: editDirty(),
       book: !!state.book,   // the strip takes the colours of the book's page
       address: /^\?(recent|library|libraries)=[^&#]+$/.test(location.search) ? location.search : '',
@@ -630,7 +641,7 @@
   async function pick(kind, options) {
     if (!inShell || !STRIP_PICKS) return window[kind](options);
     const key = 'pick.' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
-    if (!(await idbPut(key, { options }))) throw new DOMException('לא ניתן להעביר את הבקשה לפס הלשוניות', 'UnknownError');
+    if (!(await idbPut(key, { options }))) throw new DOMException(T('לא ניתן להעביר את הבקשה לפס הלשוניות'), 'UnknownError');
     try {
       const answer = await new Promise((resolve) => {
         picking.set(key, resolve);
@@ -638,7 +649,7 @@
       });
       if (answer.error) throw new DOMException(answer.error.message, answer.error.name);
       const kept = await idbGet(key);
-      if (!kept || !kept.result) throw new DOMException('הבחירה לא הגיעה מפס הלשוניות', 'UnknownError');
+      if (!kept || !kept.result) throw new DOMException(T('הבחירה לא הגיעה מפס הלשוניות'), 'UnknownError');
       return kept.result;
     } finally {
       picking.delete(key);
@@ -794,7 +805,7 @@
   // Taken off the lists of the books read last - until the book is read again (library.js keeps the same mark,
   // and sync.js carries it).
   const offContinue = (bookId) => Number(store.get('epv.contOff:' + bookId)) > (Number(store.get('epv.read:' + bookId)) || 0);
-  const OFF_LISTS = 'הסר מ„ספרים אחרונים” — המקום בספר נשמר, והספר יחזור כשתפתח אותו';
+  const OFF_LISTS = T('הסר מ„ספרים אחרונים” — המקום בספר נשמר, והספר יחזור כשתפתח אותו');
   // "היסטוריה" - and the file menu, which a phone has (and a narrow window, as "⋯"): the books opened last, other
   // than this one - and other than those taken off the lists. Each with a × that takes it off the lists (beside
   // the link, not in it).
@@ -841,7 +852,7 @@
       x.className = 'menu-x';
       x.dataset.id = e.id;
       x.title = OFF_LISTS;
-      x.setAttribute('aria-label', 'הסר מהרשימות: ' + e.title);
+      x.setAttribute('aria-label', T('הסר מהרשימות: {title}', { title: e.title }));
       x.textContent = '×';
       row.append(a, x);
       return row;
@@ -936,11 +947,11 @@
     reopening = true;
     try {
       if (await granted(source.handle)) {
-        toast('קובץ הספר השתנה בדיסק — הספר נפתח מחדש, באותו מקום');
+        toast(T('קובץ הספר השתנה בדיסק — הספר נפתח מחדש, באותו מקום'));
         await openWith(() => sourceOf(source.handle));
         return;
       }
-      toast('קובץ הספר השתנה בדיסק. לחיצה בעמוד תפתח אותו מחדש, באותו מקום', 'error');
+      toast(T('קובץ הספר השתנה בדיסק. לחיצה בעמוד תפתח אותו מחדש, באותו מקום'), 'error');
       document.addEventListener('pointerdown', async () => {
         if (state.source !== source || !(await allowRead(source.handle))) return;
         await openWith(() => sourceOf(source.handle));
@@ -953,7 +964,7 @@
   async function openRecentHere(id) {
     const entry = (await recentList()).find((x) => x.id === id);
     if (!entry) {
-      toast('הספר כבר לא ברשימת הספרים האחרונים', 'error');
+      toast(T('הספר כבר לא ברשימת הספרים האחרונים'), 'error');
       return;
     }
     if (!(await allowRead(entry.handle))) { offerReopen(entry); return; }
@@ -979,7 +990,7 @@
   $('reopenGo').addEventListener('click', async () => {
     const entry = state.pending;
     if (!entry) return;
-    if (!(await allowRead(entry.handle))) { toast('לא ניתנה הרשאה לקרוא את הספר', 'error'); return; }
+    if (!(await allowRead(entry.handle))) { toast(T('לא ניתנה הרשאה לקרוא את הספר'), 'error'); return; }
     await openWith(() => sourceOf(entry.handle));
   });
 
@@ -1066,7 +1077,7 @@
     if (!window.showOpenFilePicker && !STRIP_PICKS) { $('fileInput').click(); return; }
     let handle;
     try {
-      [handle] = await pick('showOpenFilePicker', { id: 'epv-book', types: [{ description: 'ספר EPUB או PDF', accept: { 'application/epub+zip': ['.epub'], 'application/pdf': ['.pdf'] } }] });
+      [handle] = await pick('showOpenFilePicker', { id: 'epv-book', types: [{ description: T('ספר EPUB או PDF'), accept: { 'application/epub+zip': ['.epub'], 'application/pdf': ['.pdf'] } }] });
     } catch (e) {
       if (e.name !== 'AbortError') toast(reason(e), 'error');
       return;
@@ -1135,7 +1146,7 @@
     } catch (e) {
       if (leaving) return;
       console.error(e);
-      toast('לא ניתן לפתוח את הספר: ' + reason(e), 'error');
+      toast(T('לא ניתן לפתוח את הספר: {reason}', { reason: reason(e) }), 'error');
     } finally {
       $('loading').hidden = true;
     }
@@ -1151,7 +1162,7 @@
       getSize: (name) => source.getSize(name),
     });
     if (tts.on) ttsStop();
-    if (!book.sections?.length) throw new Error(book.pdf ? 'אין בקובץ עמודים' : 'אין בספר פרקים');
+    if (!book.sections?.length) throw new Error(book.pdf ? T('אין בקובץ עמודים') : T('אין בספר פרקים'));
     endEdit();
 
     closePageSource();
@@ -1265,8 +1276,8 @@
     renderParallel();
     const rtl = book.dir === 'rtl';
     $('progress').dir = rtl ? 'rtl' : 'ltr';
-    $('navLeft').title = rtl ? 'העמוד הבא' : 'העמוד הקודם';
-    $('navRight').title = rtl ? 'העמוד הקודם' : 'העמוד הבא';
+    $('navLeft').title = rtl ? T('העמוד הבא') : T('העמוד הקודם');
+    $('navRight').title = rtl ? T('העמוד הקודם') : T('העמוד הבא');
     $('empty').hidden = true;
     $('btnSide').disabled = false;
     document.body.classList.add('has-book');
@@ -1373,7 +1384,7 @@
     if (!items.length) {
       const p = document.createElement('div');
       p.className = 'toc-empty';
-      p.textContent = 'אין בספר תוכן עניינים.';
+      p.textContent = T('אין בספר תוכן עניינים.');
       toc.append(p);
       return;
     }
@@ -1446,7 +1457,7 @@
     const status = $('searchStatus');
     const list = $('searchResults');
     status.hidden = false;
-    status.textContent = 'מחפש…';
+    status.textContent = T('מחפש…');
     list.hidden = false;
     let count = 0;
     try {
@@ -1458,7 +1469,8 @@
         if (run !== searchRun) return;   // a newer search, or a new book
         if (r === 'done') break;
         if (typeof r.progress === 'number') {
-          status.textContent = 'מחפש… ' + Math.round(r.progress * 100) + '%' + (count ? ' · ' + count + ' עד עכשיו' : '');
+          status.textContent = count ? T('מחפש… {percent}% · {count} עד עכשיו', { percent: Math.round(r.progress * 100), count })
+            : T('מחפש… {percent}%', { percent: Math.round(r.progress * 100) });
           continue;
         }
         if (!r.subitems) continue;
@@ -1468,7 +1480,7 @@
         if (state.book?.pdf) {   // a PDF's: the page, after the part of its contents, if it has one
           let page = -1;
           try { page = state.view.resolveCFI(r.subitems[0].cfi).index; } catch (e) { /* none */ }
-          if (page >= 0) head.textContent = ((r.label || '').trim() ? r.label.trim() + ' · ' : '') + 'עמוד ' + (page + 1);
+          if (page >= 0) head.textContent = [(r.label || '').trim(), T('עמוד {n}', { n: page + 1 })].filter(Boolean).join(' · ');
         }
         list.append(head);
         for (const { cfi, excerpt } of r.subitems) {
@@ -1484,11 +1496,11 @@
         }
       }
     } catch (e) {
-      if (run === searchRun) status.textContent = 'החיפוש נכשל: ' + reason(e);
+      if (run === searchRun) status.textContent = T('החיפוש נכשל: {reason}', { reason: reason(e) });
       return;
     }
     if (run !== searchRun) return;
-    status.textContent = count ? 'נמצאו ' + count : 'לא נמצא';
+    status.textContent = count ? T('נמצאו {count}', { count }) : T('לא נמצא');
     $('replaceOpen').hidden = !count || !canReplace();
     offerNear(query.trim(), run);
   }
@@ -1516,18 +1528,19 @@
   // library there is), shown in this tab with the search ready. With no library at all there is nothing to
   // search, and the button says so.
   let libCount = 0;
-  const searchWhat = () => (state.book ? 'חיפוש בספר' : epvLibrary.current ? 'חיפוש בספרייה'
-    : epvLibrary.allShown || libCount > 1 ? 'חיפוש ספר בכל הספריות' : 'חיפוש ספר בספרייה');
+  const searchWhat = () => (state.book ? T('חיפוש בספר') : epvLibrary.current ? T('חיפוש בספרייה')
+    : epvLibrary.allShown || libCount > 1 ? T('חיפוש ספר בכל הספריות') : T('חיפוש ספר בספרייה'));
   function renderSearchBtn() {
     const b = $('btnSearch');
     b.disabled = !state.book && !epvLibrary.current && !libCount;
-    b.title = b.disabled ? 'חיפוש ספר — אחרי שמוסיפים ספרייה' : searchWhat() + ' (⌘F)';
+    b.title = b.disabled ? T('חיפוש ספר — אחרי שמוסיפים ספרייה') : searchWhat() + ' (⌘F)';
     b.setAttribute('aria-label', searchWhat());
   }
   const focusField = (id) => { $(id).focus(); $(id).select(); };
   async function focusSearch() {
     if (state.book) {
       setSide(true);
+      setPane('toc');   // the box is over the contents
       focusField('searchInput');
       return;
     }
@@ -1623,8 +1636,8 @@
     const speed = readingSpeed();
     const chapter = (time.section * BYTES_PER_UNIT) / speed;
     const book = left / speed;
-    $('timeLeft').textContent = 'בפרק: ' + duration(chapter) + ' · בספר: ' + duration(book);
-    $('timeLeft').title = 'הזמן שנשאר לקרוא, לפי הקצב שלך';
+    $('timeLeft').textContent = T('בפרק: {chapter} · בספר: {book}', { chapter: duration(chapter), book: duration(book) });
+    $('timeLeft').title = T('הזמן שנשאר לקרוא, לפי הקצב שלך');
   }
   // The words of the chapter on the screen, against the bytes of its file (markup and all, as the bytes of the
   // pace are counted): how many words a byte is, in this book. Counted once for each chapter shown.
@@ -1641,12 +1654,13 @@
   }
   function duration(minutes) {
     const m = Math.round(minutes);
-    if (m < 1) return 'פחות מדקה';
-    if (m < 60) return m === 1 ? 'דקה' : m + ' דקות';
+    if (m < 1) return T('פחות מדקה');
+    if (m < 60) return m === 1 ? T('דקה') : T('{m} דקות', { m });
     const h = Math.floor(m / 60);
     const rest = m % 60;
-    const hours = h === 1 ? 'שעה' : h === 2 ? 'שעתיים' : h + ' שעות';
-    return rest ? hours + ' ו־' + (rest === 1 ? 'דקה' : rest + ' דקות') : hours;
+    const hours = h === 1 ? T('שעה') : h === 2 ? T('שעתיים') : T('{h} שעות', { h });
+    const minutesText = rest === 1 ? T('דקה') : T('{m} דקות', { m: rest });
+    return rest ? T('{hours} ו־{minutes}', { hours, minutes: minutesText }) : hours;
   }
 
   // ---------- page N of M ----------
@@ -1762,7 +1776,7 @@
     let text = '';
     if (r && typeof index === 'number') {
       if (view.isFixedLayout) {
-        if (loc.section.total) text = 'עמוד ' + (index + 1) + ' מתוך ' + loc.section.total;
+        if (loc.section.total) text = T('עמוד {page} מתוך {total}', { page: index + 1, total: loc.section.total });
       } else if (pageCount.counts && pageCount.book === state.book && countKey() === pageCount.key
         && state.book.sections[index]?.linear !== 'no') {   // counted for the pages as they are now (and not scrolling)
         const here = Math.max(1, r.pages - 2);
@@ -1774,7 +1788,7 @@
           total += n;
         });
         const page = before + Math.min(here, Math.max(1, r.page));
-        text = ((r.heads?.length || 1) > 1 ? 'דף ' : 'עמוד ') + page + ' מתוך ' + total;
+        text = (r.heads?.length || 1) > 1 ? T('דף {page} מתוך {total}', { page, total }) : T('עמוד {page} מתוך {total}', { page, total });
       }
     }
     $('pageOf').textContent = text;
@@ -1887,7 +1901,7 @@
   const blue = window.epvBlue;
   const synth = () => (ownVoice() ? blue : window.speechSynthesis);
   function ttsLang() {
-    const lang = ([].concat(state.book?.metadata?.language || [])[0] || 'he').toLowerCase().split('-')[0];
+    const lang = ([].concat(state.book?.metadata?.language || [])[0] || epvLang.id).toLowerCase().split('-')[0];
     return lang === 'iw' ? 'he' : lang;
   }
   function ttsVoices() {
@@ -2169,8 +2183,8 @@
   function renderListen() {
     if (tts.on) return;
     const on = !!heardSpot();
-    $('listenText').textContent = on ? 'המשך ההקראה' : 'הקראה';
-    $('btnTts').title = on ? 'המשך ההקראה מהמקום שבו נעצרה' : 'הקראה';
+    $('listenText').textContent = on ? T('המשך ההקראה') : T('הקראה');
+    $('btnTts').title = on ? T('המשך ההקראה מהמקום שבו נעצרה') : T('הקראה');
   }
   // The lock screen, a headset and a car's buttons: what is heard, and going back in it.
   const media = navigator.mediaSession;
@@ -2344,12 +2358,12 @@
       releaseTrack();
       if (!tts.device && !synth()) {
         ttsStop();
-        toast('אי אפשר לנגן את השמע שבספר. בדקו את קובץ הספר.', 'error');
+        toast(T('אי אפשר לנגן את השמע שבספר. בדקו את קובץ הספר.'), 'error');
         return;
       }
       renderTts();
       if (!tts.device) ttsSpeak(tts.i, tts.offset);
-      toast('השמע שבפרק לא זמין. ההקראה תשתמש בקול המכשיר.');
+      toast(T('השמע שבפרק לא זמין. ההקראה תשתמש בקול המכשיר.'));
     };
     return audio;
   }
@@ -2405,7 +2419,7 @@
       tts.paused = true;
       tts.pausedAt = Infinity;   // nothing was heard yet
       renderTts();
-      toast('השמע לא התחיל. לחצו על ״המשך״ כדי לנסות שוב.', 'error');
+      toast(T('השמע לא התחיל. לחצו על ״המשך״ כדי לנסות שוב.'), 'error');
     });
   }
   function seekTrack(track, cue) {
@@ -2417,9 +2431,9 @@
     keepHeard(true);
     releaseTrack();
     ttsMark(null);
-    if (tts.sleep === 'chapter') { ttsStop(); toast('שעון השינה עצר את ההקראה בסוף הפרק'); return; }
+    if (tts.sleep === 'chapter') { ttsStop(); toast(T('שעון השינה עצר את ההקראה בסוף הפרק')); return; }
     const next = state.book.sections.findIndex((sec, k) => k > tts.section && sec.linear !== 'no');
-    if (next < 0) { store.set(heardKey(), null); ttsStop(); toast('ההקראה הגיעה לסוף הספר'); return; }
+    if (next < 0) { store.set(heardKey(), null); ttsStop(); toast(T('ההקראה הגיעה לסוף הספר')); return; }
     const here = state.view.renderer.getContents().find((c) => state.docs.get(c.doc) === next);
     if (here) { beginChapter(here.doc); return; }   // the reader went ahead to it: no load to wait for
     tts.away = false;
@@ -2446,7 +2460,7 @@
     tts.unnamed = !voice;
     const u = new (own ? blue.Utterance : SpeechSynthesisUtterance)(speech.text.slice(offset));
     try { if (voice) u.voice = voice; } catch (e) { /* not one of the browser's voices */ }
-    u.lang = voice?.lang || [].concat(state.book?.metadata?.language || [])[0] || 'he-IL';
+    u.lang = voice?.lang || [].concat(state.book?.metadata?.language || [])[0] || epvLang.locale;
     u.rate = Number(store.get('epv.rate')) || 1;
     u.addEventListener('boundary', (e) => {
       if (tts.utter === u && !tts.paused && e.name !== 'sentence') ttsWord(tts.speech, offset + e.charIndex, e.charLength);
@@ -2462,7 +2476,7 @@
       if (tts.paused || own) tts.utter = null;
       if (!own) return;
       tts.failed = true;
-      toast(`הקול של ${voice.name} לא נטען. ההקראה ממשיכה בקול המכשיר. אפשר לבחור בו שוב ברשימת הקולות.`, 'error');
+      toast(T('הקול של {name} לא נטען. ההקראה ממשיכה בקול המכשיר. אפשר לבחור בו שוב ברשימת הקולות.', { name: voice.name }), 'error');
       renderTts();
       if (!tts.paused) ttsSpeak(tts.i, tts.offset);
     });
@@ -2480,7 +2494,7 @@
   }
   // The first words wait some seconds for the voice itself, and then it stays loaded while one listens.
   function tellLoading() {
-    if (tts.on && tts.utter instanceof blue.Utterance && blue.state === 'loading') toast(`טוען את הקול של ${tts.utter.voice.name}…`, 'wait');
+    if (tts.on && tts.utter instanceof blue.Utterance && blue.state === 'loading') toast(T('טוען את הקול של {name}…', { name: tts.utter.voice.name }), 'wait');
     else toastOff();
   }
   // the sleep timer: after some minutes, or at the end of the chapter, the reading stops
@@ -2488,7 +2502,7 @@
   function setSleep(value) {
     clearTimeout(sleepTimer);
     tts.sleep = value || '';
-    if (/^\d+$/.test(tts.sleep)) sleepTimer = setTimeout(() => { ttsStop(); toast('שעון השינה עצר את ההקראה'); }, Number(tts.sleep) * 60000);
+    if (/^\d+$/.test(tts.sleep)) sleepTimer = setTimeout(() => { ttsStop(); toast(T('שעון השינה עצר את ההקראה')); }, Number(tts.sleep) * 60000);
   }
   // from a paragraph, from a place heard before, or from the page
   function ttsStart(fromEl, from) {
@@ -2563,15 +2577,16 @@
           seekTrack(track, cue);
           return;
         }
-      } else if (synth()) toast(`השמע שבפרק לא זמין. ההקראה תשתמש ב${ownVoice() ? 'קול של ' + ownVoice().name : 'קול המכשיר'}.`);
+      } else if (synth()) toast(ownVoice() ? T('השמע שבפרק לא זמין. ההקראה תשתמש בקול של {name}.', { name: ownVoice().name })
+        : T('השמע שבפרק לא זמין. ההקראה תשתמש בקול המכשיר.'));
     }
-    if (!synth()) { ttsStop(); toast('אין שמע זמין לפרק הזה והדפדפן לא תומך בהקראה', 'error'); return; }
+    if (!synth()) { ttsStop(); toast(T('אין שמע זמין לפרק הזה והדפדפן לא תומך בהקראה'), 'error'); return; }
     renderTts();
-    if (!ttsVoice()) toast('לא נמצא קול להקראה במכשיר');
+    if (!ttsVoice()) toast(T('לא נמצא קול להקראה במכשיר'));
     // a book recorded in part: said once, where the recording is missing, and not again in the chapters after it
     else if (state.recordings.length && !state.discreet && !tts.told && !ownVoice() && !narrators(section).length) {
       tts.told = true;
-      toast('לפרק הזה אין הקלטה. ההקראה תשתמש בקול המכשיר.');
+      toast(T('לפרק הזה אין הקלטה. ההקראה תשתמש בקול המכשיר.'));
     }
     ttsSpeak(from, offset);
   }
@@ -2647,12 +2662,12 @@
     renderTts();
   }
   function renderTts() {
-    $('ttsPause').textContent = tts.paused ? 'המשך' : 'השהה';
+    $('ttsPause').textContent = tts.paused ? T('המשך') : T('השהה');
     $('ttsPause').toggleAttribute('data-paused', tts.paused);
     $('ttsRate').value = store.get('epv.rate') || '1';
     $('ttsPrev').disabled = $('ttsNext').disabled = $('ttsVoice').disabled = !!tts.pending;
     if (tts.pending) {
-      $('ttsVoice').replaceChildren(new Option('טוען שמע…'));
+      $('ttsVoice').replaceChildren(new Option(T('טוען שמע…')));
       return;
     }
     const voices = ttsVoices();
@@ -2662,7 +2677,7 @@
     const book = tts.track ? narrators(state.book.sections[tts.section]) : [];
     const made = ownVoices().filter((v) => !book.some((b) => b.name === v.name));   // recorded in this chapter: once, the recording
     if (!made.length && book.length < 2) {
-      if (book.length) mine.unshift(new Option('שמע מהספר', 'epv:book', false, !tts.device));
+      if (book.length) mine.unshift(new Option(T('שמע מהספר'), 'epv:book', false, !tts.device));
       $('ttsVoice').replaceChildren(...mine);
       return;
     }
@@ -2674,10 +2689,10 @@
       return options.length ? [g] : [];
     };
     const named = (gender) => [...book.filter((v) => (/^(?:fe)?male$/.test(v.gender) ? v.gender : '') === gender)
-      .map((v) => new Option(v.name || 'שמע מהספר', 'epv:book:' + v.name, false, !tts.device && v.name === tts.track.name)),
+      .map((v) => new Option(v.name || T('שמע מהספר'), 'epv:book:' + v.name, false, !tts.device && v.name === tts.track.name)),
     ...made.filter((v) => v.gender === gender).map(choice)];
-    $('ttsVoice').replaceChildren(...group('קולות הספר', named('')), ...group('קולות של גברים', named('male')),
-      ...group('קולות של נשים', named('female')), ...group('קולות המכשיר', mine));
+    $('ttsVoice').replaceChildren(...group(T('קולות הספר'), named('')), ...group(T('קולות של גברים'), named('male')),
+      ...group(T('קולות של נשים'), named('female')), ...group(T('קולות המכשיר'), mine));
   }
   $('btnTts').addEventListener('click', () => (tts.on ? ttsStop() : ttsGo()));
   $('listen').addEventListener('click', ttsGo);
@@ -2721,7 +2736,7 @@
   });
   $('ttsSleep').addEventListener('change', () => {
     setSleep($('ttsSleep').value);
-    if (tts.sleep) toast(tts.sleep === 'chapter' ? 'ההקראה תיעצר בסוף הפרק' : 'ההקראה תיעצר בעוד ' + $('ttsSleep').selectedOptions[0].textContent);
+    if (tts.sleep) toast(tts.sleep === 'chapter' ? T('ההקראה תיעצר בסוף הפרק') : T('ההקראה תיעצר בעוד {time}', { time: $('ttsSleep').selectedOptions[0].textContent }));
   });
   window.speechSynthesis?.addEventListener?.('voiceschanged', () => {
     if (!tts.on) return;
@@ -2920,8 +2935,8 @@
     $('bubbleAsk').hidden = !askAtHand();
     // words already marked: the bar offers to delete the mark, not to mark them again
     bubbleMarks = marksAt(doc, null, 0, range);
-    $('bubbleMarkLabel').textContent = bubbleMarks.length ? 'מחק סימון' : 'סמן';
-    $('bubbleMark').title = bubbleMarks.length ? (bubbleMarks.length === 1 ? 'מחיקת הסימון של המילים האלה' : 'מחיקת ' + bubbleMarks.length + ' הסימונים שהמילים האלה בהם') : 'סימון בצבע';
+    $('bubbleMarkLabel').textContent = bubbleMarks.length ? T('מחק סימון') : T('סמן');
+    $('bubbleMark').title = bubbleMarks.length ? (bubbleMarks.length === 1 ? T('מחיקת הסימון של המילים האלה') : T('מחיקת {n} הסימונים שהמילים האלה בהם', { n: bubbleMarks.length })) : T('סימון בצבע');
     b.hidden = false;
     const x = Math.min(innerWidth - b.offsetWidth / 2 - 8, Math.max(b.offsetWidth / 2 + 8, frame.left + rect.left + Math.min(rect.width, 160) / 2));
     const y = Math.max(b.offsetHeight + 56, frame.top + rect.top - 8);
@@ -2990,7 +3005,7 @@
     const goal = Number(store.get('epv.goal')) || 0;
     if (goal && (epvSync.allStats().days[key]?.t || 0) >= goal * 60 && store.get('epv.goalSaid') !== key) {
       store.set('epv.goalSaid', key);
-      toast('הגעת ליעד היומי: ' + epvCard.readingTime(goal * 60) + ' של קריאה היום');
+      toast(T('הגעת ליעד היומי: {time} של קריאה היום', { time: epvCard.readingTime(goal * 60) }));
     }
   }
   function pushStats() {
@@ -3008,7 +3023,7 @@
   // The window: a row of figures (today, the last 7 and 30 days, days in a row, all), the minutes of each of
   // the last 14 days as columns - one series, so no legend; each column says its day and minutes on hover
   // and on keyboard focus, and the same numbers are in a table - and the books of the last 7 days.
-  const minutesText = (sec) => epvCard.readingTime(sec) || 'אין';
+  const minutesText = (sec) => epvCard.readingTime(sec) || T('אין');
   // the bar at the top of a window that scrolls (the statistics, all the marks), as in the book's card: the close
   // button always; once the window's title has scrolled away, the title too. Gives back its check, for an open.
   function topBar(dialog, bar, title) {
@@ -3038,7 +3053,7 @@
     $('goalMeter').hidden = !goal;
     const todaySec = stats.days[dayKey(today)]?.t || 0;
     $('goalFill').style.width = goal ? Math.min(100, (todaySec / (goal * 60)) * 100) + '%' : '0';
-    $('goalText').textContent = goal ? (todaySec >= goal * 60 ? 'הגעת ליעד היום' : 'היום ' + minutesText(todaySec) + ' מתוך ' + epvCard.readingTime(goal * 60)) : '';
+    $('goalText').textContent = goal ? (todaySec >= goal * 60 ? T('הגעת ליעד היום') : T('היום {time} מתוך {goal}', { time: minutesText(todaySec), goal: epvCard.readingTime(goal * 60) })) : '';
     const all = Object.values(stats.days).reduce((a, d) => a + d.t, 0);
     const kpi = (label, value) => {
       const el = document.createElement('div');
@@ -3053,11 +3068,11 @@
       return el;
     };
     $('statsKpis').replaceChildren(
-      kpi('היום', minutesText(sum(1))),
-      kpi('7 הימים האחרונים', minutesText(sum(7))),
-      kpi('30 הימים האחרונים', minutesText(sum(30))),
-      kpi(goal ? 'ימים ברצף ביעד' : 'ימים ברצף', streak === 1 ? 'יום אחד' : streak + ' ימים'),
-      kpi('בסך הכל', minutesText(all)),
+      kpi(T('היום'), minutesText(sum(1))),
+      kpi(T('7 הימים האחרונים'), minutesText(sum(7))),
+      kpi(T('30 הימים האחרונים'), minutesText(sum(30))),
+      kpi(goal ? T('ימים ברצף ביעד') : T('ימים ברצף'), streak === 1 ? T('יום אחד') : T('{streak} ימים', { streak })),
+      kpi(T('בסך הכל'), minutesText(all)),
     );
 
     // the columns: the last 14 days, the oldest first (from the start side)
@@ -3069,8 +3084,8 @@
     const max = Math.max(...days.map((x) => x.min));
     const step = max <= 10 ? 5 : max <= 30 ? 10 : max <= 60 ? 15 : max <= 120 ? 30 : 60;
     const top = Math.max(step, Math.ceil(Math.max(max, goal) / step) * step);
-    const label = (d) => d.toLocaleDateString('he-IL', { day: 'numeric', month: 'numeric' });
-    const long = (d) => d.toLocaleDateString('he-IL', { weekday: 'long', day: 'numeric', month: 'long' });
+    const label = (d) => d.toLocaleDateString(epvLang.locale, { day: 'numeric', month: 'numeric' });
+    const long = (d) => d.toLocaleDateString(epvLang.locale, { weekday: 'long', day: 'numeric', month: 'long' });
     const axis = document.createElement('div');
     axis.className = 'chart-axis';
     axis.setAttribute('aria-hidden', 'true');
@@ -3079,7 +3094,7 @@
     for (let v = 0; v <= top; v += step) {
       const t = document.createElement('span');
       t.style.bottom = (v / top) * 100 + '%';
-      t.textContent = v + (v ? '′' : '');
+      t.textContent = v + (v ? (LTR ? ' min' : '′') : '');
       axis.append(t);
       if (v) {
         const g = document.createElement('div');
@@ -3093,7 +3108,7 @@
       line.className = 'chart-goal';
       line.style.bottom = (goal / top) * 100 + '%';
       const t = document.createElement('span');
-      t.textContent = 'יעד';
+      t.textContent = T('יעד');
       line.append(t);
       plot.append(line);
     }
@@ -3101,7 +3116,7 @@
       const col = document.createElement('div');
       col.className = 'chart-col' + (x.key === dayKey(today) ? ' today' : '');
       col.tabIndex = 0;
-      const said = long(x.d) + ': ' + (x.min ? (x.min === 1 ? 'דקה' : x.min + ' דקות') : 'לא קראת');
+      const said = long(x.d) + ': ' + (x.min ? (x.min === 1 ? T('דקה') : T('{m} דקות', { m: x.min })) : T('לא קראת'));
       col.setAttribute('aria-label', said);
       col.dataset.tip = said;
       const bar = document.createElement('div');
@@ -3113,7 +3128,7 @@
       col.append(bar, dl);
       plot.append(col);
     }
-    $('statsChart').setAttribute('aria-label', 'דקות קריאה בכל אחד מ־14 הימים האחרונים');
+    $('statsChart').setAttribute('aria-label', T('דקות קריאה בכל אחד מ־14 הימים האחרונים'));
     $('statsChart').replaceChildren(axis, plot);
     $('statsTable').tBodies[0].replaceChildren(...days.slice().reverse().map((x) => {
       const tr = document.createElement('tr');
@@ -3145,11 +3160,11 @@
       time.textContent = minutesText(t);
       li.append(name, meter, time);
       return li;
-    }) : [Object.assign(document.createElement('li'), { className: 'stats-empty', textContent: 'עוד לא נמדד זמן קריאה בשבוע הזה.' })]));
+    }) : [Object.assign(document.createElement('li'), { className: 'stats-empty', textContent: T('עוד לא נמדד זמן קריאה בשבוע הזה.') })]));
     renderCalendar(stats, today);
     const wpm = Number(store.get('epv.wpm')) || 0;
-    $('statsPace').replaceChildren(Object.assign(document.createElement('b'), { textContent: 'הקצב שלך: ' }),
-      wpm ? 'כ־' + Math.round(wpm / 5) * 5 + ' מילים בדקה' : 'עוד לא נמדד');
+    $('statsPace').replaceChildren(Object.assign(document.createElement('b'), { textContent: T('הקצב שלך: ') }),
+      wpm ? T('כ־{n} מילים בדקה', { n: Math.round(wpm / 5) * 5 }) : T('עוד לא נמדד'));
     if (!$('statsDialog').open) $('statsDialog').showModal();
     statsBar();
   }
@@ -3166,13 +3181,13 @@
     if (!calMonth || !$('statsDialog').open) calMonth = new Date(now.getFullYear(), now.getMonth(), 1);
     const y = calMonth.getFullYear();
     const m = calMonth.getMonth();
-    $('calTitle').textContent = calMonth.toLocaleDateString('he-IL', { month: 'long', year: 'numeric' });
+    $('calTitle').textContent = calMonth.toLocaleDateString(epvLang.locale, { month: 'long', year: 'numeric' });
     $('calNext').disabled = y === now.getFullYear() && m === now.getMonth();
     const oldest = Object.keys(stats.days).sort()[0];
     $('calPrev').disabled = !oldest || oldest >= dayKey(calMonth);
-    $('statsCal').setAttribute('aria-label', 'דקות קריאה בכל יום של ' + $('calTitle').textContent);
+    $('statsCal').setAttribute('aria-label', T('דקות קריאה בכל יום של {month}', { month: $('calTitle').textContent }));
     const cells = [];
-    for (const w of ['א׳', 'ב׳', 'ג׳', 'ד׳', 'ה׳', 'ו׳', 'ש׳']) cells.push(Object.assign(document.createElement('div'), { className: 'cal-wd', textContent: w }));
+    for (const w of epvLang.weekdays) cells.push(Object.assign(document.createElement('div'), { className: 'cal-wd', textContent: w }));
     for (let i = 0; i < calMonth.getDay(); i++) cells.push(document.createElement('div'));
     const days = new Date(y, m + 1, 0).getDate();
     for (let n = 1; n <= days; n++) {
@@ -3187,8 +3202,8 @@
       c.dataset.key = key;
       if (d <= now) {
         c.tabIndex = 0;
-        const said = d.toLocaleDateString('he-IL', { weekday: 'long', day: 'numeric', month: 'long' }) + ': '
-          + (min ? (min === 1 ? 'דקה' : min + ' דקות') : 'לא קראת');
+        const said = d.toLocaleDateString(epvLang.locale, { weekday: 'long', day: 'numeric', month: 'long' }) + ': '
+          + (min ? (min === 1 ? T('דקה') : T('{m} דקות', { m: min })) : T('לא קראת'));
         c.setAttribute('aria-label', said);
       }
       cells.push(c);
@@ -3263,11 +3278,12 @@
       $(note).textContent = text;
     };
     offer('clearRecent', 'clearRecentNote', books > 0, books
-      ? (books === 1 ? 'ספר אחד' : books + ' ספרים') + ' ברשימת "ספרים אחרונים". ספר שתפתח שוב יחזור לרשימה.'
-      : 'הרשימה ריקה');
-    offer('clearStats', 'clearStatsNote', timed, timed
-      ? 'זמן הקריאה של כל יום ושל כל ספר' + (seconds >= 60 ? ' — ' + epvCard.readingTime(seconds) + ' בסך הכל' : '') + (elsewhere ? ', בכל המחשבים' : ', במחשב הזה')
-      : 'עוד לא נמדד זמן קריאה');
+      ? (books === 1 ? T('ספר אחד ברשימת "ספרים אחרונים". ספר שתפתח שוב יחזור לרשימה.') : T('{books} ספרים ברשימת "ספרים אחרונים". ספר שתפתח שוב יחזור לרשימה.', { books }))
+      : T('הרשימה ריקה'));
+    const time = seconds >= 60 ? epvCard.readingTime(seconds) : '';
+    offer('clearStats', 'clearStatsNote', timed, !timed ? T('עוד לא נמדד זמן קריאה')
+      : elsewhere ? (time ? T('זמן הקריאה של כל יום ושל כל ספר — {time} בסך הכל, בכל המחשבים', { time }) : T('זמן הקריאה של כל יום ושל כל ספר, בכל המחשבים'))
+      : time ? T('זמן הקריאה של כל יום ושל כל ספר — {time} בסך הכל, במחשב הזה', { time }) : T('זמן הקריאה של כל יום ושל כל ספר, במחשב הזה'));
     clearChosen();
     $('clearDialog').returnValue = '';
     $('clearDialog').showModal();
@@ -3295,11 +3311,14 @@
   $('clearDialog').addEventListener('close', async () => {
     if ($('clearDialog').returnValue !== 'clear') return;
     const done = [];
-    if ($('clearRecent').checked) { await clearRecent(); done.push('הספרים האחרונים'); }
-    if ($('clearStats').checked) { clearStats(); done.push('סטטיסטיקת הקריאה'); }
+    if ($('clearRecent').checked) { await clearRecent(); done.push('recent'); }
+    if ($('clearStats').checked) { clearStats(); done.push('stats'); }
     homeResume();
     epvLibrary.render();
-    if (done.length) toast('ההיסטוריה נוקתה: ' + done.join(' ו'));
+    if (done.length) {
+      toast(done.length > 1 ? T('ההיסטוריה נוקתה: הספרים האחרונים וסטטיסטיקת הקריאה')
+        : done[0] === 'recent' ? T('ההיסטוריה נוקתה: הספרים האחרונים') : T('ההיסטוריה נוקתה: סטטיסטיקת הקריאה'));
+    }
   });
   $('clearDialog').addEventListener('click', (e) => { if (e.target === $('clearDialog')) $('clearDialog').close(); });
 
@@ -3326,7 +3345,7 @@
     }
     if (cfi) state.view.goTo(cfi);
     else if (j.frac >= 0 && j.frac <= 1) state.view.goToFraction(j.frac);
-    else if (j.query) toast('המילים לא נמצאו בספר', 'error');
+    else if (j.query) toast(T('המילים לא נמצאו בספר'), 'error');
   }
   async function firstHit(query) {
     for await (const r of state.view.search({ query, matchCase: false, matchDiacritics: false, matchWholeWords: false })) {
@@ -3341,7 +3360,7 @@
   // first, while the click that asked for the book still counts: the tab that opens it then has it, and does
   // not stop at "לפתוח את „…”?" - one click, not two.
   async function openAt(handle, info, cfi, query, frac) {
-    if (!(await allowRead(handle))) { toast('לא ניתנה הרשאה לקרוא את הספר', 'error'); return; }
+    if (!(await allowRead(handle))) { toast(T('לא ניתנה הרשאה לקרוא את הספר'), 'error'); return; }
     if (cfi || query || frac != null) setJump(info.bookId, cfi, query, 0, frac);
     if (state.book && (await sameEntry(handle, state.source?.handle))) { takeJump(); return; }
     if (inShell || state.book) {
@@ -3400,7 +3419,7 @@
     for (const ch of key) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
     daily = list[h % list.length];
     $('dailyQuote').textContent = daily.text;
-    $('dailyNote').textContent = daily.note ? (daily.kind === 'ask' ? 'לתרגום: ' : '') + daily.note : '';
+    $('dailyNote').textContent = !daily.note ? '' : daily.kind === 'ask' ? T('לתרגום: {note}', { note: daily.note }) : daily.note;
     $('dailyNote').hidden = !daily.note;
     $('dailyBook').textContent = (store.get('epv.title:' + daily.bookId) || '') + (daily.chapter ? ' · ' + daily.chapter : '');
   }
@@ -3419,26 +3438,26 @@
       b.marks.push(m);
       b.newest = Math.max(b.newest, m.at || 0);
     }
-    const books = [...byBook.values()].sort((a, b) => b.newest - a.newest || a.title.localeCompare(b.title, 'he'));
+    const books = [...byBook.values()].sort((a, b) => b.newest - a.newest || a.title.localeCompare(b.title, epvLang.id));
     const inBooks = new Set(all.map((m) => m.bookId)).size;
-    $('marksNote').textContent = all.length
-      ? (all.length === 1 ? 'סימון אחד' : all.length + ' סימונים') + ' ב' + (inBooks === 1 ? 'ספר אחד' : '־' + inBooks + ' ספרים')
-        + '. לחיצה על סימון פותחת את הספר בדיוק שם.'
-      : 'אין עדיין סימונים. בתוך ספר מסמנים טקסט ולוחצים "סמן" או "הערה".';
+    $('marksNote').textContent = all.length === 1 ? T('סימון אחד בספר אחד. לחיצה על סימון פותחת את הספר בדיוק שם.')
+      : all.length && inBooks === 1 ? T('{n} סימונים בספר אחד. לחיצה על סימון פותחת את הספר בדיוק שם.', { n: all.length })
+      : all.length ? T('{n} סימונים ב־{books} ספרים. לחיצה על סימון פותחת את הספר בדיוק שם.', { n: all.length, books: inBooks })
+      : T('אין עדיין סימונים. בתוך ספר מסמנים טקסט ולוחצים "סמן" או "הערה".');
     $('daily').hidden = !all.length || !!q;
     $('marksSearch').parentElement.hidden = !all.length;
     const CFI = foliate.CFI;
     const order = (a, b) => { try { return CFI.compare(a.cfi, b.cfi); } catch (e) { return 0; } };
-    $('marksAll').replaceChildren(...(q && !books.length ? [Object.assign(document.createElement('p'), { className: 'marks-empty', textContent: 'לא נמצא סימון עם המילים האלה.' })] : []),
+    $('marksAll').replaceChildren(...(q && !books.length ? [Object.assign(document.createElement('p'), { className: 'marks-empty', textContent: T('לא נמצא סימון עם המילים האלה.') })] : []),
       ...books.map((b) => {
         const sec = document.createElement('section');
         sec.className = 'marks-book';
         const h = document.createElement('h3');
         h.dir = 'auto';
         const name = document.createElement('span');
-        name.textContent = b.title || 'ספר בלי שם';
+        name.textContent = b.title || T('ספר בלי שם');
         const n = document.createElement('small');
-        n.textContent = b.marks.length === 1 ? 'סימון אחד' : b.marks.length + ' סימונים';
+        n.textContent = b.marks.length === 1 ? T('סימון אחד') : T('{n} סימונים', { n: b.marks.length });
         h.append(name, n);
         sec.append(h, ...b.marks.sort(order).map((m) => {
           const item = document.createElement('button');
@@ -3446,7 +3465,7 @@
           item.className = 'mark-item';
           item.dataset.book = m.bookId;
           item.dataset.cfi = m.cfi;
-          item.title = 'פתח את הספר במקום הזה';
+          item.title = T('פתח את הספר במקום הזה');
           item.style.setProperty('--mark', MARK_COLORS[m.kind] || MARK_COLORS.mark);
           const quote = document.createElement('q');
           quote.dir = 'auto';
@@ -3455,7 +3474,7 @@
           if (m.note) {
             const note = document.createElement('small');
             note.dir = 'auto';
-            note.textContent = (m.kind === 'ask' ? 'לתרגום: ' : '') + m.note;
+            note.textContent = (m.kind === 'ask' ? T('לתרגום: ') : '') + m.note;
             item.append(note);
           }
           if (m.chapter) {
@@ -3468,7 +3487,7 @@
           row.className = 'marks-row';
           const del = $('dailyDelete').cloneNode(true);
           del.removeAttribute('id');
-          del.setAttribute('aria-label', 'מחיקת הסימון „' + m.text.slice(0, 60) + '”');
+          del.setAttribute('aria-label', T('מחיקת הסימון „{text}”', { text: m.text.slice(0, 60) }));
           del.addEventListener('click', () => deleteListedMark(m, del));
           row.append(item, del);
           return row;
@@ -3489,7 +3508,7 @@
   // book opens at once - not in a tab that asks again
   async function goToMark(bookId, cfi) {
     const found = await handleOf(bookId);
-    if (!found) { toast('הספר של הסימון לא נמצא — לא ברשימת הספרים האחרונים ולא בספרייה', 'error'); return; }
+    if (!found) { toast(T('הספר של הסימון לא נמצא — לא ברשימת הספרים האחרונים ולא בספרייה'), 'error'); return; }
     if ($('marksDialog').open) $('marksDialog').close();
     await openAt(found.handle, found.info, cfi);
   }
@@ -3509,9 +3528,9 @@
   $('dailyGo').addEventListener('click', () => { if (daily) goToMark(daily.bookId, daily.cfi); });
   $('dailyDelete').addEventListener('click', () => { if (daily) deleteListedMark(daily, $('dailyDelete')); });
   function deleteListedMark(m, button) {
-    const what = m.note ? 'את הסימון ואת ההערה המצורפת' : 'את הסימון';
+    const what = m.note ? T('את הסימון ואת ההערה המצורפת') : T('את הסימון');
     const quote = m.text.length > 100 ? m.text.slice(0, 100) + '…' : m.text;
-    if (!confirm('למחוק ' + what + ' מהקורא?\n„' + quote + '”')) return;
+    if (!confirm(T('למחוק {what} מהקורא?\n„{quote}”', { what, quote }))) return;
     const index = [...$('marksAll').querySelectorAll('.delete-mark')].indexOf(button);
     removeMark(m.cfi, m.bookId);
     renderAllMarks();
@@ -3534,25 +3553,25 @@
       const b = document.createElement('button');
       b.type = 'button';
       b.className = 'btn';
-      b.textContent = 'לבדוק אם יש שאלות מפרוייקט התרגום-לוח הבקרה';
+      b.textContent = T('לבדוק אם יש שאלות מפרוייקט התרגום-לוח הבקרה');
       b.addEventListener('click', async () => { if (await allowRead(root)) renderQuestions(); });
       list.replaceChildren(b);
-      $('questionsTitle').textContent = 'שאלות מפרוייקט התרגום-לוח הבקרה';
+      $('questionsTitle').textContent = T('שאלות מפרוייקט התרגום-לוח הבקרה');
       return;
     }
     // renamed or moved on the disk: Chrome finds the folder kept no more (library.js: gone) - said, and connected again
     if (await epvLibrary.gone(root)) {
-      $('questionsTitle').textContent = 'התיקייה של פרוייקט התרגום-לוח הבקרה לא נמצאה';
+      $('questionsTitle').textContent = T('התיקייה של פרוייקט התרגום-לוח הבקרה לא נמצאה');
       const say = document.createElement('p');
       say.className = 'q-lost';
-      say.textContent = 'אולי השם שלה שונה, או שהיא הועברה. חבר אותה במקום שבו היא עכשיו, כדי לראות את השאלות שלו ולשמור בו את התיקונים בספרים שלו.';
+      say.textContent = T('אולי השם שלה שונה, או שהיא הועברה. חבר אותה במקום שבו היא עכשיו, כדי לראות את השאלות שלו ולשמור בו את התיקונים בספרים שלו.');
       const b = document.createElement('button');
       b.type = 'button';
       b.className = 'btn';
-      b.textContent = 'חבר שוב את פרוייקט התרגום-לוח הבקרה…';
+      b.textContent = T('חבר שוב את פרוייקט התרגום-לוח הבקרה…');
       b.addEventListener('click', async () => {
         if (!(await pickCt())) return;
-        toast('פרוייקט התרגום-לוח הבקרה מחובר שוב');
+        toast(T('פרוייקט התרגום-לוח הבקרה מחובר שוב'));
         renderQuestions();
       });
       list.replaceChildren(say, b);
@@ -3561,7 +3580,7 @@
     let qs = [];
     try { qs = await epvCT.questions(root); } catch (e) { /* the folder moved */ }
     $('questions').hidden = !qs.length;
-    $('questionsTitle').textContent = 'שאלות שממתינות לך מפרוייקט התרגום-לוח הבקרה (' + qs.length + ')';
+    $('questionsTitle').textContent = T('שאלות שממתינות לך מפרוייקט התרגום-לוח הבקרה ({n})', { n: qs.length });
     list.replaceChildren(...qs.map(({ slug, title, note }) => {
       const card = document.createElement('article');
       card.className = 'q-card';
@@ -3578,15 +3597,15 @@
       const mine = document.createElement('p');
       mine.className = 'q-mine';
       mine.dir = 'auto';
-      mine.textContent = 'ההערה שלך: ' + (note.note || (note.want ? 'נוסח מוצע: ' + note.want : ''));
+      mine.textContent = !note.note && note.want ? T('ההערה שלך: נוסח מוצע: {want}', { want: note.want }) : T('ההערה שלך: {note}', { note: note.note || '' });
       const ask = document.createElement('p');
       ask.className = 'q-ask';
       ask.dir = 'auto';
       ask.textContent = note.reply || '';
       const answer = document.createElement('textarea');
       answer.rows = 2;
-      answer.placeholder = 'התשובה שלך';
-      answer.setAttribute('aria-label', 'התשובה שלך על ' + title);
+      answer.placeholder = T('התשובה שלך');
+      answer.setAttribute('aria-label', T('התשובה שלך על {title}', { title }));
       answer.addEventListener('keydown', (e) => e.stopPropagation());
       const acts = document.createElement('div');
       acts.className = 'q-actions';
@@ -3594,12 +3613,12 @@
       send.type = 'button';
       send.className = 'btn primary';
       send.dataset.act = 'send';
-      send.textContent = 'שלח תשובה';
+      send.textContent = T('שלח תשובה');
       const open = document.createElement('button');
       open.type = 'button';
       open.className = 'btn';
       open.dataset.act = 'open';
-      open.textContent = 'פתח בספר';
+      open.textContent = T('פתח בספר');
       acts.append(send, open);
       card.append(book, quote, mine, ask, answer, acts);
       return card;
@@ -3616,8 +3635,8 @@
     const bookId = 'urn:uuid:' + (await epvCT.slugUuid(slug));
     if (b.dataset.act === 'send') {
       const answer = card.querySelector('textarea').value.trim();
-      if (!answer) { toast('כדאי לכתוב תשובה'); return; }
-      if (!(await allowRead(root, 'readwrite'))) { toast('לא ניתנה הרשאה לתיקייה של פרוייקט התרגום-לוח הבקרה', 'error'); return; }
+      if (!answer) { toast(T('כדאי לכתוב תשובה')); return; }
+      if (!(await allowRead(root, 'readwrite'))) { toast(T('לא ניתנה הרשאה לתיקייה של פרוייקט התרגום-לוח הבקרה'), 'error'); return; }
       try {
         const n = await epvCT.answerNote(root, slug, id, answer);
         // the mark of the note in the book, if it was made here
@@ -3625,16 +3644,16 @@
         const marksOf = JSON.parse(store.get(key) || '[]');
         const m = marksOf.find((x) => x.ct?.id === id);
         if (m) { m.note = n.note; m.ct = { ...m.ct, status: n.status }; store.set(key, JSON.stringify(marksOf)); }
-        toast('התשובה נשלחה לפרוייקט התרגום-לוח הבקרה, וההערה חזרה לסבב ההערות');
+        toast(T('התשובה נשלחה לפרוייקט התרגום-לוח הבקרה, וההערה חזרה לסבב ההערות'));
         renderQuestions();
       } catch (err) {
-        toast('התשובה לא נשלחה: ' + reason(err), 'error');
+        toast(T('התשובה לא נשלחה: {reason}', { reason: reason(err) }), 'error');
       }
       return;
     }
     // "פתח בספר": the delivered book, at the mark - or where the words marked are
     const handle = await epvCT.deliveredBook(root, card.dataset.title);
-    if (!handle) { toast('הספר לא נמצא בתיקיית print של פרוייקט התרגום-לוח הבקרה', 'error'); return; }
+    if (!handle) { toast(T('הספר לא נמצא בתיקיית print של פרוייקט התרגום-לוח הבקרה'), 'error'); return; }
     const mark = JSON.parse(store.get('epv.marks:' + bookId) || '[]').find((x) => x.ct?.id === id);
     await openAt(handle, { bookId, title: card.dataset.title }, mark?.cfi, mark ? null : card.dataset.quote);
   });
@@ -3747,7 +3766,7 @@
   }
   function upFromBook() {
     const at = state.bookLib || (ONE_WINDOW ? { lib: { id: epvInApp.LIB_ID } } : null);   // the phone has one shelf
-    if (!at) { toast(state.syncLib === null ? 'הספר הזה לא נמצא באף ספרייה' : 'עוד לא ידוע באיזו ספרייה הספר'); return; }
+    if (!at) { toast(state.syncLib === null ? T('הספר הזה לא נמצא באף ספרייה') : T('עוד לא ידוע באיזו ספרייה הספר')); return; }
     openLibrary(at.lib.id, at.path);
   }
   function renderNav() {
@@ -3755,15 +3774,15 @@
     const lib = state.bookLib?.lib.name;
     if (state.book) {
       $('navBack').disabled = !(jumpsBack() || state.bookLib || ONE_WINDOW);
-      $('navBack').title = jumpsBack() ? 'חזרה למקום שלפני הקפיצה (⌘[)' : lib ? 'לספרייה „' + lib + '” (⌘[ או ⌘↑)' : 'חזרה (⌘[)';
+      $('navBack').title = jumpsBack() ? T('חזרה למקום שלפני הקפיצה (⌘[)') : lib ? T('לספרייה „{lib}” (⌘[ או ⌘↑)', { lib }) : T('חזרה (⌘[)');
       $('navForward').disabled = !h?.canGoForward;
-      $('navForward').title = 'קדימה, למקום שאחרי הקפיצה (⌘])';
+      $('navForward').title = T('קדימה, למקום שאחרי הקפיצה (⌘])');
       return;
     }
     $('navBack').disabled = !epvLibrary.canBack();
     $('navForward').disabled = !epvLibrary.canForward();
-    $('navBack').title = epvLibrary.canBack() ? 'חזרה ל' + epvLibrary.placeName(-1) + ' (⌘[)' : 'חזרה (⌘[)';
-    $('navForward').title = epvLibrary.canForward() ? 'קדימה ל' + epvLibrary.placeName(1) + ' (⌘])' : 'קדימה (⌘])';
+    $('navBack').title = epvLibrary.canBack() ? T('חזרה ל{place} (⌘[)', { place: epvLibrary.placeName(-1) }) : T('חזרה (⌘[)');
+    $('navForward').title = epvLibrary.canForward() ? T('קדימה ל{place} (⌘])', { place: epvLibrary.placeName(1) }) : T('קדימה (⌘])');
   }
   // the library a book is in, before its name: the way up to it
   function renderBookLib() {
@@ -3771,7 +3790,7 @@
     $('bookLib').hidden = !at;
     if (at) {
       $('bookLib').textContent = [at.lib.name, ...at.path.split('/').slice(0, -1)].join(' › ') + ' ›';
-      $('bookLib').title = 'לספרייה „' + at.lib.name + '”, אל הספר הזה בה (⌘↑)';
+      $('bookLib').title = T('לספרייה „{name}”, אל הספר הזה בה (⌘↑)', { name: at.lib.name });
     }
     renderNav();
   }
@@ -3815,7 +3834,7 @@
     document.body.classList.toggle('clean', on);
     $('btnClean').setAttribute('aria-pressed', String(on));
     toShell('clean', { on });
-    if (on) toast('קריאה נקייה — F או Esc חוזרים');
+    if (on) toast(T('קריאה נקייה — F או Esc חוזרים'));
   }
   $('btnClean').addEventListener('click', () => setClean(!document.body.classList.contains('clean')));
   $('cleanExit').addEventListener('click', () => setClean(false));
@@ -3840,7 +3859,7 @@
     const on = store.get('epv.footPin') === '1';
     document.body.classList.toggle('foot-pinned', on);
     $('footPin').setAttribute('aria-pressed', String(on));
-    $('footPin').title = $('footPin').ariaLabel = on ? 'להסתיר את הפס בזמן הקריאה' : 'להציג את הפס תמיד';
+    $('footPin').title = $('footPin').ariaLabel = on ? T('להסתיר את הפס בזמן הקריאה') : T('להציג את הפס תמיד');
   }
   $('footPin').addEventListener('click', () => {
     store.set('epv.footPin', footPinned() ? null : '1');
@@ -4124,7 +4143,7 @@
     const src = pictureSrc(el);
     if (!src) return false;
     hideBubble();
-    $('picView').ariaLabel = 'תמונה מהספר';
+    $('picView').ariaLabel = T('תמונה מהספר');
     const img = $('picImg');
     img.alt = el.getAttribute('alt') || '';
     img.style.visibility = 'hidden';
@@ -4146,7 +4165,7 @@
     hideBubble();
     const frame = document.createElement('iframe');
     frame.id = 'picPage';
-    frame.title = 'עמוד מהספר';
+    frame.title = T('עמוד מהספר');
     frame.setAttribute('sandbox', 'allow-same-origin');
     frame.setAttribute('scrolling', 'no');
     frame.inert = true;
@@ -4319,7 +4338,7 @@
     const here = pageBookmarks();
     if (here.length) {
       for (const m of here) removeMark(m.cfi);
-      toast('הסימנייה הוסרה');
+      toast(T('הסימנייה הוסרה'));
       return;
     }
     const index = state.view.renderer.getContents()[0]?.index ?? 0;
@@ -4330,7 +4349,7 @@
       chapter: (loc.tocItem?.label || '').trim(),
     });
     saveMarks(list);
-    toast('העמוד נשמר בסימניות');
+    toast(T('העמוד נשמר בסימניות'));
   }
   $('btnBookmark').addEventListener('click', toggleBookmark);
 
@@ -4355,11 +4374,11 @@
   }
   function marksMarkdown() {
     const list = marks().sort((a, b) => foliate.CFI.compare(a.cfi, b.cfi));
-    const day = new Date().toLocaleDateString('he-IL', { day: 'numeric', month: 'long', year: 'numeric' });
+    const day = new Date().toLocaleDateString(epvLang.locale, { day: 'numeric', month: 'long', year: 'numeric' });
     const out = ['# ' + state.title, ''];
     const author = $('bookAuthor').textContent;
     if (author) out.push(author, '');
-    out.push('סימונים והערות מתוך הספר, ' + day + '.', '');
+    out.push(T('סימונים והערות מתוך הספר, {day}.', { day }), '');
     let chapter = null;
     const quote = (t) => t.split('\n').map((l) => '> ' + l).join('\n');
     for (const m of list) {
@@ -4369,26 +4388,26 @@
         if (ch) out.push('## ' + ch, '');
       }
       if (m.kind === 'bookmark') {
-        out.push('- **סימנייה:** ' + (m.text ? m.text + '…' : ''), '');
+        out.push(T('- **סימנייה:** {text}', { text: m.text ? m.text + '…' : '' }), '');
         continue;
       }
       out.push(quote(m.text), '');
-      if (m.note) out.push((m.kind === 'ask' ? '**הערה לתרגום:** ' : '**הערה:** ') + m.note, '');
+      if (m.note) out.push((m.kind === 'ask' ? T('**הערה לתרגום:** ') : T('**הערה:** ')) + m.note, '');
     }
     return out.join('\n');
   }
   async function exportMarks() {
     if (!state.book) return;
-    if (!marks().length) { toast('אין עדיין סימונים בספר'); return; }
-    const text = marksMarkdown();
-    const name = (state.title || 'ספר').replace(/[\\/:*?"<>|]/g, ' ') + ' — סימונים.md';
+    if (!marks().length) { toast(T('אין עדיין סימונים בספר')); return; }
+    const text = epvLang.bare(marksMarkdown());
+    const name = epvLang.bare(T('{title} — סימונים.md', { title: (state.title || T('ספר')).replace(/[\\/:*?"<>|]/g, ' ') }));
     if (window.showSaveFilePicker || STRIP_PICKS) {
       try {
         const fh = await pick('showSaveFilePicker', { id: 'epv-export', suggestedName: name, types: [{ description: 'Markdown', accept: { 'text/markdown': ['.md'] } }] });
         const w = await fh.createWritable();
         await w.write(text);
         await w.close();
-        toast('הסימונים נשמרו בקובץ ' + fh.name);
+        toast(T('הסימונים נשמרו בקובץ {name}', { name: fh.name }));
       } catch (e) {
         if (e.name !== 'AbortError') toast(reason(e), 'error');
       }
@@ -4400,7 +4419,7 @@
     document.body.append(a);
     a.click();
     a.remove();
-    toast('הסימונים ירדו לתיקיית ההורדות');
+    toast(T('הסימונים ירדו לתיקיית ההורדות'));
   }
   $('marksExport').addEventListener('click', exportMarks);
 
@@ -4425,9 +4444,9 @@
     // the way back - before the jump, after it, and up to the book's library - also off the paragraphs
     const h = state.view?.history;
     const ways = [];
-    if (h?.canGoBack) ways.push({ label: 'חזרה למקום שלפני הקפיצה', run: () => jump(-1), hint: '⌘[' });
-    if (h?.canGoForward) ways.push({ label: 'קדימה, למקום שאחרי הקפיצה', run: () => jump(1), hint: '⌘]' });
-    if (state.bookLib) ways.push({ label: 'לספרייה „' + state.bookLib.lib.name + '”', run: upFromBook, hint: '⌘↑' });
+    if (h?.canGoBack) ways.push({ label: T('חזרה למקום שלפני הקפיצה'), run: () => jump(-1), hint: '⌘[' });
+    if (h?.canGoForward) ways.push({ label: T('קדימה, למקום שאחרי הקפיצה'), run: () => jump(1), hint: '⌘]' });
+    if (state.bookLib) ways.push({ label: T('לספרייה „{name}”', { name: state.bookLib.lib.name }), run: upFromBook, hint: '⌘↑' });
     if (!text && !para && !ways.length) return;
     e.preventDefault();
     hideBubble();
@@ -4446,31 +4465,31 @@
     const caret = !onSel && doc.caretRangeFromPoint?.(e.clientX, e.clientY);
     const onMarks = onSel ? marksAt(doc, null, 0, sel.getRangeAt(0)) : caret ? marksAt(doc, caret.startContainer, caret.startOffset) : [];
     if (onMarks.length) {
-      add(onMarks.length === 1 ? 'מחק את הסימון' : 'מחק את ' + onMarks.length + ' הסימונים', () => { sel.removeAllRanges(); deleteMarks(onMarks); });
-      if (onMarks.length === 1) add(onMarks[0].mark.kind === 'ask' ? 'פתח את ההערה לתרגום' : onMarks[0].mark.note ? 'ההערה על הסימון' : 'הוסף הערה לסימון',
+      add(onMarks.length === 1 ? T('מחק את הסימון') : T('מחק את {n} הסימונים', { n: onMarks.length }), () => { sel.removeAllRanges(); deleteMarks(onMarks); });
+      if (onMarks.length === 1) add(onMarks[0].mark.kind === 'ask' ? T('פתח את ההערה לתרגום') : onMarks[0].mark.note ? T('ההערה על הסימון') : T('הוסף הערה לסימון'),
         () => { sel.removeAllRanges(); openMark(onMarks[0].mark.cfi, onMarks[0].range, doc); });
       items.push(null);
     }
-    if (text) add('העתק', () => navigator.clipboard.writeText(codeSel || text).then(() => toast('הועתק')), '⌘C');
-    else if (code) add('העתק את הקוד', () => navigator.clipboard.writeText(asCode(para.innerText)).then(() => toast('הקוד הועתק')));
-    else add('העתק את הפסקה', () => navigator.clipboard.writeText(para.textContent.replace(/\s+/g, ' ').trim()).then(() => toast('הפסקה הועתקה')));
-    add(text ? 'סמן' : 'סמן את הפסקה', onSelection(() => $('bubbleMark').click()));
-    add(text ? 'הערה' : 'הערה על הפסקה', onSelection(() => $('bubbleNote').click()));
-    if (para) add(text ? 'ערוך' : 'ערוך את הפסקה', onSelection(() => startEdit(doc)));
+    if (text) add(T('העתק'), () => navigator.clipboard.writeText(codeSel || text).then(() => toast(T('הועתק'))), '⌘C');
+    else if (code) add(T('העתק את הקוד'), () => navigator.clipboard.writeText(asCode(para.innerText)).then(() => toast(T('הקוד הועתק'))));
+    else add(T('העתק את הפסקה'), () => navigator.clipboard.writeText(para.textContent.replace(/\s+/g, ' ').trim()).then(() => toast(T('הפסקה הועתקה'))));
+    add(text ? T('סמן') : T('סמן את הפסקה'), onSelection(() => $('bubbleMark').click()));
+    add(text ? T('הערה') : T('הערה על הפסקה'), onSelection(() => $('bubbleNote').click()));
+    if (para) add(text ? T('ערוך') : T('ערוך את הפסקה'), onSelection(() => startEdit(doc)));
     items.push(null);
     if (text && text.length <= 60) {
-      add('חפש בספר: „' + text + '”', () => {
+      add(T('חפש בספר: „{text}”', { text }), () => {
         setSide(true);
         setPane('toc');
         $('searchInput').value = text;
         runSearch(text);
       });
     }
-    if (para) add('הקרא מכאן', () => ttsFrom(doc, para));
+    if (para) add(T('הקרא מכאן'), () => ttsFrom(doc, para));
     if (sourceAtHand() && para) {
       items.push(null);
-      add('מה כתוב במקור', onSelection(() => $('bubbleSource').click()));
-      if (askAtHand()) add('הערה לתרגום', onSelection(() => $('bubbleAsk').click()));
+      add(T('מה כתוב במקור'), onSelection(() => $('bubbleSource').click()));
+      if (askAtHand()) add(T('הערה לתרגום'), onSelection(() => $('bubbleAsk').click()));
     }
     if (ways.length) items.push(null, ...ways);
     openMenu(items, f.left + e.clientX, f.top + e.clientY);
@@ -4501,10 +4520,11 @@
     }));
     const note = document.createElement('p');
     note.className = 'menu-note';
-    note.textContent = '⌥ וקליק ימני — התפריט של הדפדפן';
+    note.textContent = T('⌥ וקליק ימני — התפריט של הדפדפן');
     menu.append(note);
     if (!menu.matches(':popover-open')) menu.showPopover();
-    menu.style.left = Math.min(innerWidth - menu.offsetWidth - 8, Math.max(8, x - menu.offsetWidth)) + 'px';
+    // from the point on, as the interface reads: to its left in Hebrew, to its right in English
+    menu.style.left = Math.min(innerWidth - menu.offsetWidth - 8, Math.max(8, LTR ? x : x - menu.offsetWidth)) + 'px';
     menu.style.top = Math.min(innerHeight - menu.offsetHeight - 8, Math.max(8, y)) + 'px';
     if (keys) menu.querySelector('.menu-item:not(:disabled)')?.focus({ preventScroll: true });
   }
@@ -4513,7 +4533,7 @@
   function menuPlace(e) {
     if (e.clientX || e.clientY) return [e.clientX, e.clientY, false];
     const r = (e.target instanceof Element ? e.target : document.body).getBoundingClientRect();
-    return [r.right, r.bottom, true];
+    return [LTR ? r.left : r.right, r.bottom, true];
   }
 
   // Right-click on the screens out of a book - the start screen, "כל הספריות", a library - where nothing has a
@@ -4530,14 +4550,14 @@
     const fwd = epvLibrary.canForward();
     const upTo = epvLibrary.upName();
     const items = [
-      { label: back ? 'חזרה ל' + epvLibrary.placeName(-1) : 'חזרה', run: navBack, hint: '⌘[', disabled: !back },
-      { label: fwd ? 'קדימה ל' + epvLibrary.placeName(1) : 'קדימה', run: navForward, hint: '⌘]', disabled: !fwd },
-      { label: upTo ? 'רמה למעלה — ' + upTo : 'רמה למעלה', run: navUp, hint: '⌘↑', disabled: !upTo },
+      { label: back ? T('חזרה ל{place}', { place: epvLibrary.placeName(-1) }) : T('חזרה'), run: navBack, hint: '⌘[', disabled: !back },
+      { label: fwd ? T('קדימה ל{place}', { place: epvLibrary.placeName(1) }) : T('קדימה'), run: navForward, hint: '⌘]', disabled: !fwd },
+      { label: upTo ? T('רמה למעלה — {upTo}', { upTo }) : T('רמה למעלה'), run: navUp, hint: '⌘↑', disabled: !upTo },
     ];
     if (epvLibrary.current && !$('shelf').hidden) {
-      if ($('shelfRefresh').getClientRects().length) items.push(null, { label: epvLibrary.current.virtual ? 'רענון כל הספריות' : 'רענון הספרייה מהתיקייה', run: () => $('shelfRefresh').click() });
+      if ($('shelfRefresh').getClientRects().length) items.push(null, { label: epvLibrary.current.virtual ? T('רענון כל הספריות') : T('רענון הספרייה מהתיקייה'), run: () => $('shelfRefresh').click() });
     } else if (epvLibrary.allShown) {
-      items.push(null, { label: 'רענון כל הספריות', run: () => $('allLibsRefresh').click() });
+      items.push(null, { label: T('רענון כל הספריות'), run: () => $('allLibsRefresh').click() });
     }
     openMenu(items, ...menuPlace(e));
   });
@@ -4638,7 +4658,7 @@
   }
   function deleteMarks(found) {
     for (const { mark } of found) removeMark(mark.cfi);
-    toast(found.length === 1 ? 'הסימון נמחק' : 'נמחקו ' + found.length + ' סימונים');
+    toast(found.length === 1 ? T('הסימון נמחק') : T('נמחקו {n} סימונים', { n: found.length }));
   }
   function drawMark(view, cfi) {
     try { Promise.resolve(view?.addAnnotation({ value: cfi })).catch(() => {}); } catch (e) { /* not drawn */ }
@@ -4699,7 +4719,7 @@
   // When a book of claude_translate opens (and when its marks are shown), the reader reads its notes and
   // puts the status and the reply on each of its marks. A mark from before it knew its note's number is
   // matched by its words.
-  const CT_STATUS = { open: 'נשלחה, ממתינה לסבב ההערות', sent: 'בסבב ההערות', fixed: 'תוקן', ask: 'שאלה אליך', rejected: 'לא תוקן' };
+  const CT_STATUS = { open: T('נשלחה, ממתינה לסבב ההערות'), sent: T('בסבב ההערות'), fixed: T('תוקן'), ask: T('שאלה אליך'), rejected: T('לא תוקן') };
   async function ctRefresh() {
     if (!state.generated || !state.ct.root || !(await granted(state.ct.root))) return;
     if (!state.ct.checked) await ctFindSlug();
@@ -4732,9 +4752,9 @@
       mark.ct = { ...mark.ct, status: n.status };
       saveMarks(list);
       $('markPop').hidePopover();
-      toast('התשובה נשלחה לפרוייקט התרגום-לוח הבקרה, וההערה חזרה לסבב ההערות');
+      toast(T('התשובה נשלחה לפרוייקט התרגום-לוח הבקרה, וההערה חזרה לסבב ההערות'));
     } catch (e) {
-      toast('התשובה לא נשלחה: ' + reason(e), 'error');
+      toast(T('התשובה לא נשלחה: {reason}', { reason: reason(e) }), 'error');
     }
   });
   for (const id of ['markCtAnswer']) $(id).addEventListener('keydown', (e) => e.stopPropagation());
@@ -4773,7 +4793,7 @@
       return;
     }
     addMark(sel, 'mark');
-    toast('סומן');
+    toast(T('סומן'));
   });
   $('bubbleNote').addEventListener('click', () => {
     const sel = selected();
@@ -4797,8 +4817,8 @@
     if (!list.length) {
       const p = document.createElement('div');
       p.className = 'marks-empty';
-      p.textContent = pages ? 'אין עדיין סימניות בספר. כפתור הסימנייה בסרגל (או B) שומר את העמוד.'
-        : 'אין עדיין הערות או סימונים שלך בספר. מסמנים טקסט ולוחצים "סמן" או "הערה".';
+      p.textContent = pages ? T('אין עדיין סימניות בספר. כפתור הסימנייה בסרגל (או B) שומר את העמוד.')
+        : T('אין עדיין הערות או סימונים שלך בספר. מסמנים טקסט ולוחצים "סמן" או "הערה".');
       box.replaceChildren(p);
       if (!pages) showBookNotes(box);
       return;
@@ -4810,7 +4830,7 @@
       b.dataset.cfi = m.cfi;
       b.style.setProperty('--mark', MARK_COLORS[m.kind] || MARK_COLORS.mark);
       const q = document.createElement('q');
-      q.textContent = m.kind === 'bookmark' ? 'סימנייה · ' + (m.chapter || '') : m.text;
+      q.textContent = m.kind === 'bookmark' ? T('סימנייה · {chapter}', { chapter: m.chapter || '' }) : m.text;
       b.append(q);
       if (m.kind === 'bookmark') {
         const t = document.createElement('small');
@@ -4819,7 +4839,7 @@
       }
       if (m.note) {
         const n = document.createElement('small');
-        n.textContent = (m.kind === 'ask' ? 'לתרגום: ' : '') + m.note;
+        n.textContent = (m.kind === 'ask' ? T('לתרגום: ') : '') + m.note;
         b.append(n);
       }
       if (m.kind === 'ask') {
@@ -4831,7 +4851,7 @@
       const x = document.createElement('span');
       x.className = 'mark-x';
       x.textContent = '×';
-      x.title = 'מחק סימון';
+      x.title = T('מחק סימון');
       b.append(x);
       return b;
     }));
@@ -4917,7 +4937,7 @@
     if (list && !list.length) return;   // a book without notes: nothing to say about them
     const head = document.createElement('div');
     head.className = 'book-notes-head';
-    head.textContent = list ? 'הערות הספר (' + list.length + ')' : 'קורא את הערות הספר…';
+    head.textContent = list ? T('הערות הספר ({n})', { n: list.length }) : T('קורא את הערות הספר…');
     box.append(head);
     for (const n of list || []) {
       const b = document.createElement('button');
@@ -4928,7 +4948,7 @@
       const q = document.createElement('q');
       q.textContent = n.text;
       const t = document.createElement('small');
-      t.textContent = 'הערה ' + n.label;
+      t.textContent = T('הערה {label}', { label: n.label });
       b.append(q, t);
       box.append(b);
     }
@@ -5040,16 +5060,16 @@
     if ($('side').dataset.pane === 'sofar') renderSoFar(true);
     // back after a long while, in the middle of the book: the line at the foot of the page
     if (away > SOFAR_BREAK && readSoFar()?.before.some((c) => c.summary)) {
-      $('sofarNoteText').textContent = 'עברו ' + awayText(away) + ' מאז שקראת בספר.';
+      $('sofarNoteText').textContent = T('עברו {time} מאז שקראת בספר.', { time: awayText(away) });
       $('sofarNote').hidden = false;
     }
   }
   function awayText(ms) {
     const days = ms / 864e5;
-    if (days < 60) { const w = Math.floor(days / 7); return w === 2 ? 'שבועיים' : w + ' שבועות'; }
-    if (days < 365) { const m = Math.floor(days / 30.4); return m === 2 ? 'חודשיים' : m + ' חודשים'; }
+    if (days < 60) { const w = Math.floor(days / 7); return w === 2 ? T('שבועיים') : T('{w} שבועות', { w }); }
+    if (days < 365) { const m = Math.floor(days / 30.4); return m === 2 ? T('חודשיים') : T('{m} חודשים', { m }); }
     const y = Math.floor(days / 365);
-    return y === 1 ? 'שנה' : y === 2 ? 'שנתיים' : y + ' שנים';
+    return y === 1 ? T('שנה') : y === 2 ? T('שנתיים') : T('{y} שנים', { y });
   }
   function hideSoFarNote() {
     $('sofarNote').hidden = true;
@@ -5074,16 +5094,16 @@
     if (!force && key === sofarDrawn) return;
     sofarDrawn = key;
     const told = at.before.filter((c) => c.summary).length;
-    const head = Object.assign(document.createElement('h3'), { className: 'sofar-head', textContent: 'מה היה עד כאן' });
+    const head = Object.assign(document.createElement('h3'), { className: 'sofar-head', textContent: T('מה היה עד כאן') });
     const sub = Object.assign(document.createElement('p'), { className: 'sofar-sub' });
-    sub.textContent = 'מהתקציר האישי של הספר' + (told ? ' · ' + (told === 1 ? 'פרק אחד' : told + ' פרקים') : '');
+    sub.textContent = !told ? T('מהתקציר האישי של הספר') : told === 1 ? T('מהתקציר האישי של הספר · פרק אחד') : T('מהתקציר האישי של הספר · {told} פרקים', { told });
     const list = document.createElement('ol');
     list.className = 'sofar-list';
     for (const c of at.before) {
       const li = document.createElement('li');
       li.style.setProperty('--depth', String(Math.min(c.depth || 0, 3)));
       const t = Object.assign(document.createElement('button'), { type: 'button', className: 'sofar-title', textContent: c.title, dir: 'auto' });
-      t.title = 'פתח את הספר בתחילת הפרק';
+      t.title = T('פתח את הספר בתחילת הפרק');
       t.addEventListener('click', () => goSoFar(c));
       li.append(t);
       if (c.summary) li.append(Object.assign(document.createElement('p'), { className: 'sofar-text', textContent: c.summary, dir: 'auto' }));
@@ -5091,9 +5111,9 @@
     }
     const end = Object.assign(document.createElement('p'), { className: 'sofar-here' });
     if (at.here) {
-      end.append(Object.assign(document.createElement('span'), { textContent: at.here.title, dir: 'auto' }), ' · אתה כאן. מה שאחרי לא מוצג.');
-    } else end.textContent = 'עוד לא הגעת לפרק הראשון שבתקציר.';
-    if (!at.before.length && at.here) end.append(' זה הפרק הראשון: מה שכתוב בו יופיע כאן כשתעבור לפרק הבא.');
+      end.append(Object.assign(document.createElement('span'), { textContent: at.here.title, dir: 'auto' }), T(' · אתה כאן. מה שאחרי לא מוצג.'));
+    } else end.textContent = T('עוד לא הגעת לפרק הראשון שבתקציר.');
+    if (!at.before.length && at.here) end.append(T(' זה הפרק הראשון: מה שכתוב בו יופיע כאן כשתעבור לפרק הבא.'));
     box.replaceChildren(head, sub, list, end);
     // at the last chapter read: what was just before is what is wanted after a break
     const last = list.lastElementChild;
@@ -5164,7 +5184,7 @@
     try {
       return await ctBlocks(ct);
     } catch (e) {
-      toast('הטקסט של הספר בפרוייקט התרגום-לוח הבקרה לא נקרא: ' + reason(e), 'error');
+      toast(T('הטקסט של הספר בפרוייקט התרגום-לוח הבקרה לא נקרא: {reason}', { reason: reason(e) }), 'error');
       return null;
     }
   }
@@ -5175,7 +5195,7 @@
     const root = state.ct.root;
     try {
       if ((await root.queryPermission({ mode })) !== 'granted' && (await root.requestPermission({ mode })) !== 'granted') {
-        toast('לא ניתנה הרשאה לתיקייה של פרוייקט התרגום-לוח הבקרה', 'error');
+        toast(T('לא ניתנה הרשאה לתיקייה של פרוייקט התרגום-לוח הבקרה'), 'error');
         return null;
       }
     } catch (e) {
@@ -5185,7 +5205,7 @@
     if (!state.ct.checked) await ctFindSlug();
     if (!state.ct.slug) {
       renderParallel();   // not this book's folder: the source is not offered any more
-      toast('בתיקייה של פרוייקט התרגום-לוח הבקרה אין ספר עם המזהה של הספר הזה', 'error');
+      toast(T('בתיקייה של פרוייקט התרגום-לוח הבקרה אין ספר עם המזהה של הספר הזה'), 'error');
       return null;
     }
     return { root, slug: state.ct.slug };
@@ -5214,8 +5234,8 @@
     if (!data || i < 0 || i >= data.he.length) return;
     sourceAt.i = i;
     const src = data.src.find((b) => b.i === i) ?? data.src[i];
-    $('sourceWhere').textContent = 'בלוק ' + i + (src?.kind ? ' · ' + src.kind : '');
-    $('sourceBody').replaceChildren(...(src ? blockFragment(src.src) : [document.createTextNode('אין לבלוק הזה מקור.')]));
+    $('sourceWhere').textContent = [T('בלוק {i}', { i }), src?.kind].filter(Boolean).join(' · ');
+    $('sourceBody').replaceChildren(...(src ? blockFragment(src.src) : [document.createTextNode(T('אין לבלוק הזה מקור.'))]));
     $('sourceHe').replaceChildren(...blockFragment((data.he.find((b) => b.i === i) ?? data.he[i])?.src));
     $('sourcePrev').disabled = i <= 0;
     $('sourceNext').disabled = i >= data.he.length - 1;
@@ -5226,7 +5246,7 @@
     const data = await sourceData();
     if (!data) return;
     const k = epvCT.locateBlock(data.he, sel.para.textContent);
-    if (k < 0) { toast('הפסקה לא נמצאה בטקסט של פרוייקט התרגום-לוח הבקרה', 'error'); return; }
+    if (k < 0) { toast(T('הפסקה לא נמצאה בטקסט של פרוייקט התרגום-לוח הבקרה'), 'error'); return; }
     sourceAt = { data, i: -1 };
     await showSource(data.he[k].i ?? k);
     hideBubble();
@@ -5291,19 +5311,19 @@
     rows.replaceChildren();
     for (const index of indices) {
       const heading = document.createElement('h3');
-      heading.textContent = 'עמוד ' + (index + 1);
+      heading.textContent = T('עמוד {n}', { n: index + 1 });
       rows.append(heading);
       const blocks = state.pageSources.get(index);
       if (!blocks) {
         const empty = document.createElement('p');
         empty.className = 'empty-source';
-        empty.textContent = 'לעמוד הזה אין טקסט מקור.';
+        empty.textContent = T('לעמוד הזה אין טקסט מקור.');
         rows.append(empty);
         const next = [...state.pageSources.keys()].find(i => i > index);
         if (next != null && indices.length === 1) {
           const jump = document.createElement('button');
           jump.className = 'btn ghost';
-          jump.textContent = 'לעמוד הבא עם מקור (' + (next + 1) + ')';
+          jump.textContent = T('לעמוד הבא עם מקור ({next})', { next: next + 1 });
           jump.addEventListener('click', () => state.view.goTo(next));
           rows.append(jump);
         }
@@ -5349,7 +5369,7 @@
       state.parallel = true;
       store.set('epv.parallel', '1');
       for (const c of state.view.renderer.getContents()) await annotateParallel(c.doc);
-      toast('המקור מוצג מתחת לכל פסקה');
+      toast(T('המקור מוצג מתחת לכל פסקה'));
     } else {
       state.parallel = false;
       store.set('epv.parallel', null);
@@ -5364,12 +5384,12 @@
     const b = $('btnEditBook');
     const pages = !!state.view?.isFixedLayout;
     const editing = !!state.editing;
-    const name = pages ? 'עריכת עמודים' : editing ? 'סיום עריכת הספר' : 'עריכת ספר';
+    const name = pages ? T('עריכת עמודים') : editing ? T('סיום עריכת הספר') : T('עריכת ספר');
     b.setAttribute('aria-pressed', String(editing));
     b.setAttribute('aria-label', name);
-    b.title = pages ? 'עריכת עמודים: מחיקת עמודים ושינוי הסדר שלהם'
-      : editing ? 'סיום עריכת הספר (כמו "סגור")'
-        : 'עריכת ספר: תיקון הטקסט — כמה פסקאות שרוצים, ושמירה אחת בסוף.\nלתיקון משפט אחד: מסמנים אותו, ולוחצים על "ערוך" שמופיע לידו.';
+    b.title = pages ? T('עריכת עמודים: מחיקת עמודים ושינוי הסדר שלהם')
+      : editing ? T('סיום עריכת הספר (כמו "סגור")')
+        : T('עריכת ספר: תיקון הטקסט — כמה פסקאות שרוצים, ושמירה אחת בסוף.\nלתיקון משפט אחד: מסמנים אותו, ולוחצים על "ערוך" שמופיע לידו.');
     $('btnHandoff').hidden = !state.bookId;
     renderRecord();
   }
@@ -5384,15 +5404,15 @@
       button.hidden = false;
       button.setAttribute('aria-pressed', String(on));
       button.setAttribute('aria-controls', 'pageSource');
-      button.title = button.ariaLabel = on ? 'הסתר את המקור' : 'הצג את המקור והתרגום של העמוד';
+      button.title = button.ariaLabel = on ? T('הסתר את המקור') : T('הצג את המקור והתרגום של העמוד');
       return;
     }
     $('btnParallel').removeAttribute('aria-controls');
     $('btnParallel').hidden = !sourceAtHand();
     const on = !!(state.parallel && state.generated);
     $('btnParallel').setAttribute('aria-pressed', String(on));
-    $('btnParallel').title = on ? 'הסתר את המקור שמתחת לפסקאות' : 'קריאה מקבילה: מתחת לכל פסקה — המקור שלה, בשפה שממנה הספר תורגם';
-    $('btnParallel').setAttribute('aria-label', on ? 'הסתר את המקור' : 'הצג את המקור מתחת לכל פסקה');
+    $('btnParallel').title = on ? T('הסתר את המקור שמתחת לפסקאות') : T('קריאה מקבילה: מתחת לכל פסקה — המקור שלה, בשפה שממנה הספר תורגם');
+    $('btnParallel').setAttribute('aria-label', on ? T('הסתר את המקור') : T('הצג את המקור מתחת לכל פסקה'));
   }
   $('btnParallel').addEventListener('click', toggleParallel);
   $('sourceNext').addEventListener('click', () => showSource(sourceAt.i + 1));
@@ -5417,18 +5437,18 @@
     const note = $('askText').value.trim();
     const want = $('askWant').value.trim();
     if (!sel) return;
-    if (!note && !want) { toast('כדאי לכתוב מה לא בסדר, או נוסח מוצע', 'error'); return; }
+    if (!note && !want) { toast(T('כדאי לכתוב מה לא בסדר, או נוסח מוצע'), 'error'); return; }
     const ct = await ctReady('readwrite');
     if (!ct) return;
     try {
       const data = await ctBlocks(ct);
       const k = epvCT.locateBlock(data.he, sel.para.textContent);
-      if (k < 0) throw new epvCT.NotRecorded('הפסקה לא נמצאה בטקסט של פרוייקט התרגום-לוח הבקרה');
+      if (k < 0) throw new epvCT.NotRecorded(T('הפסקה לא נמצאה בטקסט של פרוייקט התרגום-לוח הבקרה'));
       // the words marked, as they stand in the block's text, and where they start in it
       const quote = epvCT.flat(sel.range.toString());
       const blockText = epvCT.textOf(data.he[k].src).text;
       const pos = blockText.indexOf(quote);
-      if (!quote || pos < 0) throw new epvCT.NotRecorded('המילים שסומנו לא נמצאו כמו שהן בטקסט של פרוייקט התרגום-לוח הבקרה');
+      if (!quote || pos < 0) throw new epvCT.NotRecorded(T('המילים שסומנו לא נמצאו כמו שהן בטקסט של פרוייקט התרגום-לוח הבקרה'));
       const entry = await epvCT.addNote(ct.root, ct.slug, { i: data.he[k].i ?? k, quote, pos, note, want });
       const mark = addMark(sel, 'ask', note || 'נוסח מוצע: ' + want);
       // the mark knows its note in claude_translate, to show what the round of notes answers
@@ -5439,10 +5459,10 @@
         saveMarks(list);
       }
       $('askPop').hidePopover();
-      toast('ההערה נרשמה בפרוייקט התרגום-לוח הבקרה, לסבב ההערות של הספר');
+      toast(T('ההערה נרשמה בפרוייקט התרגום-לוח הבקרה, לסבב ההערות של הספר'));
     } catch (e) {
       console.error(e);
-      toast('ההערה לא נרשמה: ' + reason(e), 'error');
+      toast(T('ההערה לא נרשמה: {reason}', { reason: reason(e) }), 'error');
     }
   });
 
@@ -5529,10 +5549,10 @@
     let session;
     try {
       const text = ed.texts.get(href);
-      if (typeof text !== 'string') throw new epvEdit.EditError('המקור של הפרק לא נמצא בספר');
+      if (typeof text !== 'string') throw new epvEdit.EditError(T('המקור של הפרק לא נמצא בספר'));
       session = epvEdit.prepare(para, text, item?.mediaType || 'application/xhtml+xml');
     } catch (e) {
-      toast(e instanceof epvEdit.EditError ? reason(e) : 'אי אפשר לערוך כאן: ' + reason(e), 'error');
+      toast(e instanceof epvEdit.EditError ? reason(e) : T('אי אפשר לערוך כאן: {reason}', { reason: reason(e) }), 'error');
       return false;
     }
     const snapshot = [...para.childNodes].map((n) => n.cloneNode(true));
@@ -5581,7 +5601,7 @@
       } catch (e) {
         console.error(e);
         a.para.replaceChildren(...a.snapshot);
-        toast('השינוי בפסקה לא נשמר: ' + reason(e), 'error');
+        toast(T('השינוי בפסקה לא נשמר: {reason}', { reason: reason(e) }), 'error');
       }
     }
     a.doc.getSelection()?.removeAllRanges();
@@ -5629,7 +5649,7 @@
         doc.getSelection().removeAllRanges();
         doc.getSelection().addRange(r);
       }
-    }).catch((err) => toast('אי אפשר לערוך כאן: ' + reason(err), 'error'));
+    }).catch((err) => toast(T('אי אפשר לערוך כאן: {reason}', { reason: reason(err) }), 'error'));
   }
 
   // ----- a picture deleted -----
@@ -5709,10 +5729,10 @@
     try {
       const text = await chapterText(href);
       if (state.editing !== ed || ed.picked !== p) return;
-      if (typeof text !== 'string') throw new epvEdit.EditError('המקור של הפרק לא נמצא בספר');
+      if (typeof text !== 'string') throw new epvEdit.EditError(T('המקור של הפרק לא נמצא בספר'));
       out = epvEdit.cut(p.unit, text, item?.mediaType || 'application/xhtml+xml');
     } catch (e) {
-      toast(e instanceof epvEdit.EditError ? reason(e) : 'התמונה לא נמחקה: ' + reason(e), 'error');
+      toast(e instanceof epvEdit.EditError ? reason(e) : T('התמונה לא נמחקה: {reason}', { reason: reason(e) }), 'error');
       return;
     }
     unpickPicture();
@@ -5741,7 +5761,7 @@
     try {
       await chapterText(hrefOfDoc(doc));
     } catch (e) {
-      toast('אי אפשר לערוך כאן: ' + reason(e), 'error');
+      toast(T('אי אפשר לערוך כאן: {reason}', { reason: reason(e) }), 'error');
       return;
     }
     if (state.editing !== ed || !openPara(doc, para)) return;
@@ -5757,8 +5777,8 @@
     $('editHintPara').hidden = !open;
     $('editHintPic').hidden = open || !ed.picked;
     const n = ed.fixes.length + (paraChanged(ed.active) && !ed.active.para.dataset.epvFix ? 1 : 0);
-    $('editCount').textContent = [!n ? '' : n === 1 ? 'פסקה אחת שונתה' : n + ' פסקאות שונו',
-      !ed.cuts ? '' : ed.cuts === 1 ? 'תמונה אחת נמחקה' : ed.cuts + ' תמונות נמחקו'].filter(Boolean).join(' · ');
+    $('editCount').textContent = [!n ? '' : n === 1 ? T('פסקה אחת שונתה') : T('{n} פסקאות שונו', { n }),
+      !ed.cuts ? '' : ed.cuts === 1 ? T('תמונה אחת נמחקה') : T('{cuts} תמונות נמחקו', { cuts: ed.cuts })].filter(Boolean).join(' · ');
     $('editSave').disabled = ed.saving || !editDirty();
   }
   // after every change: the bar, and the tab's mark of changes not saved
@@ -5838,7 +5858,7 @@
     bookWords = null;
     if (rep) renderReplaceDo();
     $('editBar').hidden = true;
-    $('editSave').textContent = 'שמור בספר';
+    $('editSave').textContent = T('שמור בספר');
     document.body.classList.remove('editing');
     renderBookBtns();
     tellShell();
@@ -5848,7 +5868,7 @@
   async function closeEdit() {
     const ed = state.editing;
     if (!ed || ed.saving) return;
-    if (editDirty() && !confirm((ed.cuts ? 'השינויים בספר לא נשמרו' : 'התיקונים בטקסט של הספר לא נשמרו') + '. לסגור בלי לשמור?')) return;
+    if (editDirty() && !confirm(ed.cuts ? T('השינויים בספר לא נשמרו. לסגור בלי לשמור?') : T('התיקונים בטקסט של הספר לא נשמרו. לסגור בלי לשמור?'))) return;
     leavePara(false);
     // A chapter shown from the edits is read again from the book: the book opens again, at the same place.
     // Otherwise each paragraph changed on the page gets back what it held.
@@ -5871,16 +5891,14 @@
     leavePara(true);
     if (!ed.pending.size) {
       endEdit();
-      toast('לא היה שינוי');
+      toast(T('לא היה שינוי'));
       return;
     }
     ed.saving = true;
     renderEditBar();
-    $('editSave').textContent = 'שומר…';
+    $('editSave').textContent = T('שומר…');
     const n = ed.fixes.length;
     const cuts = ed.cuts;
-    const what = n > 1 ? n + ' תיקונים נשמרו' : n === 1 ? 'התיקון נשמר' : 'השינוי נשמר';
-    const gone = cuts > 1 ? cuts + ' תמונות נמחקו' : 'התמונה נמחקה';
     try {
       // claude_translate's folder is asked for writing first, while the key press still counts as the reader's
       const ct = state.generated && n ? await ctWritable() : null;
@@ -5888,7 +5906,7 @@
       let removed = [];
       if (ed.cutPics.length) {
         // the book's own permission too, before the whole book is read for the pictures no file names now
-        if (state.source.handle && !(await epvBook.canWrite(state.source.handle))) throw new Error('לא ניתנה הרשאה לכתוב לספר.');
+        if (state.source.handle && !(await epvBook.canWrite(state.source.handle))) throw new Error(T('לא ניתנה הרשאה לכתוב לספר.'));
         const out = await epvPages.unusedPictures(state.source, ed.cutPics, ed.pending).catch((e) => { console.error(e); return null; });
         if (out) {
           files = files.concat(out.files);
@@ -5900,13 +5918,17 @@
       ed.saving = false;
       endEdit();
       if (how !== 'file') {
-        toast('אין גישה לכתוב לקובץ: הספר עם ' + (n + cuts > 1 ? 'השינויים' : n ? 'התיקון' : 'השינוי') + ' ירד לתיקיית ההורדות', 'error');
+        toast(n + cuts > 1 ? T('אין גישה לכתוב לקובץ: הספר עם השינויים ירד לתיקיית ההורדות')
+          : n ? T('אין גישה לכתוב לקובץ: הספר עם התיקון ירד לתיקיית ההורדות')
+          : T('אין גישה לכתוב לקובץ: הספר עם השינוי ירד לתיקיית ההורדות'), 'error');
         return;
       }
       // a book claude_translate builds: its list of fixes holds words, not pictures - a new build brings them back
-      const back = cuts && state.generated ? '. בנייה חדשה של הספר בפרוייקט התרגום תחזיר ' + (cuts > 1 ? 'אותן' : 'אותה') : '';
+      const back = !cuts || !state.generated ? '' : cuts > 1 ? T('. בנייה חדשה של הספר בפרוייקט התרגום תחזיר אותן') : T('. בנייה חדשה של הספר בפרוייקט התרגום תחזיר אותה');
       if (!ct) {
-        toast((n ? what + ' בספר' + (cuts ? ' ו' + (cuts > 1 ? '־' : '') + gone : '') : cuts ? gone + ' מהספר' : what + ' בספר') + back);
+        const saved = n > 1 ? T('{n} תיקונים נשמרו בספר', { n }) : n ? T('התיקון נשמר בספר') : T('השינוי נשמר בספר');
+        toast((n && cuts > 1 ? T('{saved} ו־{cuts} תמונות נמחקו', { saved, cuts }) : n && cuts ? T('{saved} והתמונה נמחקה', { saved })
+          : cuts > 1 ? T('{cuts} תמונות נמחקו מהספר', { cuts }) : cuts ? T('התמונה נמחקה מהספר') : saved) + back);
         return;
       }
       const failed = [];
@@ -5918,17 +5940,23 @@
           failed.push(reason(e));
         }
       }
-      if (!failed.length) toast(what + ' בספר וברשימת התיקונים של פרוייקט התרגום-לוח הבקרה' + (cuts ? '. ' + gone + back.replace(/^\./, ',') : ''));
-      else {
-        const which = n === 1 ? 'הוא לא נרשם' : failed.length === n ? 'הם לא נרשמו' : failed.length + ' מהם לא נרשמו';
-        toast(what + ' בספר. בפרוייקט התרגום-לוח הבקרה ' + which + ': ' + failed[0], 'error');
+      if (!failed.length) {
+        const saved = n > 1 ? T('{n} תיקונים נשמרו בספר וברשימת התיקונים של פרוייקט התרגום-לוח הבקרה', { n })
+          : T('התיקון נשמר בספר וברשימת התיקונים של פרוייקט התרגום-לוח הבקרה');
+        toast(!cuts ? saved : cuts > 1 ? T('{saved}. {cuts} תמונות נמחקו, בנייה חדשה של הספר בפרוייקט התרגום תחזיר אותן', { saved, cuts })
+          : T('{saved}. התמונה נמחקה, בנייה חדשה של הספר בפרוייקט התרגום תחזיר אותה', { saved }));
+      } else {
+        toast(n === 1 ? T('התיקון נשמר בספר. בפרוייקט התרגום-לוח הבקרה הוא לא נרשם: {why}', { why: failed[0] })
+          : failed.length === n ? T('{n} תיקונים נשמרו בספר. בפרוייקט התרגום-לוח הבקרה הם לא נרשמו: {why}', { n, why: failed[0] })
+          : T('{n} תיקונים נשמרו בספר. בפרוייקט התרגום-לוח הבקרה {failed} מהם לא נרשמו: {why}', { n, failed: failed.length, why: failed[0] }), 'error');
       }
     } catch (e) {
       console.error(e);
       ed.saving = false;
-      $('editSave').textContent = 'שמור בספר';
+      $('editSave').textContent = T('שמור בספר');
       renderEditBar();
-      toast((n + cuts > 1 ? 'השינויים לא נשמרו: ' : n ? 'התיקון לא נשמר: ' : 'המחיקה לא נשמרה: ') + reason(e), 'error');
+      const why = reason(e);
+      toast(n + cuts > 1 ? T('השינויים לא נשמרו: {why}', { why }) : n ? T('התיקון לא נשמר: {why}', { why }) : T('המחיקה לא נשמרה: {why}', { why }), 'error');
     }
   }
   $('editSave').addEventListener('click', saveEdit);
@@ -5982,7 +6010,7 @@
       const list = (await epvWords.near(epvReplace.plain(query).s, counts)).filter((x) => !x.form);
       if (stop()) return;
       const box = $('searchNear');
-      box.replaceChildren('קרובות במשמעות:', ...list.map(({ word }) => {
+      box.replaceChildren(T('קרובות במשמעות:'), ...list.map(({ word }) => {
         const b = document.createElement('button');
         b.type = 'button';
         b.dataset.word = word;
@@ -6031,7 +6059,7 @@
       const words = [query, ...near.map((x) => x.word)];
       // letters before a short word often make another word ("לב" in "שלב"): then they are not marked at first
       const forms = [{ word: query, prefix: false, on: true }, { word: query, prefix: true, on: plain.length > 3 }];
-      for (const x of near) forms.push({ word: x.word, near: true, on: false, to: '', head: x.form ? 'צורות אחרות של המילה' : 'מילים קרובות במשמעות' });
+      for (const x of near) forms.push({ word: x.word, near: true, on: false, to: '', head: x.form ? T('צורות אחרות של המילה') : T('מילים קרובות במשמעות') });
       const places = [];
       for await (const { index, href, doc } of chaptersNow(stop)) {
         for (const { number, text, hits } of epvReplace.find(doc.body, words)) {
@@ -6051,7 +6079,7 @@
       rep = { query, forms: forms.filter((f) => f.count), places, shown: PLACES };
     } catch (e) {
       console.error(e);
-      if (!stop()) toast('הספר לא נקרא: ' + reason(e), 'error');
+      if (!stop()) toast(T('הספר לא נקרא: {reason}', { reason: reason(e) }), 'error');
       return;
     }
     renderReplace();
@@ -6063,14 +6091,14 @@
     const forms = $('replaceForms');
     forms.replaceChildren();
     if (!rep) {
-      forms.textContent = 'קורא את הספר…';
+      forms.textContent = T('קורא את הספר…');
       $('replacePlaces').replaceChildren();
       renderReplaceDo();
       return;
     }
     let head = '';
     rep.forms.forEach((f, i) => {
-      const name = f.head || 'מה להחליף';
+      const name = f.head || T('מה להחליף');
       if (name !== head) {
         const h = document.createElement('div');
         h.className = 'replace-head';
@@ -6085,7 +6113,7 @@
       box.checked = f.on;
       const label = document.createElement('label');
       label.htmlFor = box.id;
-      label.textContent = f.prefix ? 'עם אותיות לפניה: ' + f.seen.slice(0, 4).join(', ') + (f.seen.length > 4 ? '…' : '') : f.word;
+      label.textContent = f.prefix ? T('עם אותיות לפניה: {names}{x}', { names: f.seen.slice(0, 4).join(', '), x: f.seen.length > 4 ? '…' : '' }) : f.word;
       const n = document.createElement('small');
       n.textContent = f.count;
       row.append(box, label, n);
@@ -6096,8 +6124,8 @@
         to.autocomplete = 'off';
         to.value = f.to;
         to.hidden = !f.on;
-        to.setAttribute('aria-label', 'להחליף את „' + f.word + '” ב־');
-        to.placeholder = 'להחליף ב־';
+        to.setAttribute('aria-label', T('להחליף את „{word}” ב־', { word: f.word }));
+        to.placeholder = T('להחליף ב־');
         to.addEventListener('input', () => { f.to = to.value.trim(); renderPlaces(); });
         row.append(to);
         box.addEventListener('change', () => { to.hidden = !box.checked; if (box.checked) to.focus(); });
@@ -6105,16 +6133,16 @@
       box.addEventListener('change', () => { f.on = box.checked; renderPlaces(); });
       forms.append(row);
     });
-    if (!rep.forms.length) forms.textContent = '„' + rep.query + '” לא נמצא בספר כמילה שלמה.';
+    if (!rep.forms.length) forms.textContent = T('„{query}” לא נמצא בספר כמילה שלמה.', { query: rep.query });
     renderPlaces();
   }
   function renderReplaceDo() {
     const n = chosen().length;
     $('replaceDo').disabled = !n || !!state.editing?.saving || !!state.editing?.replacing;
-    $('replaceDo').textContent = !n ? 'החלף' : n === 1 ? 'החלף מקום אחד' : 'החלף ' + n + ' מקומות';
+    $('replaceDo').textContent = !n ? T('החלף') : n === 1 ? T('החלף מקום אחד') : T('החלף {n} מקומות', { n });
     const done = repDone && repDone.ed === state.editing ? repDone : null;
     $('replaceDone').hidden = !done;
-    if (done) $('replaceDone').firstElementChild.textContent = (done.count === 1 ? 'הוחלף מקום אחד' : 'הוחלפו ' + done.count + ' מקומות') + ' · עוד לא נשמר בקובץ';
+    if (done) $('replaceDone').firstElementChild.textContent = done.count === 1 ? T('הוחלף מקום אחד · עוד לא נשמר בקובץ') : T('הוחלפו {count} מקומות · עוד לא נשמר בקובץ', { count: done.count });
   }
   function renderPlaces() {
     const list = $('replacePlaces');
@@ -6147,9 +6175,9 @@
       const now = document.createElement('ins');
       now.textContent = to ? p.text.slice(from, start) + epvReplace.joined(prefix, to) : '';
       go.append((a ? '…' : '') + p.text.slice(a, from), was, ...(to ? [' ', now] : []), p.text.slice(end, z < 0 ? undefined : z) + (z < 0 ? '' : '…'));
-      go.title = 'למקום בספר';
+      go.title = T('למקום בספר');
       go.addEventListener('click', () => goPlace(p));
-      box.setAttribute('aria-label', 'להחליף כאן: ' + was.textContent);
+      box.setAttribute('aria-label', T('להחליף כאן: {text}', { text: was.textContent }));
       box.addEventListener('change', () => { p.off = !box.checked; renderReplaceDo(); });
       row.append(box, go);
       list.append(row);
@@ -6158,7 +6186,7 @@
       const more = document.createElement('button');
       more.type = 'button';
       more.className = 'btn';
-      more.textContent = 'הצג עוד (' + (all.length - rep.shown) + ')';
+      more.textContent = T('הצג עוד ({n})', { n: all.length - rep.shown });
       more.addEventListener('click', () => { rep.shown += PLACES; renderPlaces(); });
       list.append(more);
     }
@@ -6173,7 +6201,7 @@
       const cfi = foliate.CFI.joinIndir(section.cfi ?? foliate.CFI.fake.fromIndex(p.index), foliate.CFI.fromRange(epvReplace.rangeOf(para, p.hit)));
       if (innerWidth <= 820) setSide(false);
       await state.view?.goTo(cfi);
-    } catch (e) { console.error(e); toast('המקום לא נמצא בספר', 'error'); }
+    } catch (e) { console.error(e); toast(T('המקום לא נמצא בספר'), 'error'); }
   }
 
   const shownDoc = (href) => (state.view?.renderer?.getContents?.() || []).find((c) => hrefOfDoc(c.doc) === href)?.doc;
@@ -6222,9 +6250,9 @@
         let text = start;
         const done = [];
         try {
-          if (typeof text !== 'string') throw new epvEdit.EditError('המקור של הפרק לא נמצא בספר');
+          if (typeof text !== 'string') throw new epvEdit.EditError(T('המקור של הפרק לא נמצא בספר'));
           if (paras.some((x) => !x.para || !epvReplace.find(doc.body, [...new Set(x.hits.map((p) => p.hit.word))]).some((f) => f.para === x.para && f.text === x.hits[0].text))) {
-            throw new epvEdit.EditError('הטקסט השתנה מאז החיפוש');
+            throw new epvEdit.EditError(T('הטקסט השתנה מאז החיפוש'));
           }
           // a paragraph inside another (in an item of a list) waits for the next round
           let left = paras;
@@ -6263,7 +6291,7 @@
       bookWords = null;
     }
     editChanged();
-    if (failed.length) toast('לא הוחלף ב' + (failed.length === 1 ? 'פרק אחד' : '־' + failed.length + ' פרקים') + ': ' + failed[0], 'error');
+    if (failed.length) toast(failed.length === 1 ? T('לא הוחלף בפרק אחד: {why}', { why: failed[0] }) : T('לא הוחלף ב־{n} פרקים: {why}', { n: failed.length, why: failed[0] }), 'error');
     await scanReplace(query, kept);
   }
 
@@ -6275,7 +6303,7 @@
     leavePara(true);
     const later = done.chapters.filter((c) => ed.texts.get(c.href) !== c.after);
     if (later.length) {
-      toast('אחרי ההחלפה תוקנו פסקאות באותם פרקים, ולכן אי אפשר לבטל אותה לבדה. „סגור” בלי לשמור מחזיר את כל הספר.', 'error');
+      toast(T('אחרי ההחלפה תוקנו פסקאות באותם פרקים, ולכן אי אפשר לבטל אותה לבדה. „סגור” בלי לשמור מחזיר את כל הספר.'), 'error');
       return;
     }
     for (const c of done.chapters) {
@@ -6336,19 +6364,19 @@
     note.hidden = !state.generated;
     note.classList.toggle('ok', !!state.ct.slug || (!!state.ct.root && !state.ct.checked));
     button.hidden = true;
-    button.textContent = state.ct.lost ? 'חבר שוב את פרוייקט התרגום-לוח הבקרה' : 'חבר את פרוייקט התרגום-לוח הבקרה';
+    button.textContent = state.ct.lost ? T('חבר שוב את פרוייקט התרגום-לוח הבקרה') : T('חבר את פרוייקט התרגום-לוח הבקרה');
     if (!state.generated) return;
     if (state.ct.lost) {
-      note.textContent = 'התיקייה של פרוייקט התרגום-לוח הבקרה לא נמצאה — אולי השם שלה שונה, או שהיא הועברה. חבר אותה שוב, אחרת בנייה חדשה של הספר תמחק את התיקונים.';
+      note.textContent = T('התיקייה של פרוייקט התרגום-לוח הבקרה לא נמצאה — אולי השם שלה שונה, או שהיא הועברה. חבר אותה שוב, אחרת בנייה חדשה של הספר תמחק את התיקונים.');
       button.hidden = false;
     } else if (state.ct.slug) {
-      note.textContent = 'התיקונים יישמרו גם ברשימת התיקונים של פרוייקט התרגום-לוח הבקרה (' + state.ct.slug + '), כדי שבנייה חדשה של הספר תשמור עליהם.';
+      note.textContent = T('התיקונים יישמרו גם ברשימת התיקונים של פרוייקט התרגום-לוח הבקרה ({slug}), כדי שבנייה חדשה של הספר תשמור עליהם.', { slug: state.ct.slug });
     } else if (state.ct.root && state.ct.checked) {
-      note.textContent = 'הספר נבנה בפרוייקט התרגום-לוח הבקרה, אבל בתיקייה שחוברה אין ספר עם המזהה שלו: בנייה חדשה שלו תמחק את התיקונים.';
+      note.textContent = T('הספר נבנה בפרוייקט התרגום-לוח הבקרה, אבל בתיקייה שחוברה אין ספר עם המזהה שלו: בנייה חדשה שלו תמחק את התיקונים.');
     } else if (state.ct.root) {
-      note.textContent = 'התיקונים יישמרו גם ברשימת התיקונים של פרוייקט התרגום-לוח הבקרה, כדי שבנייה חדשה של הספר תשמור עליהם.';
+      note.textContent = T('התיקונים יישמרו גם ברשימת התיקונים של פרוייקט התרגום-לוח הבקרה, כדי שבנייה חדשה של הספר תשמור עליהם.');
     } else {
-      note.textContent = 'הספר נבנה בפרוייקט התרגום-לוח הבקרה: בנייה חדשה שלו תמחק את התיקונים, אלא אם הם נשמרים גם שם.';
+      note.textContent = T('הספר נבנה בפרוייקט התרגום-לוח הבקרה: בנייה חדשה שלו תמחק את התיקונים, אלא אם הם נשמרים גם שם.');
       button.hidden = false;
     }
   }
@@ -6377,7 +6405,7 @@
       return null;
     }
     if (!(await epvCT.isRoot(dir))) {
-      toast('זו לא התיקייה של פרוייקט התרגום-לוח הבקרה: אין בה CLAUDE.md ותיקיית code', 'error');
+      toast(T('זו לא התיקייה של פרוייקט התרגום-לוח הבקרה: אין בה CLAUDE.md ותיקיית code'), 'error');
       return null;
     }
     await idbPut('ctRoot', dir);
@@ -6411,11 +6439,11 @@
       endEdit();
       return false;
     }
-    toast(ed.saving ? 'התיקונים נשמרים בספר…' : 'קודם לשמור את התיקונים בספר, או לסגור את העריכה');
+    toast(ed.saving ? T('התיקונים נשמרים בספר…') : T('קודם לשמור את התיקונים בספר, או לסגור את העריכה'));
     ed.active?.para.focus();
     return true;
   }
-  addEventListener('beforeunload', (e) => { if (editDirty() || window.epvRecord?.working) e.preventDefault(); });
+  addEventListener('beforeunload', (e) => { if (editDirty() || epvPages.dirty() || window.epvRecord?.working) e.preventDefault(); });
 
   // ---------- the tab strip asks; Finder hands a book ----------
   // What the strip asks of a tab. A book from Finder (open, claim) comes in the installed app alone, whose
@@ -6436,9 +6464,9 @@
       }
       return false;
     },
-    canClose: () => (!editDirty() || confirm('התיקונים בטקסט של הספר לא נשמרו. לסגור את הלשונית בכל זאת?'))
-      && (!window.epvRecord?.working || confirm('ההקלטה לטלפון עוד לא הסתיימה. לסגור את הלשונית בכל זאת? מה שכבר הוקלט נשמר, וההקלטה תמשיך משם.'))
-      && (!epvPages.dirty() || confirm('השינויים בעמודים לא נשמרו. לסגור את הלשונית בכל זאת?')),
+    canClose: () => (!editDirty() || confirm(T('התיקונים בטקסט של הספר לא נשמרו. לסגור את הלשונית בכל זאת?')))
+      && (!window.epvRecord?.working || confirm(T('ההקלטה לטלפון עוד לא הסתיימה. לסגור את הלשונית בכל זאת? מה שכבר הוקלט נשמר, וההקלטה תמשיך משם.')))
+      && (!epvPages.dirty() || confirm(T('השינויים בעמודים לא נשמרו. לסגור את הלשונית בכל זאת?'))),
     // the site's strip (inapp.js): a book from the computer, onto the shelf - opened as one added (openHandle)
     receive: ONE_WINDOW ? async (handle) => { await started; await epvInApp.receive([handle]); } : undefined,
   };
@@ -6514,7 +6542,7 @@
       if (SHELF_HOME) { await showLibraryHere(epvInApp.LIB_ID); return; }
       await renderLibs();
       renderQuestions().catch(() => {});
-      toast('הספר כבר לא ברשימת הספרים האחרונים', 'error');
+      toast(T('הספר כבר לא ברשימת הספרים האחרונים'), 'error');
       return;
     }
     state.pending = entry;
@@ -6657,7 +6685,7 @@
       onReadAt: async (href, find) => state.view?.goTo((find && await firstHit(find)) || href),
       // the details written into the open book; the toolbar, the side and the list of recent books follow
       onSave: pdf ? null : async (edits) => {
-        if (editDirty()) throw new Error('קודם לשמור את התיקונים בטקסט של הספר, או לסגור את העריכה');
+        if (editDirty()) throw new Error(T('קודם לשמור את התיקונים בטקסט של הספר, או לסגור את העריכה'));
         const meta = await epvLibrary.writeMeta(state.source, edits);
         state.title = meta.title;
         document.title = $('bookTitle').textContent = shownTitle();
@@ -6668,7 +6696,7 @@
         return { ...meta, cover: $('cover').hidden ? meta.cover : $('cover').src, kind: state.source.kind, size: state.source.file?.size, name: state.source.name, generated: state.generated };
       },
       onSaveCover: pdf ? null : async (blob, extra) => {
-        if (editDirty()) throw new Error('קודם לשמור את התיקונים בטקסט של הספר, או לסגור את העריכה');
+        if (editDirty()) throw new Error(T('קודם לשמור את התיקונים בטקסט של הספר, או לסגור את העריכה'));
         const meta = await epvLibrary.writeCover(state.source, blob, extra);   // no series here: a book alone
         $('cover').src = URL.createObjectURL(blob);
         $('cover').hidden = false;
@@ -6712,7 +6740,7 @@
     const libs = await epvLibrary.list();
     return Promise.all(libs.map(async (l) => ({ ...l, count: await epvLibrary.count(l.id) })));
   }
-  const booksText = (n) => (n == null ? '' : n === 1 ? 'ספר אחד' : n + ' ספרים');
+  const booksText = (n) => (n == null ? '' : n === 1 ? T('ספר אחד') : T('{n} ספרים', { n }));
   function libIcon() {
     const ns = 'http://www.w3.org/2000/svg';
     const svg = document.createElementNS(ns, 'svg');
@@ -6780,7 +6808,7 @@
     if (!lib) {
       setAddress(null);
       await renderLibs();
-      toast('הספרייה כבר לא ברשימה', 'error');
+      toast(T('הספרייה כבר לא ברשימה'), 'error');
       return;
     }
     setAddress('?library=' + encodeURIComponent(id));
@@ -6806,7 +6834,7 @@
   // shown - from here, or zooming out of a library: the address and the name of the tab
   function allShown() {
     setAddress('?libraries=all');
-    document.title = 'כל הספריות';
+    document.title = T('כל הספריות');
   }
   // "הצג הכול" beside the libraries on the start screen: every book of all of them - "כל הספרים" (the
   // libraries themselves are all there already, a square each)
@@ -6823,7 +6851,7 @@
     if (SHELF_HOME) { await showLibraryHere(epvInApp.LIB_ID); return; }   // the shelf is the start screen there
     epvLibrary.hide();
     setAddress(null);
-    document.title = 'קורא ספרים';
+    document.title = NEUTRAL_TITLE;
     await renderLibs();
     renderQuestions().catch(() => {});
   }
@@ -6848,7 +6876,7 @@
     });
   }
   // "ספריות" in the file menu: the libraries in a menu of their own beside it - on its left, as a menu of a
-  // right-to-left page opens, or on its right where the window has no room there. The mouse resting on the item
+  // right-to-left page opens (in English, on its right), or on its other side where the window has no room there. The mouse resting on the item
   // opens it, and moving on to another item of the file menu closes it, a moment later (time to cross over to
   // it); a click opens it too - a finger, or the keyboard (which goes into it). Closing the file menu closes it.
   const libsMenu = $('libsMenu');
@@ -6856,7 +6884,9 @@
   let libsTimer = 0;
   // the side it opens to, for a file menu whose left edge is at left: its arrow points there
   function libsSide(left) {
-    const right = left - (libsMenu.offsetWidth || parseFloat(getComputedStyle(libsMenu).width) || 260) < 8;
+    const w = libsMenu.offsetWidth || parseFloat(getComputedStyle(libsMenu).width) || 260;
+    const menuW = $('fileMenu').offsetWidth || parseFloat(getComputedStyle($('fileMenu')).width) || 260;
+    const right = LTR ? left + menuW + w <= innerWidth - 8 || left - w < 8 : left - w < 8;
     libsOpen.classList.toggle('to-right', right);
     return right;
   }
@@ -6904,7 +6934,7 @@
   async function libraryAdded(id) {
     if (state.book) {
       const lib = (await epvLibrary.list()).find((l) => l.id === id);
-      toast('נוספה הספרייה „' + (lib?.name || '') + '” — היא במסך הפתיחה, ב"כל הספריות" ובכפתור "ספריות"');
+      toast(T('נוספה הספרייה „{name}” — היא במסך הפתיחה, ב"כל הספריות" ובכפתור "ספריות"', { name: lib?.name || '' }));
       return;
     }
     if (epvLibrary.allShown) await epvLibrary.enter(id);
@@ -6919,12 +6949,12 @@
     await renderLibs();
     if (single && added.length === 1) { await libraryAdded(added[0]); return; }
     const home = !state.book && $('shelf').hidden;
-    const names = (await epvLibrary.list()).filter((l) => added.includes(l.id)).map((l) => '„' + l.name + '”');
+    const names = (await epvLibrary.list()).filter((l) => added.includes(l.id)).map((l) => T('„{name}”', { name: l.name }));
     const parts = [];
-    if (added.length === 1) parts.push('נוספה הספרייה ' + names[0]);
-    else if (added.length) parts.push('נוספו ' + added.length + ' ספריות');
-    if (added.length && !home) parts.push('הן במסך הפתיחה, ב"כל הספריות" ובכפתור "ספריות"');
-    for (const x of skipped) parts.push('„' + x.name + '” כבר ' + (x.same ? 'ספרייה' : 'בתוך „' + x.owner + '”'));
+    if (added.length === 1) parts.push(T('נוספה הספרייה {name}', { name: names[0] }));
+    else if (added.length) parts.push(T('נוספו {n} ספריות', { n: added.length }));
+    if (added.length && !home) parts.push(T('הן במסך הפתיחה, ב"כל הספריות" ובכפתור "ספריות"'));
+    for (const x of skipped) parts.push(x.same ? T('„{name}” כבר ספרייה', { name: x.name }) : T('„{name}” כבר בתוך „{owner}”', { name: x.name, owner: x.owner }));
     if (parts.length) toast(parts.join(' · '), added.length ? undefined : 'error');
   }
 
@@ -6951,7 +6981,7 @@
     $('menuPagesSep').hidden = !book;
     $('menuNote').hidden = $('menuNoteSep').hidden = !phone;
     // while editing, the same item ends it - as "סגור" does
-    $('menuEditBookLabel').textContent = state.editing ? 'סיום עריכת הספר' : 'עריכת ספר';
+    $('menuEditBookLabel').textContent = state.editing ? T('סיום עריכת הספר') : T('עריכת ספר');
   });
   // ---------- a recorded copy of the book, for the phone (record_book.js: only in the Mac app) ----------
   window.epvRecord?.attach({
@@ -6976,7 +7006,7 @@
       }
       const found = await handleOf(p.bookId);
       if (!found) { setJump(p.bookId, p.cfi, null, 15 * 60 * 1000, p.fraction); return false; }
-      if (busy()) throw new Error('קודם לסיים את מה שנעשה בספר הפתוח');
+      if (busy()) throw new Error(T('קודם לסיים את מה שנעשה בספר הפתוח'));
       let granted = ONE_WINDOW;
       try { granted = (await found.handle.queryPermission({ mode: 'read' })) === 'granted'; } catch (e) { /* as the device keeps it */ }
       const go = () => openAt(found.handle, found.info, p.cfi, null, p.fraction);
@@ -7041,8 +7071,8 @@
     if (state.source !== source || !state.view) return;
     saveMarks(moved.filter((x) => x.to >= 0).map(({ m, to }) => ({ ...m, cfi: state.view.getCFI(to) })));
     await state.view.renderer.goTo({ index: Math.max(0, near.get(at) ?? 0) });
-    if (how !== 'file') toast('אין גישה לכתוב לקובץ: הספר עם השינויים ירד לתיקיית ההורדות', 'error');
-    else toast(taken ? 'העמודים נשמרו בספר: ' + (taken === 1 ? 'עמוד אחד נמחק' : taken + ' עמודים נמחקו') : 'הסדר החדש של העמודים נשמר בספר');
+    if (how !== 'file') toast(T('אין גישה לכתוב לקובץ: הספר עם השינויים ירד לתיקיית ההורדות'), 'error');
+    else toast(taken > 1 ? T('העמודים נשמרו בספר: {taken} עמודים נמחקו', { taken }) : taken ? T('העמודים נשמרו בספר: עמוד אחד נמחק') : T('הסדר החדש של העמודים נשמר בספר'));
   }
   // the start screen's parts, for the checks, which run with a book open
   window.epvDebug = { renderQuestions, renderDaily };

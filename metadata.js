@@ -10,10 +10,10 @@ window.epvMeta = (() => {
 
   function applyEdits(opfText, edits) {
     const doc = new DOMParser().parseFromString(opfText, 'application/xml');
-    if (doc.querySelector('parsererror')) throw new Error('קובץ ההגדרות של הספר לא נקרא');
+    if (doc.querySelector('parsererror')) throw new Error(T('קובץ ההגדרות של הספר לא נקרא'));
     const pkg = doc.documentElement;
     const md = doc.getElementsByTagNameNS(OPF, 'metadata')[0] || doc.getElementsByTagNameNS('*', 'metadata')[0];
-    if (!md) throw new Error('אין בספר פרטים לעדכן');
+    if (!md) throw new Error(T('אין בספר פרטים לעדכן'));
     const epub3 = /^3/.test(pkg.getAttribute('version') || '');
     const dc = (local) => [...md.getElementsByTagNameNS(DC, local)];
     const metas = () => [...md.getElementsByTagNameNS('*', 'meta')];
@@ -148,11 +148,11 @@ window.epvMeta = (() => {
   // that is not drawn.
   function addCover(opfText, href, mediaType, style = '') {
     const doc = new DOMParser().parseFromString(opfText, 'application/xml');
-    if (doc.querySelector('parsererror')) throw new Error('קובץ ההגדרות של הספר לא נקרא');
+    if (doc.querySelector('parsererror')) throw new Error(T('קובץ ההגדרות של הספר לא נקרא'));
     const pkg = doc.documentElement;
     const manifest = doc.getElementsByTagNameNS(OPF, 'manifest')[0];
     const md = doc.getElementsByTagNameNS(OPF, 'metadata')[0];
-    if (!manifest || !md) throw new Error('אין בספר רשימת קבצים');
+    if (!manifest || !md) throw new Error(T('אין בספר רשימת קבצים'));
     const epub3 = /^3/.test(pkg.getAttribute('version') || '');
     const ID = 'epv-cover';
     for (const item of [...manifest.getElementsByTagNameNS(OPF, 'item')]) {
