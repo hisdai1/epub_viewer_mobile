@@ -286,7 +286,8 @@
     if (inShell) toShell('reload'); else location.reload();
   });
   matchMedia('(prefers-color-scheme: dark)').addEventListener('change', lookChanged);
-  addEventListener('storage', (e) => { if (e.key?.startsWith('mdv.')) lookChanged(); });
+  // chosen in another tab: the interface's colours, and the page's own
+  addEventListener('storage', (e) => { if (e.key?.startsWith('mdv.') || e.key === 'epv.paper') lookChanged(); });
   function setSize(size, remember = true) {
     state.size = Math.min(200, Math.max(70, size));
     if (remember) store.set('epv.size', state.size === 100 ? null : String(state.size));
@@ -579,6 +580,8 @@
     $(pop).addEventListener('beforetoggle', (e) => {
       const open = e.newState === 'open';
       $(btn).setAttribute('aria-expanded', String(open));
+      // without a book the colours are what the panel is for (index.html: book-only), so they are open at once
+      if (pop === 'lookPanel' && !document.body.classList.contains('has-book')) $('lookColors').open = open;
       if (!open) return;
       if (pop === 'lookPanel') { renderLook(); loadSerifFonts(); }
       if (pop === 'historyMenu') renderMenuRecent();

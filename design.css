@@ -167,6 +167,7 @@ body.discreet .recent-cover img { visibility: hidden; }
 #lookPanel > details { border-top: 1px solid var(--border); }
 #lookPanel > details:first-of-type { margin-top: 16px; }
 body.fixed-book #lookColors { margin-top: 16px; }
+body:not(.has-book) #lookPanel #lookColors { margin-top: 0; border-top: none; }
 #lookPanel summary {
   display: flex; align-items: center; gap: 10px; padding: 0 4px; min-height: 52px;
   font-size: 17px; font-weight: 700; cursor: pointer; list-style: none;

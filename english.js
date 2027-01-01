@@ -242,6 +242,7 @@ epvLang.learn({
   'רחבים': 'Wide',
   'ממשק': 'Interface',
   'שפה, פס ההתקדמות וכלים': 'Language, progress bar and tools',
+  'שפה וכלים': 'Language and tools',
   'שפה · Language': 'Language',
   'פס ההתקדמות': 'Progress bar',
   'שם הפרק': 'Chapter name',
