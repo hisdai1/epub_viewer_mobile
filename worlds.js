@@ -1,4 +1,4 @@
-// Playback and seeking belong to the open dialog. The home preview stops on its own.
+// Playback and seeking belong to the open dialog. The home banner pauses behind the dialog.
 'use strict';
 window.epvWorld = (() => {
   const $ = id => document.getElementById('world' + id);
@@ -6,11 +6,11 @@ window.epvWorld = (() => {
   const controls = $('Controls'), play = $('Play'), seek = $('Seek'), expand = $('Expand');
   const reduce = matchMedia('(prefers-reduced-motion: reduce)');
   const base = 'docs/lemuria-flight/';
-  const duration = Number(seek.max);
+  let duration = 28;
   let current;
 
   function bind(box, book) {
-    const spec = epvWorldArt.describe(book.title);
+    const spec = epvWorldArt.describe(book.title,book);
     if (box.dataset.world !== spec.key) {
       box.dataset.world = spec.key;
       box.style.removeProperty('--world-still');
@@ -35,7 +35,7 @@ window.epvWorld = (() => {
   function animate(s, now) {
     if (!s.playing || current !== s) return;
     if (now - s.drawn >= 31) {
-      s.position = ((now - s.start) / 1000) % duration;
+      s.position = Math.max(0, now - s.start) / 1000 % duration;
       s.paint(s.position / duration);
       time(s.position);
       s.drawn = now;
@@ -59,10 +59,27 @@ window.epvWorld = (() => {
     }
   }
 
-  function landscape(s, lake) {
+  async function landscape(s, fallback = false) {
+    if (!fallback) status.textContent = T('הסרטון נטען…');
+    try {
+      const resources = await epvWorldArt.prepare(s.spec, s.controller.signal);
+      if (current !== s) return;
+      s.paint = epvStage.scene(canvas, s.spec, resources);
+      if (!fallback) status.textContent = '';
+    } catch (_) {
+      if (current !== s) return;
+      status.textContent = T('הסרטון אינו זמין. מוצג נוף חלופי.');
+      try {
+        const lake = await epvLake.load();
+        if (current !== s) return;
+        s.paint = epvLake.scene(canvas, lake);
+      } catch (_) {
+        if (current === s) status.textContent = T('לא ניתן לטעון את האיור');
+        return;
+      }
+    }
     film.hidden = true;
     controls.hidden = canvas.hidden = false;
-    s.paint = lake ? epvLake.scene(canvas, lake) : epvWorldArt.scene(canvas, s.spec);
     s.position = s.drawn = 0;
     time(0);
     s.observer = new ResizeObserver(() => s.paint(s.position / duration));
@@ -132,7 +149,7 @@ window.epvWorld = (() => {
       if (s !== current || s.paint) return;
       releaseFilm(s);
       status.textContent = T('הסרטון אינו זמין. מוצג נוף חלופי.');
-      landscape(s);
+      landscape(s,true);
     };
     try {
       let src = base + 'lemuria.mp4';
@@ -164,13 +181,13 @@ window.epvWorld = (() => {
     } catch (_) { fallback(); }
   }
 
-  function open(book, trigger) {
+  function open(book, trigger, summary) {
     const title = document.body.classList.contains('discreet') ? T('עולם הספר') : book.title || T('עולם הספר');
-    show(epvWorldArt.describe(book.title), title, trigger);
+    show(epvWorldArt.describe(book.title,book,summary), title, trigger);
   }
 
   function openLake(trigger) {
-    show({ lake: true }, T('טיסה מעל האגם'), trigger);
+    show({ lake: true, kind: 'home', seed: 23 }, T('מסע אל עולם הספרים'), trigger);
   }
 
   function attachLake(box) {
@@ -192,20 +209,10 @@ window.epvWorld = (() => {
     status.textContent = '';
     controls.hidden = canvas.hidden = film.hidden = true;
     expand.hidden = !document.fullscreenEnabled || !document.documentElement.requestFullscreen;
+    duration = spec.lake ? 40 : 28;
+    seek.max = duration;
     dialog.showModal();
-    if (spec.lake) {
-      status.textContent = T('הסרטון נטען…');
-      epvLake.load().then(image => {
-        if (current !== s) return;
-        status.textContent = '';
-        landscape(s, image);
-      }, () => {
-        if (current !== s) return;
-        status.textContent = T('הסרטון אינו זמין. מוצג נוף חלופי.');
-        s.spec = epvWorldArt.describe('');
-        landscape(s);
-      });
-    } else if (spec.film) video(s);
+    if (spec.film) video(s);
     else landscape(s);
   }
 

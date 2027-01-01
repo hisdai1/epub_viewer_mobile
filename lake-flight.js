@@ -187,12 +187,12 @@ window.epvLake = (() => {
     ctx.globalAlpha = 1;
   }
 
-  function scene(canvas, image, banner) {
+  function scene(canvas, image, banner, offscreen) {
     const ctx = canvas.getContext('2d', {alpha:false});
     return fraction => {
-      const boxW = canvas.clientWidth, boxH = canvas.clientHeight;
+      const boxW = offscreen ? canvas.width : canvas.clientWidth, boxH = offscreen ? canvas.height : canvas.clientHeight;
       if (!boxW || !boxH) return;
-      const pixel = Math.min(devicePixelRatio, 2560/Math.max(boxW,boxH));
+      const pixel = offscreen ? 1 : Math.min(devicePixelRatio, 2560/Math.max(boxW,boxH));
       const w = Math.round(boxW*pixel), h = Math.round(boxH*pixel);
       if (canvas.width !== w || canvas.height !== h) {
         canvas.width = w;
@@ -239,51 +239,79 @@ window.epvLake = (() => {
     };
   }
 
-  // One short glimpse on the first visible home illustration. The last
-  // frame stays still. Hidden cards, reduced motion and dialogs stop it.
+  // Only an on-screen, unobstructed banner may animate. One preference for
+  // all three placements, independent from the full-length player.
+  let paused = false;
+  try { paused = localStorage.getItem('epv.stillLake')==='1'; } catch (_) {}
+  const refresh = new Set();
   function preview(box, reduce) {
-    if (reduce.matches) return;
-    const canvas = document.createElement('canvas');
-    canvas.className = 'lake-preview';
+    const launch=box.querySelector('.lake-launch');
+    const canvas=document.createElement('canvas'), button=document.createElement('button');
+    canvas.className='lake-preview';
     canvas.setAttribute('aria-hidden','true');
-    canvas.hidden = true;
-    box.append(canvas);
-    const observer = new IntersectionObserver(entries => {
-      if (!entries[entries.length-1].isIntersecting || reduce.matches || document.hidden) return;
-      if (box.matches('.empty-card') && !box.querySelector('.lake-launch').offsetWidth) return;
-      observer.disconnect();
-      load().then(image => {
-        if (reduce.matches || !box.offsetWidth || document.hidden) return;
-        const banner = { anchor: box.id === 'inappWelcome' ? .5 :
-          box.matches('.resume') && matchMedia('(max-width:700px)').matches ? .28 : 0 };
-        const draw = scene(canvas, image, banner);
-        const start = performance.now();
-        let last = -Infinity;
-        canvas.hidden = false;
-        function step(now) {
-          if (reduce.matches || document.hidden || !canvas.offsetWidth || document.querySelector('dialog[open]')) {
-            canvas.hidden = true;
-            return;
-          }
-          const f = Math.min(1, (now-start)/4400);
-          if (now-last>48 || f===1) {
-            draw((2*f-f*f)*.09);
-            last = now;
-          }
-          if (f<1) requestAnimationFrame(step);
-        }
-        step(start);
-        // Return to the size-independent original if the layout changes.
-        const size = canvas.clientWidth, initialHeight = canvas.clientHeight;
-        const resized = new ResizeObserver(() => {
-          if (canvas.clientWidth === size && canvas.clientHeight === initialHeight && !canvas.hidden) return;
-          resized.disconnect();
-          canvas.remove();
-        });
-        resized.observe(canvas);
-      }).catch(() => canvas.remove());
-    });
-    observer.observe(box.querySelector('.lake-launch'));
+    canvas.hidden=true;
+    button.type='button';
+    button.className='lake-toggle';
+    button.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor"/></svg>';
+    const hit=document.createElement('span');
+    hit.className='lake-hit';
+    hit.setAttribute('aria-hidden','true');
+    hit.onclick=()=>launch.click();
+    box.append(canvas,hit,button);
+    let active=false, frame, last, seconds=0, visible=false, draw;
+    const banner={anchor:0};
+    function tick(now) {
+      if (!active) return;
+      if (last==null || now-last>=64) {
+        if (last!=null) seconds+=Math.min(150,now-last)/1000;
+        last=now;
+        banner.anchor=box.id==='inappWelcome'?.5:
+          box.matches('.resume') && matchMedia('(max-width:700px)').matches?.28:0;
+        draw(seconds/42);
+      }
+      frame=requestAnimationFrame(tick);
+    }
+    function sync() {
+      const stop=paused || reduce.matches;
+      button.hidden=reduce.matches || !draw;
+      button.title=stop ? T('הנפש את האיור') : T('השהה את תנועת האיור');
+      button.setAttribute('aria-label',button.title);
+      button.querySelector('path').setAttribute('d',stop?'M5 3L21 12L5 21Z':'M5 3H10V21H5ZM14 3H19V21H14Z');
+      canvas.hidden=reduce.matches || !draw;
+      const on=!stop && !!draw && visible && !document.hidden && !document.querySelector('dialog[open]');
+      if (on===active) return;
+      active=on;
+      cancelAnimationFrame(frame);
+      last=null;
+      if (on) frame=requestAnimationFrame(tick);
+    }
+    button.onclick=()=>{
+      paused=!paused;
+      try { localStorage.setItem('epv.stillLake',paused?'1':'0'); } catch (_) {}
+      for (const update of refresh) update();
+    };
+    function show() {
+      if (visible && !draw && !reduce.matches) {
+        load().then(source=>{
+          draw=scene(canvas,source,banner);
+          sync();
+          if (!canvas.hidden) draw(seconds/42);
+        }).catch(()=>{ button.hidden=canvas.hidden=true; });
+      }
+      sync();
+    }
+    refresh.add(sync);
+    reduce.addEventListener('change',show);
+    new IntersectionObserver(entries=>{
+      visible=entries.at(-1).isIntersecting;
+      show();
+    }).observe(launch);
+    new ResizeObserver(()=>{
+      if (draw && !canvas.hidden && !active) draw(seconds/42);
+    }).observe(canvas);
+    new MutationObserver(sync).observe(document.body,{subtree:true,attributes:true,attributeFilter:['open']});
+    document.addEventListener('visibilitychange',sync);
+    sync();
   }
-  return { load, scene, preview };
+  return {load,scene,preview};
 })();

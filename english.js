@@ -12,7 +12,10 @@ epvLang.learn({
 
   // index.html
   'עולם הספר': 'Book world',
-  'טיסה מעל האגם': 'Lake flight',
+  'לא ניתן לטעון את האיור': 'Could not load the illustration',
+  'השהה את תנועת האיור': 'Pause illustration',
+  'הנפש את האיור': 'Animate illustration',
+  'מסע אל עולם הספרים': 'Journey into books',
   'מסך מלא': 'Full screen',
   'יציאה ממסך מלא': 'Exit full screen',
   'טיסה מעל טיאן': 'Flight over Tean',

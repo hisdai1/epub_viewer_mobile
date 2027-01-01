@@ -636,3 +636,25 @@ body.on-all #allLibsHead { align-items: center; }
   .resume .lake-launch { inset-inline-end: 8px; gap: 3px; }
   .world-launch { padding-inline: 6px; gap: 3px; inset-inline-end: 8px; bottom: 10px; }
 }
+
+/* The illustrated region and the named button both start the journey. */
+.lake-hit { position: absolute; inset-block: 0; inset-inline-end: 0; width: 43%; cursor: pointer; }
+.lake-launch, .world-launch { z-index: 2; }
+.lake-toggle { position: absolute; inset-inline-end: 3.5%; top: 14px; display: grid; place-items: center;
+  width: 44px; height: 44px; padding: 0; border: 1px solid #fff4d8af; border-radius: 50%;
+  background: #0b2528db; color: #fff4d8; cursor: pointer; z-index: 2; }
+.lake-toggle:focus-visible { outline: 3px solid #ffc46c; outline-offset: 1px; }
+.lake-toggle:hover { background: #133b40; }
+.lake-toggle svg { width: 17px; height: 17px; color: inherit; }
+#empty:has(#homeResume:not([hidden])) .empty-card :is(.lake-toggle,.lake-hit) { display: none; }
+#inappWelcome .lake-hit { inset: 24px 24px auto; height: 115px; width: auto; }
+#inappWelcome .lake-toggle { inset-inline-end: 34px; top: 30px; }
+@container (max-width: 619.99px) {
+  .resume .lake-toggle { top: calc(50% - 22px); inset-inline-end: 12px; }
+  .resume .lake-launch { top: 7px; max-width: 44%; }
+}
+@media (max-width:700px) {
+  .empty-card .lake-toggle { top: 29px; inset-inline-end: 30px; }
+  .empty-card .lake-hit { inset: 20px 20px auto; height: 130px; width: auto; }
+  .resume:has(.lake-toggle:not([hidden])) { min-height: 164px; }
+}

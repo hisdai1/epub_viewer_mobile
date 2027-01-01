@@ -660,7 +660,7 @@ window.epvCard = (() => {
       run?.();
     };
     $('cardRead').addEventListener('click', read);
-    $('cardWorld').addEventListener('click', () => { if (now) epvWorld.open(now.info, $('cardWorld')); });
+    $('cardWorld').addEventListener('click', () => { if (now) epvWorld.open(now.info, $('cardWorld'), now.summary); });
     $('cardTopRead').addEventListener('click', read);
     // the book deleted (library.js: deleteBook), asked first: once it is gone, its card closes
     $('cardDelete').addEventListener('click', async () => {
