@@ -468,6 +468,32 @@ window.epvCard = (() => {
     if (honest) showChapters(info, honest);
   }
 
+  // Read a short passage from the selected EPUB only. Never insert book markup, advance
+  // the reader, or let a delayed result from the previous book replace the new card.
+  async function showSample(card) {
+    const box = $('cardSample');
+    box.hidden = true;
+    const paragraph = box.querySelector('p');
+    paragraph.textContent = '';
+    if (!card.opts.sampleBook || document.body.classList.contains('discreet')) return;
+    const book = await card.opts.sampleBook();
+    if (!book || book.pdf) return;
+    for (const section of book.sections.slice(0, 6)) {
+      if (card !== now || !$('bookCard').open) return;
+      if (!section.createDocument || section.linear === 'no') continue;
+      const doc = await section.createDocument();
+      if (card !== now || !$('bookCard').open) return;
+      for (const p of doc.querySelectorAll('body p')) {
+        if (p.closest('nav, aside, [hidden], [aria-hidden="true"]') || p.querySelector('script, style')) continue;
+        const text = p.textContent.replace(/\s+/g, ' ').trim();
+        if (text.length < 50) continue;
+        paragraph.textContent = text.length <= 210 ? text : text.slice(0, 210).replace(/\s+\S*$/, '') + '…';
+        box.hidden = false;
+        return;
+      }
+    }
+  }
+
   // ---------- the card ----------
   function render() {
     const { info, opts } = now;
@@ -638,15 +664,22 @@ window.epvCard = (() => {
       card.embedded = entry;
       showSummary(card.info, entry);
     }).catch(() => {});   // a shelf can be shown while its folder is offline
+    $('cardManage').open = $('cardDetailsSec').open = false;
     d.scrollTop = 0;   // another book: from its top
     $('cardTopbar').classList.remove('stuck');   // its small title and button not in the way of the first focus
     render();
     // the browser puts the focus on the first button - with a ring only when the card was opened by keyboard
     if (!d.open) d.showModal();
+    showSample(card).catch(() => {});   // unavailable or image-only book: keep the metadata
   }
 
   function init(a) {
     api = a;
+    $('cardSample').querySelector('h3').textContent = T('מתוך הספר');
+    $('cardLake').title = $('cardLake').querySelector('span').textContent = T('מסע אל עולם הספרים');
+    $('cardLake').addEventListener('click', () => epvWorld.openLake($('cardLake')));
+    $('cardDetailsSec').querySelector('summary').textContent = T('מידע נוסף ותגיות');
+    $('cardManage').querySelector('summary').textContent = T('ניהול הספר');
     $('cardClose').addEventListener('click', () => $('bookCard').close());
     // a click on the dim backdrop closes it, as Esc does
     $('bookCard').addEventListener('click', (e) => { if (e.target === $('bookCard')) $('bookCard').close(); });

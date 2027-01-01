@@ -261,8 +261,10 @@ body.wco #newTab { width: 26px; height: 26px; }
 body.wco.clean #strip { display: flex; }
 body.wco.clean #strip > * { visibility: hidden; }
 /* Match the library while keeping each book's own paper colour. */
-:root:not([data-palette]) { --strip: light-dark(#e5ede9, #0c1917); --surface: light-dark(white, #11221f);
-  --text: light-dark(#172f2c, #edf4f2); --primary: light-dark(#105c54, #92ddc6); }
+:root:not([data-palette]) { --strip: light-dark(#f4f6f3, #1c302c); --surface: light-dark(white, #132321);
+  --text: light-dark(#192e2b, #edf4f2); --primary: light-dark(#105c54, #9ee1cb); }
+.tab.active { color: var(--primary); font-weight: 600; box-shadow: inset 0 1px var(--border); }
+.tab .close, #newTab { border-radius: 8px; }
 </style>
 </head>
 <body>

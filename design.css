@@ -12,17 +12,17 @@
   --gutter: clamp(20px, 3vw, 52px);
 }
 :root:not([data-palette]) {
-  --bg: light-dark(#f7f9f7, #192d29);
-  --surface: light-dark(#fff, #11221f);
+  --bg: light-dark(#f4f6f3, #1c302c);
+  --surface: light-dark(#fff, #132321);
   --surface-2: light-dark(#eff4f1, #203b34);
-  --border: light-dark(#dfe7e3, #3d514b);
+  --border: light-dark(#d7dcd5, #3d514b);
   --border-strong: light-dark(#bdcdc6, #4d6961);
-  --text: light-dark(#172f2c, #edf4f2);
+  --text: light-dark(#192e2b, #edf4f2);
   --heading: var(--text);
-  --text-muted: light-dark(#586b68, #b0c2bd);
-  --primary: light-dark(#105c54, #92ddc6);
+  --text-muted: light-dark(#51635f, #b0c2bd);
+  --primary: light-dark(#105c54, #9ee1cb);
   --primary-strong: light-dark(#105c54, #ade5d4);
-  --primary-soft: light-dark(#dfefea, #26463f);
+  --primary-soft: light-dark(#e4efe9, #26463f);
   --primary-light: light-dark(#badfd5, #386457);
   --on-primary: light-dark(white, #0b3028);
 }
@@ -82,7 +82,7 @@ body.has-book .toolbar.simple .bar-end { gap: 7px; }
 .nav:hover { color: var(--primary-strong); }
 
 /* Keep the entire slider interactive around a thin track, in the book's direction. */
-#foot { gap: 14px; padding: 6px 20px; font-size: 14px; }
+#foot { font-size: 14px; }
 #chapter { font-weight: 600; color: var(--text); }
 #footPin { width: 34px; height: 34px; }
 #footPin .ico { width: 18px; height: 18px; }
@@ -188,6 +188,20 @@ body.fixed-book #lookColors { margin-top: 16px; }
   body.has-book #lookPanel:popover-open { left: 12px !important; max-height: calc(100dvh - 112px); }
   :root[dir="ltr"] body.has-book #lookPanel:popover-open { left: auto !important; right: 12px; }
 }
+/* Use spare margins for a live preview, without resizing the paginator or changing its anchor. */
+@media (min-width: 1050px) {
+  body.has-book:not(.fixed-book):has(#lookPanel:popover-open, .toolbar.simple ~ #fileMenu:popover-open):has([data-columns="1"][aria-pressed="true"]) {
+    --column-width: 720px;
+    &:has([data-width="560px"][aria-pressed="true"]) { --column-width: 560px; }
+    &:has([data-width="900px"][aria-pressed="true"]) { --column-width: 900px; }
+    #stage:has(#pageSource[hidden]) #viewHost { overflow: clip; }
+    #stage:has(#pageSource[hidden]) #viewHost > foliate-view {
+      --shift: clamp(0px, (100% - var(--column-width)) / 2 - 18px, 185px);
+      translate: var(--shift);
+      :root[dir="ltr"] & { translate: calc(-1 * var(--shift)); }
+    }
+  }
+}
 #lookPanel > * { flex: none; }
 #lookPanel .panel-title { position: sticky; top: 0; z-index: 2; background: var(--surface); display: flex;
   align-items: center; justify-content: space-between; font-size: 22px; padding: 12px 0 10px; font-weight: 750;
@@ -205,8 +219,6 @@ body.fixed-book #lookColors { margin-top: 16px; }
 #lookPanel input { flex: none; margin: 0; accent-color: var(--primary); width: 18px; height: 18px; cursor: pointer; }
 #quickPaper { gap: 8px; padding: 4px; }
 #quickPaper [data-paper="day"] { background: white; color: #17342e; }
-#quickPaper [data-paper="sepia"] { background: #f1e8d0; color: #5b4636; }
-#quickPaper [data-paper="night"] { background: #222; color: #eee; }
 #quickPaper [aria-pressed="true"] { outline: 2px solid var(--primary); outline-offset: 1px; }
 #comfort { width: 100%; justify-content: center; color: var(--primary-strong); }
 
@@ -238,23 +250,23 @@ body.fixed-book #lookColors { margin-top: 16px; }
 :is(#cardFavorite,#favoriteBook)[aria-pressed="true"] .ico { fill: currentColor; }
 
 /* Keep the reading actions by the cover and the tools for the file in a separate row. */
-#bookCard { width: min(820px, 94vw); max-height: 90dvh; overscroll-behavior: contain; }
-.card-top { gap: 28px; }
-.card-identity { min-width: 0; overflow-wrap: anywhere; padding-inline-end: 26px; }
-#cardTitle { padding: 0; font: 700 30px/1.2 'Frank Ruhl Libre', serif; }
+#bookCard { width: min(730px, 94vw); max-height: 90dvh; overscroll-behavior: contain; scroll-padding-top: 68px; border-radius: 20px; }
+.card-top { grid-template-columns: 145px minmax(0,1fr); gap: 28px; }
+.card-identity { min-width: 0; overflow-wrap: anywhere; padding-inline-end: 0; }
+#cardTitle { padding: 0; font: 700 32px/1.2 'Frank Ruhl Libre', serif; }
 .card-by { font-size: 17px; }
 .card-series { margin-bottom: 4px; font-size: 14px; }
 .card-progress { font-size: 14px; margin: 12px 0 16px; }
 .card-bar { width: 26%; height: 6px; }
-.card-primary { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 16px; }
+.card-primary { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
 .card-primary .btn { justify-content: center; min-height: 44px; font-size: 16px; }
 #cardRead { min-width: 132px; }
-#bookCard.editing :is(#cardFavorite, #cardWorld) { display: none; }
+#bookCard.editing :is(#cardFavorite, #cardWorld, #cardLake, #cardSample) { display: none; }
 .card-status .view-label { font-size: 14px; }
 #cardStatus { max-width: none; grid-template-columns: 1.4fr repeat(3,1fr); }
 #cardStatus button { padding-inline: 3px; min-height: 35px; font-size: 14px; white-space: normal; }
 #cardStatus button[aria-pressed="true"] { color: var(--primary-strong); }
-.card-actions { margin: 20px 0 0; padding: 6px; background: var(--bg); border-radius: 12px; gap: 4px; }
+.card-actions { margin: 5px 0 0; padding: 6px; background: var(--bg); border-radius: 12px; gap: 4px; }
 .card-actions .btn { padding: 6px 10px; min-height: 38px; background: transparent; border-color: transparent; }
 .card-actions .btn:hover { background: var(--surface); }
 #bookCard .card-sec h3 { color: var(--heading); font-size: 18px; }
@@ -263,19 +275,14 @@ body.fixed-book #lookColors { margin-top: 16px; }
 #cardTagInput { min-height: 40px; width: min(100%, 280px); }
 .form-grid label { min-width: 0; font-size: 14px; }
 @media (max-width:700px) {
-  #bookCard { padding: 0 16px 20px; max-height: 94dvh; }
-  #cardTopbar { height: 64px; margin-inline: -16px; padding-inline: 16px 10px; }
-  .card-top { grid-template-columns: 29% minmax(0,1fr); gap: 12px 15px; }
+  .card-top { grid-template-columns: 26% minmax(0,1fr); gap: 12px 15px; }
   .card-head { display: contents; }
-  .card-identity { padding-top: 10px; padding-inline-end: 16px; }
-  #cardTitle { font-size: 23px; }
   .card-cover { width: 100%; }
   .card-cover.drawn { font-size: 13px; padding: 8%; overflow-wrap: anywhere; }
   .card-progress, .card-primary, .card-status { grid-column: 1 / -1; margin: 0; }
   .card-primary .btn { flex: 1 1 auto; font-size: 15px; padding-inline: 6px; white-space: normal; }
   #cardRead { min-width: 0; }
-  #cardWorld { flex-basis: 100%; }
-  .card-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); margin-top: 14px; }
+  .card-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .card-actions #cardDelete { grid-column: 2; }
   .card-actions .btn { padding-inline: 6px; white-space: normal; }
   #shelfMark { width: 260px; }
@@ -290,7 +297,7 @@ body.fixed-book #lookColors { margin-top: 16px; }
 #empty:not(.with-shelf):has(#libs:not([hidden])) { padding-top: 26px; justify-content: flex-start; }
 body:not(.waiting-book) .empty-card, .resume, #libs { width: min(1060px,100%); max-width: 100%; flex: none; }
 body:not(.waiting-book) .empty-card {
-  border-radius: 20px; text-align: start; padding: 42px 4%; background: #f8f0dd; color: #1e342d;
+  border-radius: 20px; text-align: start; padding: 42px 4%; background: #f8eed9; color: #1e342d;
   position: relative; overflow: hidden; isolation: isolate;
 }
 body:not(.waiting-book) .empty-card > img { display: block; width: 44px; height: 44px; }
@@ -315,7 +322,7 @@ body:not(.waiting-book) .empty-card > img { display: block; width: 44px; height:
 
 /* Shared continuation card. Book titles are always text, even for untrusted imports. */
 .resume { container-type: inline-size; position: relative; isolation: isolate; border-radius: 17px; overflow: hidden;
-  background: #f8f0dd; color: #1e342d; padding: 22px 3.5%; }
+  background: #f8eed9; color: #1e342d; padding: 22px 3.5%; }
 .resume::before, body:not(.waiting-book) .empty-card::before {
   content: ''; position: absolute; inset: 0 auto 0 0; width: 75%; z-index: -1;
   background: url(icons/lake.jpg) left center/cover no-repeat;
@@ -336,13 +343,13 @@ body:not(.waiting-book) .empty-card::before { width: 65%; }
 :is(.resume-place, .recent-link) progress::-webkit-progress-bar { background: transparent; }
 :is(.resume-place, .recent-link) progress::-webkit-progress-value { background: currentColor; }
 :is(.resume-place, .recent-link) progress::-moz-progress-bar { background: currentColor; }
-.resume .btn { gap: 18px; }
+.resume .btn { gap: 10px; }
 :root[data-theme="dark"] :is(.resume,.empty-card), :root.system-night :is(.resume,.empty-card) {
   background-color: #243c36; color: #fff9e9;
 }
 :root:is([data-theme="dark"],.system-night) :is(.resume,.empty-card)::before { opacity: .6; }
 :root:is([data-theme="dark"],.system-night) .resume-label { color: #b0e6d5; }
-:root:is([data-theme="dark"],.system-night) .resume-place progress { color: #92ddc6; background: #ffffff24; }
+:root:is([data-theme="dark"],.system-night) .resume-place progress { color: #9ee1cb; background: #ffffff24; }
 
 /* Library navigation stays put while #empty scrolls. */
 #shelfNavToggle { display: none; }
@@ -398,7 +405,7 @@ body.on-shelf #shelfHead { align-items: center; }
   background: linear-gradient(to var(--end), #0002, transparent 2%, #0002 3%, #fff2 4%, transparent 7%); }
 .shelf.grid .shelf-title { font-weight: 700; font-size: 17px; margin-top: 11px; }
 .shelf.grid .shelf-author { font-size: 15px; }
-.shelf.grid .shelf-meta { font-size: 14px; gap: 10px; }
+.shelf.grid .shelf-meta { font-size: 13px; gap: 5px; }
 .shelf.grid .shelf-bar { height: 4px; max-width: none; }
 .shelf.grid .shelf-badge.unread { font-size: 13px; background: transparent; color: var(--text-muted); padding: 0; }
 @media (hover:hover) and (prefers-reduced-motion:no-preference) {
@@ -451,32 +458,12 @@ body.on-shelf #shelfHead { align-items: center; }
   html.inapp body.has-book #bookTitle { white-space: normal; line-height: 1.2; font-size: 17px;
     display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
   html.inapp .phone-tool { display: inline-grid; flex: none; }
-  /* Listening, with one tap: large, over the bar, and there as soon as the book opens. Away from the way back (#jumpBar),
-     at the other side. Pinned, the bar never hides, and over the text it would never go: there it is in the bar's row. */
-  html.inapp #listen { position: absolute; inset-inline-end: 14px; bottom: calc(100% + 12px); display: flex; align-items: center;
-    gap: 10px; min-height: 60px; padding-block: 0; padding-inline: 20px 26px; border-radius: 30px; font-size: 19px; font-weight: 600; box-shadow: var(--shadow); }
-  html.inapp #listen .ico { width: 28px; height: 28px; stroke: none; }
-  html.inapp body.foot-pinned #listen { position: static; justify-content: center; width: 48px; min-height: 48px; padding: 0; box-shadow: none; }
-  html.inapp body.foot-pinned #listenText { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-  @media (max-width: 385px) { html.inapp #stage:has(#foot.up):not(:has(#ttsBar:not([hidden]))) #jumpBar { margin-bottom: 72px; } }
-  html.inapp body:is(.pdf-book, .editing) #listen, html.inapp #stage:has(#ttsBar:not([hidden])) #listen { display: none; }
-  html.inapp #foot { gap: 0 5px; padding: 4px 8px max(6px,env(safe-area-inset-bottom)); }
-  html.inapp #footPin { flex: none; margin: 0; height: 44px; width: 44px; }
-  html.inapp #footPin .ico { height: 18px; width: 18px; }
-  html.inapp #chapter { order: -1; flex: 0 0 100%; max-width: 100%; text-align: center; font-size: 13px; }
-  html.inapp #timeLeft, html.inapp #pageOf { font-size: 12px; }
-  html.inapp #foot #progress { height: 42px; }
-  /* While listening, the bar moves the voice: a line of its own, as wide as the screen, with the button that links them. */
-  html.inapp #ttsLink { width: 44px; height: 44px; }
-  html.inapp #stage:has(#ttsBar:not([hidden])) :is(#progress, #ttsLink) { order: -1; }
-  html.inapp #stage:has(#ttsBar:not([hidden])) #progress { flex: 1 1 calc(100% - 50px); }
-  html.inapp #stage:has(#ttsBar:not([hidden])) #percent { flex: 1; text-align: center; }
   #lookPanel:popover-open, #shelfViewMenu:popover-open {
     position: fixed; inset: auto 0 0 !important; margin: 0 auto; width: min(100%,460px); max-width: 100%;
     max-height: 62dvh !important; border-radius: 20px 20px 0 0; padding-bottom: max(18px,env(safe-area-inset-bottom));
   }
-  /* Leave room for the four group headings on shorter phones. */
-  #lookPanel:popover-open { padding-inline: 14px; max-height: min(85dvh, max(520px, 62dvh)) !important; }
+  /* The type controls are visible before opening any advanced group. */
+  #lookPanel:popover-open { padding-inline: 14px; max-height: min(72dvh,680px) !important; }
   #lookPanel summary { min-height: 48px; }
   #lookPanel .choice button, #shelfViewMenu .choice button, #shelfViewMenu .menu-item, #shelfViewMenu summary, .menu-item,
   #lookPanel .layout-option, .side-tabs button, .toc-item { min-height: 44px; }
@@ -590,21 +577,15 @@ body.on-all #allLibsHead { align-items: center; }
 #empty:has(#homeResume:not([hidden])) .empty-card :is(.lake-launch,.lake-preview) { display: none; }
 .world-launch, .lake-launch { display: inline-flex; align-items: center; justify-content: center; gap: 7px; position: absolute;
   inset-inline-end: 3.5%; bottom: 22px; min-height: 44px; min-width: 44px; padding: 4px 15px;
-  font: 650 16px/1.15 Assistant,sans-serif; background: #0b2528e8; color: #fff4d8; cursor: pointer;
-  border-radius: 24px; border: 1px solid #fff4d898; box-shadow: 0 2px 8px #06292230; }
-.world-launch:hover, .lake-launch:hover { background: #133b40; }
+  font: 650 16px/1.15 Assistant,sans-serif; cursor: pointer; }
 .lake-launch svg { width: 16px; height: 16px; color: inherit; flex-shrink: 0; }
 #inappWelcome .lake-launch { z-index: 1; top: 86px; bottom: auto; inset-inline-end: 34px; }
 @container (min-width: 620px) {
-  .world-launch { position: static; vertical-align: middle; margin-inline-start: 8px; }
   .resume .btn { vertical-align: middle; }
-  .world-launch::after { content: ''; width: 52px; height: 32px; border-radius: 18px; margin-inline-end: -10px;
-    background: var(--world-still) center / cover; }
 }
 @container (max-width: 619.99px) {
   .resume .lake-launch { top: 12px; inset-inline-end: 10px; bottom: auto; max-width: 42%; font-size: 14px; padding-inline: 7px; }
 }
-#bookCard #cardWorld { min-height: 44px; color: var(--primary-strong); background: var(--primary-soft); }
 #worldDialog { color-scheme: dark; width: 100vw; max-width: none; height: 100vh; height: 100dvh; max-height: none;
   margin: 0; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
   background: #041415; color: #fff6df; border: 0; border-radius: 0; animation: none; overflow: hidden; box-sizing: border-box; }
@@ -629,32 +610,292 @@ body.on-all #allLibsHead { align-items: center; }
     border-radius: 12px; mask-image: none; }
   .empty-card .lake-launch { top: 96px; bottom: auto; inset-inline-end: 30px; }
   .lake-launch { font-size: 14px; inset-inline-end: 14px; }
-  .world-launch { font-size: 14px; padding-inline: 10px; inset-inline-end: 14px; bottom: 15px; }
 }
 @media(max-width:360px) {
   .resume .btn { padding-inline: 7px; gap: 4px; }
   .resume .lake-launch { inset-inline-end: 8px; gap: 3px; }
-  .world-launch { padding-inline: 6px; gap: 3px; inset-inline-end: 8px; bottom: 10px; }
 }
 
 /* The illustrated region and the named button both start the journey. */
 .lake-hit { position: absolute; inset-block: 0; inset-inline-end: 0; width: 43%; cursor: pointer; }
 .lake-launch, .world-launch { z-index: 2; }
 .lake-toggle { position: absolute; inset-inline-end: 3.5%; top: 14px; display: grid; place-items: center;
-  width: 44px; height: 44px; padding: 0; border: 1px solid #fff4d8af; border-radius: 50%;
-  background: #0b2528db; color: #fff4d8; cursor: pointer; z-index: 2; }
+  width: 44px; height: 44px; padding: 0; border: 1px solid var(--border); border-radius: 50%; cursor: pointer; z-index: 2; }
 .lake-toggle:focus-visible { outline: 3px solid #ffc46c; outline-offset: 1px; }
-.lake-toggle:hover { background: #133b40; }
 .lake-toggle svg { width: 17px; height: 17px; color: inherit; }
 #empty:has(#homeResume:not([hidden])) .empty-card :is(.lake-toggle,.lake-hit) { display: none; }
-#inappWelcome .lake-hit { inset: 24px 24px auto; height: 115px; width: auto; }
-#inappWelcome .lake-toggle { inset-inline-end: 34px; top: 30px; }
-@container (max-width: 619.99px) {
-  .resume .lake-toggle { top: calc(50% - 22px); inset-inline-end: 12px; }
-  .resume .lake-launch { top: 7px; max-width: 44%; }
-}
 @media (max-width:700px) {
   .empty-card .lake-toggle { top: 29px; inset-inline-end: 30px; }
   .empty-card .lake-hit { inset: 20px 20px auto; height: 130px; width: auto; }
   .resume:has(.lake-toggle:not([hidden])) { min-height: 164px; }
+}
+
+/* The page can be warm or dark independently of the controls around it. With no explicit
+   paper, the established palette, including its own night colours, remains in force. */
+:root[data-paper="day"] { --paper: #fff; --ink: #202b29; }
+:root[data-paper="sepia"] { --paper: #f6ecd5; --ink: #352e25; }
+:root[data-paper="night"] { --paper: #182522; --ink: #e1e8e3; }
+:root[data-paper] {
+  --paper-2: color-mix(in oklch, var(--paper) 94%, var(--ink));
+  --paper-line: color-mix(in oklch, var(--paper) 84%, var(--ink));
+  --paper-line-strong: color-mix(in oklch, var(--paper) 68%, var(--ink));
+  --ink-muted: color-mix(in oklch, var(--ink) 68%, var(--paper));
+}
+:root[data-paper] body.has-book {
+  --bg: inherit; --surface: inherit; --surface-2: inherit; --border: inherit; --border-strong: inherit;
+  --heading: inherit; --text: inherit; --text-muted: inherit;
+}
+body.has-book #viewHost { background: var(--paper); }
+body.has-book .nav { color: var(--ink-muted); }
+:root:not([data-palette]) :focus-visible { outline-color: light-dark(#aa5718,#ffd387); }
+:root:not([data-palette]) .btn.primary:hover:not(:disabled) { background: light-dark(#09483f,#b5ecdb); color: var(--on-primary); }
+:is(.btn,.bar-icon,.menu-item,.choice button,.seg button,.world-launch,.lake-launch):active:not(:disabled) {
+  box-shadow: inset 0 0 0 2px currentColor;
+}
+:is(.seg,.choice) button[aria-pressed="true"]:not([data-paper]) {
+  color: var(--primary-strong); background: var(--surface); box-shadow: 0 0 0 1px var(--border), 0 1px 4px #162d241a;
+}
+:is(.seg,.choice) button:focus-visible { outline-offset: -2px; }
+.toolbar .bar-icon, .toolbar .btn.ghost, #foot .bar-icon { border-radius: 10px; }
+.toolbar .bar-icon[aria-pressed="true"]:not(#night), #btnLook[aria-expanded="true"] { background: var(--primary-soft); color: var(--primary-strong); }
+.bar-icon[aria-pressed="true"]:is(#btnBookmark,#btnDiscreet) .ico { fill: currentColor; }
+@media (min-width: 701px) {
+  .toolbar { padding-block: 11px; }
+  .toolbar.simple .bar-icon, .toolbar.simple #btnLook { height: 40px; }
+  .toolbar.simple .bar-icon .ico, #shelfNav .ico, #shelfModes .ico { width: 21px; height: 21px; }
+  .shelf-search input { min-height: 42px; }
+}
+
+/* One strong reading action. The two illustrated destinations have distinct symbols. */
+#empty:not(.with-shelf):not(:has(#homeResume:not([hidden]),#libs:not([hidden]))) { background: var(--bg); }
+body:not(.waiting-book) .empty-card { border-radius: 22px; }
+#empty:not(:has(#homeResume:not([hidden]))) .empty-card h1 { margin-block: 14px 10px; font-size: clamp(30px,4vw,42px); }
+#emptyOpen .ico, #emptyLibAdd .ico, .world-launch .ico, #cardWorld .ico { width: 20px; height: 20px; flex: none; }
+#emptyLibAdd { border-color: var(--border-strong); color: var(--primary-strong); }
+#inappWelcome { --landscape: clamp(136px,23dvh,245px); margin: clamp(12px,6vh,80px) auto 28px;
+  max-width: 540px; isolation: isolate; overflow: hidden; border-radius: 22px; padding: 0 24px 30px;
+  background: light-dark(#f8eed9,#253832); }
+#inappWelcome::before, :root[dir] #inappWelcome .lake-preview, #inappWelcome .lake-hit {
+  inset: 0 0 auto; height: var(--landscape); width: 100%; border-radius: 0; margin: 0;
+}
+#inappWelcome::before, :root[dir] #inappWelcome .lake-preview {
+  mask-image: linear-gradient(to bottom, black 72%, transparent); background-size: cover;
+}
+#inappWelcome .lake-toggle { top: 13px; inset-inline-end: 14px; }
+#inappWelcome .lake-launch { top: 13px; inset-inline-start: 14px; inset-inline-end: auto; }
+#inappWelcome img { display: block; position: relative; margin: -23px auto 12px; pointer-events: none; }
+#inappWelcome h2 { font: 700 32px/1.25 "Frank Ruhl Libre",serif; margin-bottom: 12px; }
+#inappWelcome p { max-width: 32ch; margin-inline: auto; font-size: 18px; color: var(--text); }
+#inappWelcome .btn { min-height: 46px; }
+.resume .btn.primary, .world-launch { position: relative; inset: auto; z-index: 2; vertical-align: middle; }
+.resume .btn.primary { gap: 10px; }
+.resume .world-launch { margin-inline-start: 6px; min-height: 44px; font-size: 15px; padding-inline: 13px; }
+.world-launch, .lake-launch, #bookCard #cardWorld {
+  color: var(--primary-strong); background: var(--surface); border: 1px solid var(--border-strong); border-radius: 10px; box-shadow: none;
+}
+.lake-launch { font-size: 14px; min-height: 44px; background: light-dark(#fffdf3f2,#132321ef); box-shadow: 0 1px 6px #10282024; }
+.lake-launch .ico { width: 18px; height: 18px; }
+.lake-toggle { background: light-dark(#fffdf3ed,#132321eb); color: var(--primary-strong); border-color: var(--border); }
+.world-launch:hover, .lake-launch:hover, #bookCard #cardWorld:hover, .lake-toggle:hover {
+  color: var(--primary-strong); border-color: var(--primary); background: var(--primary-soft);
+}
+.lake-toggle:hover, .lake-launch:hover { background: var(--surface); }
+@container (max-width: 619.99px) {
+  .resume .lake-launch { width: 44px; padding: 0; border-radius: 50%; top: 12px; inset-inline-end: 12px; }
+  .resume .lake-launch span { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; }
+  .resume .lake-toggle { top: 12px; inset-inline-end: 64px; }
+  .resume .resume-label { font-size: 14px; }
+  .resume h2 { font-size: 28px; }
+  .resume .btn.primary, .resume .world-launch { padding-inline: 11px; gap: 7px; }
+}
+@container (max-width: 305px) {
+  .resume .btn.primary, .resume .world-launch { font-size: 14px; padding-inline: 7px; gap: 4px; }
+  .resume .btn.primary .ico { display: none; }
+  .resume .lake-toggle { top: 64px; inset-inline-end: 12px; }
+}
+@container (max-width: 244px) {
+  .resume .world-launch { margin: 6px 0 0; }
+  .resume .resume-label .ico { display: none; }
+}
+
+/* The shelf keeps its table, density, custom columns and collapsible side navigation. */
+.shelf-symbol { flex: none; margin-inline-end: 6px; display: none; }
+html.inapp:not(.folders) #shelfHead:not(:has(#shelfCrumbs > *)) .shelf-symbol { display: block; }
+#shelfNav #railOpen { background: var(--surface); color: var(--primary-strong); border: 1px solid var(--border); }
+#shelfNav #railOpen:hover { border-color: var(--primary); background: var(--primary-soft); }
+#shelfNav > button[aria-pressed="true"] { background: var(--primary-soft); font-weight: 700; }
+#shelfNav > button[aria-pressed="true"] .ico { stroke-width: 2.2; }
+@media (min-width:971px) {
+  body.on-shelf:not(.has-book) #shelfNav { width: clamp(210px,16vw,245px); padding-inline: 14px; }
+  #shelfNav > button[aria-pressed="true"] { box-shadow: inset -3px 0 var(--primary); }
+  :root[dir="ltr"] #shelfNav > button[aria-pressed="true"] { box-shadow: inset 3px 0 var(--primary); }
+}
+@media (max-width:970px) {
+  #shelfNav > button:not(.primary) { flex: 1; padding: 6px 1px; gap: 4px; min-height: 54px; }
+}
+#shelfCount { background: none; font-size: 15px; padding-inline: 0; }
+#shelfCount:not(:empty)::before { content: '('; }
+#shelfCount:not(:empty)::after { content: ')'; }
+#shelfSearch::placeholder { color: var(--text-muted); opacity: 1; }
+#bookInfo { width: 34px; height: 34px; border-radius: 10px; border: none; background: none; }
+#bookInfo .ico { width: 20px; height: 20px; }
+#bookInfo:hover { background: var(--primary-soft); }
+.shelf-info { font-style: normal; padding: 0; border: 0; border-radius: 10px; background: none; box-shadow: none; }
+.shelf-info .ico { width: 18px; height: 18px; }
+.shelf-info:hover { background: var(--primary-soft); }
+.shelf.grid > .shelf-book > .shelf-info { opacity: 1; top: auto; bottom: 0; inset-inline: auto 0; width: 34px; height: 34px; }
+.shelf.grid > .shelf-book > .shelf-info:focus-visible { outline-offset: -3px; }
+.shelf.grid:not(.under-none,.under-names) .shelf-book > .shelf-meta { min-height: 34px; padding: 0; padding-inline-end: 35px; gap: 5px; }
+.shelf.grid .shelf-bar { min-width: 8px; }
+.shelf.grid.under-names .shelf-book { padding-bottom: 34px; }
+.shelf.grid.under-none > .shelf-book > .shelf-info { background: var(--surface); border-radius: 50%; bottom: 5px; inset-inline-end: 5px; }
+@media (pointer: coarse), (max-width:700px) {
+  .shelf.grid > .shelf-book > .shelf-info { width: 44px; height: 44px; }
+  .shelf.grid:not(.under-none,.under-names) .shelf-book > .shelf-meta { display: flex; min-height: 44px; padding-inline-end: 44px; }
+  .shelf.grid.under-names .shelf-book { padding-bottom: 44px; }
+  .shelf.list:not(.compact) > .shelf-book > .shelf-info { width: 44px; height: 44px; opacity: 1; }
+}
+@media (max-width:700px) {
+  html.inapp:not(.folders) body.on-shelf #night { display: inline-grid; }
+  html.inapp:not(.folders) body.on-shelf .toolbar { grid-template-columns: minmax(0,1fr) repeat(4,auto); gap: 4px; }
+  html.inapp body.on-shelf #shelfHead .shelf-symbol { width: 25px; height: 25px; }
+  #shelfItems.grid[data-columns-phone="3"] .shelf-bar { display: none; }
+  #shelfItems.grid .shelf-meta { gap: 3px; }
+}
+@media (max-width:375px) {
+  html.inapp:not(.folders) body.on-shelf #night { display: none; }
+  html.inapp:not(.folders) body.on-shelf .toolbar { grid-template-columns: minmax(0,1fr) repeat(3,auto); }
+  html.inapp:not(.folders) #shelfHead:not(:has(#shelfCrumbs > *)) .shelf-symbol { display: none; }
+}
+
+/* Native popovers and dialogs retain their existing close, keyboard and focus handling. */
+#fileMenu { width: min(360px,96vw); padding: 0 15px 15px; scroll-padding-top: 64px; }
+#fileMenu .panel-title, #bookCard #cardTopbar {
+  position: sticky; top: 0; z-index: 3; background: var(--surface); color: var(--heading); display: flex;
+  align-items: center; justify-content: space-between; border-bottom: 1px solid var(--border); font-size: 20px;
+}
+#fileMenu .panel-title { min-height: 58px; margin: 0 -15px 10px; padding: 6px 12px 6px 18px; }
+#fileMenu > .menu-label { color: var(--text-muted); margin: 8px 9px 3px; font-size: 14px; font-weight: 700; }
+#fileMenu > .menu-item { min-height: 43px; gap: 12px; font-size: 16px; }
+#fileMenu #manageLabel, #fileMenu #readingLabel { padding-top: 10px; border-top: 1px solid var(--border); }
+#fileMenu .menu-item .ico { flex: none; }
+body:not(.has-book) #fileMenu .book-command { display: none; }
+#fileMenu .menu-item.danger, #fileMenu #menuClear { color: var(--danger); }
+#fileMenu #menuClear { min-height: 40px; }
+#fileMenu #menuNote { line-height: 1.5; }
+#lookPanel .type-quick { display: grid; gap: 13px; }
+body.fixed-book #lookPanel .type-quick { display: none; }
+#lookPanel .choice, .seg { border-radius: 12px; padding: 4px; }
+#lookPanel .choice:not(#quickPaper) { background: var(--bg); border: 1px solid var(--border); }
+#lookPanel .choice button { border-radius: 9px; }
+#lookPanel #quickPaper { background: none; padding-inline: 2px; gap: 9px; }
+#quickPaper button { border: 1px solid #858883; min-height: 44px; }
+#quickPaper button[data-paper="sepia"] { background: #f6ecd5; color: #352e25; }
+#quickPaper button[data-paper="night"] { background: #182522; color: #e1e8e3; }
+#quickPaper button[aria-pressed="true"]::before { content: '✓'; margin-inline-end: 5px; }
+#lookPanel .paper-label { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+#paperAuto { cursor: pointer; background: none; border: 1px solid transparent; color: var(--primary-strong);
+  font-size: 14px; min-height: 36px; padding-inline: 10px; border-radius: 9px; }
+#paperAuto:is([aria-pressed="true"],:hover) { background: var(--primary-soft); }
+#lookPanel #fontChoice, #lookPanel #lhChoice { grid-template-columns: repeat(4,minmax(0,1fr)); }
+#lookPanel .type-quick button { padding: 4px 2px; line-height: 1.25; overflow-wrap: anywhere; }
+#bookCard #cardTopbar { margin-bottom: 18px; height: 60px; padding-inline: 26px 15px; }
+#cardTopbar.stuck #cardHeading { display: none; }
+#cardHeading { flex: none; }
+#cardTopbar:not(.stuck) :is(#cardTopTitle,#cardTopRead) { display: none; }
+#bookCard #cardCover { width: 100%; }
+#bookCard > details > summary { min-height: 44px; padding-block: 10px; cursor: pointer; color: var(--primary-strong); font-weight: 700; font-size: 17px; }
+#bookCard > details { margin-top: 10px; padding-top: 5px; }
+#cardManage:not([open]) .card-actions { display: none; }
+#cardDetailsSec .card-sec { margin-top: 6px; padding-block: 6px; border: none; }
+#cardSample p { margin: 0; max-width: 60ch; }
+#cardLake { color: var(--primary-strong); width: 44px; padding: 0; }
+@media (min-width:701px) {
+  #cardLake span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+}
+#bookCard #cardDesc, #cardSample p { font: 400 19px/1.6 "Frank Ruhl Libre",serif; }
+#bookCard #cardClose, #fileMenu .panel-title button { width: 44px; height: 44px; }
+@media (max-width:700px) {
+  #lookPanel .panel-title { min-height: 56px; }
+  #lookPanel > div { margin-top: 8px; }
+  #lookPanel .view-label { margin-bottom: 4px; }
+  #lookPanel .type-quick { gap: 8px; }
+  #lookPanel #paperAuto { min-height: 40px; }
+  #lookPanel > details:first-of-type { margin-top: 8px; }
+  #fileMenu:popover-open { position: fixed; inset: auto 0 0 !important; margin: 0 auto; width: min(100%,460px); max-width: 100%;
+    max-height: min(83dvh,680px) !important; border-radius: 21px 21px 0 0; padding-bottom: max(18px,env(safe-area-inset-bottom)); }
+  #fileMenu > .menu-item { min-height: 45px; }
+  #fileMenu .panel-title { min-height: 62px; }
+  #bookCard[open] { position: fixed; inset: auto 0 0; margin: 0 auto; width: min(100%,500px); max-width: 100%;
+    max-height: 90dvh; border-radius: 22px 22px 0 0; padding: 0 18px max(22px,env(safe-area-inset-bottom)); }
+  #bookCard #cardTopbar { margin-inline: -18px; padding-inline: 18px 12px; height: 66px; }
+  #bookCard #cardTitle { font-size: 26px; }
+  #bookCard .card-primary { display: grid; grid-template-columns: auto minmax(0,1fr) 46px; }
+  #bookCard #cardRead { grid-column: 1/3; }
+  #bookCard #cardFavorite { width: 46px; padding: 0; }
+  #bookCard #cardFavorite span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  #bookCard #cardWorld { grid-column: 1; padding-inline: 10px; }
+  #bookCard #cardLake { grid-column: 2/-1; width: auto; line-height: 1.2; }
+  #bookCard #cardLake .ico { flex: none; }
+  #bookCard .card-identity { padding: 0; align-self: center; }
+  #bookCard #cardCover { max-width: 100px; }
+}
+
+
+/* The measured footer owns every reading control. The player remains a separate row below it.
+   Neither the button nor its touch target projects into the last line of the page. */
+html.inapp:not(.folders) body.has-book #btnTts { display: none; }
+html.inapp:not(.folders) body.has-book #btnFile { order: 10; }
+html:not(.inapp) body.has-book:not(.foot-pinned,.fixed-book):has([data-flow="paginated"][aria-pressed="true"]) #viewHost {
+  /* Leave the last line clear of the footer without moving the text on each toggle. */
+  padding-bottom: max(0px, calc(var(--foot-height, 58px) - 40px));
+}
+#foot { gap: 10px; padding: 6px 16px; background: var(--surface); }
+#foot #listen { display: inline-flex; flex: none; align-items: center; justify-content: center; gap: 7px;
+  min-height: 44px; padding: 0 14px; font-size: 16px; color: var(--primary-strong); border-color: var(--border-strong); }
+#listen .ico { width: 20px; height: 20px; }
+#listen:hover { background: var(--primary-soft); }
+body:is(.pdf-book,.editing) #foot #listen, #stage:has(#ttsBar:not([hidden])) #foot #listen,
+html:is(.folders,:not(.inapp)) body:has(.toolbar:not(.simple,.fold)) #foot #listen { display: none; }
+.page-turns { display: flex; direction: ltr; flex: none; }
+.page-turns button { width: 40px; height: 40px; }
+#foot #chapter { max-width: 23%; }
+#foot #footPin { margin: 0; flex: none; }
+#foot #progress { min-width: 56px; }
+#foot #pageOf, #foot #timeLeft { font-size: 13px; }
+#foot #progress:focus-visible { outline-offset: 0; }
+@media (min-width: 701px) and (max-width: 1050px) {
+  #foot { padding-inline: 10px; gap: 5px; flex-wrap: wrap; }
+  #foot #chapter { order: -1; flex: 1 1 100%; max-width: none; text-align: center; }
+  #foot #listen { padding-inline: 10px; }
+  #foot #progress { flex: 1 1 70px; }
+}
+@media (max-width:700px) {
+  html.inapp body.has-book #foot {
+    display: grid; align-items: center; column-gap: 2px; row-gap: 0;
+    grid-template-columns: repeat(3,44px) minmax(0,1fr) repeat(4,44px);
+    padding: 2px max(10px,env(safe-area-inset-right)) max(6px,env(safe-area-inset-bottom)) max(10px,env(safe-area-inset-left));
+  }
+  #foot #chapter { grid-area: 1/1/2/-1; max-width: 100%; font-size: 13px; line-height: var(--chapter-height,1.5); text-align: center; }
+  #foot #progress { grid-area: 2/1/3/-2; width: 100%; height: 44px; }
+  #foot #percent { grid-area: 2/-2/3/-1; text-align: end; font-size: 14px; }
+  #foot #ttsLink { grid-area: 2/1/3/2; height: 44px; width: 44px; }
+  #foot:has(#ttsLink:not([hidden])) #progress { grid-column-start: 2; }
+  #foot:has(#percent[hidden]) #progress { grid-column-end: -1; }
+  #foot #listen { grid-area: 3/7/4/-1; padding-inline: 4px; font-size: 15px; gap: 5px; white-space: normal; line-height: 1.15; }
+  #foot #listen .ico { width: 18px; height: 18px; flex: none; }
+  #foot .page-turns { grid-area: 3/1/4/3; }
+  #foot .page-turns button { width: 44px; height: 44px; }
+  #foot #footPin { grid-area: 3/3/4/4; width: 44px; height: 44px; }
+  #foot #footPin .ico { width: 18px; height: 18px; }
+  #foot #footContents { grid-area: 3/5/4/6; }
+  #foot #footSearch { grid-area: 3/6/4/7; }
+  #foot #timeLeft { grid-area: 4/1/5/5; }
+  #foot #pageOf { grid-area: 4/5/5/-1; justify-self: end; }
+  #foot #timeLeft, #foot #pageOf { min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; font-size: 12px; line-height: 1.5; }
+  #foot:has(#timeLeft[hidden]) #pageOf, #foot:has(#pageOf[hidden]) #timeLeft { grid-column: 1/-1; }
+}
+@media (max-width:355px) {
+  html.inapp body.has-book #foot { grid-template-columns: repeat(3,44px) minmax(0,1fr) repeat(3,44px); }
+  #listenText { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 }

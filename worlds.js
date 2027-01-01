@@ -283,5 +283,5 @@ window.epvWorld = (() => {
     $('Title').textContent = status.textContent = '';
     if (s.trigger.isConnected) s.trigger.focus({ preventScroll: true });
   });
-  return { bind, open, attachLake };
+  return { bind, open, openLake, attachLake };
 })();

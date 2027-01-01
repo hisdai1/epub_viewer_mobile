@@ -6,7 +6,7 @@
   // The look and the reading settings: kept in the browser, and also in the file in every library's folder
   // (READING, below - sync.js), so a browser that forgot them, or another computer, reads as it was left.
   const READING = ['mdv.theme', 'mdv.palette', 'epv.size', 'epv.font', 'epv.columns', 'epv.flow', 'epv.lh', 'epv.align',
-    'epv.margin', 'epv.width', 'epv.hyph', 'epv.footPin', 'epv.fit'];
+    'epv.margin', 'epv.width', 'epv.hyph', 'epv.footPin', 'epv.fit', 'epv.paper'];
   let onReading = null;   // a reading setting chosen (set below)
   const store = {
     get(key, fallback = null) {
@@ -18,6 +18,13 @@
     },
   };
   const LTR = epvLang.id !== 'he';   // the interface runs from the left (lang.js) - a book has a direction of its own
+  $('welcomeTitle').textContent = T('מה נקרא היום?');
+  $('moreTitle').textContent = T('עוד פעולות');
+  $('thisBookLabel').textContent = T('בספר הזה');
+  $('readingLabel').textContent = T('קריאה');
+  $('manageLabel').textContent = T('ניהול');
+  $('moreType').textContent = T('יישור ופיצול מילים');
+  $('paperAuto').textContent = T('לפי הממשק');
 
   // the reading settings, from what is kept
   // Flowing text starts in one centred column. Fixed pages keep their spread by default.
@@ -114,8 +121,13 @@
   // frame, so their values are written out), the text size, the font, and how an edited paragraph looks.
   function bookCss() {
     const cs = getComputedStyle(document.documentElement);
-    const v = (n) => cs.getPropertyValue(n).trim();
-    const dark = isDark();
+    const selected = document.documentElement.dataset.paper;
+    const dark = selected ? selected === 'night' : isDark();
+    // When paper and interface differ, use selection, link and speech colours for the paper.
+    const accents = dark === isDark() ? {} : dark
+      ? { '--primary': '#9ee1cb', '--primary-soft': '#26463f', '--primary-light': '#386457' }
+      : { '--primary': '#105c54', '--primary-soft': '#e4efe9', '--primary-light': '#badfd5' };
+    const v = (n) => accents[n] || cs.getPropertyValue(n).trim();
     const out = [
       // footnotes open in a small window over the page (showNote), so the notes themselves are not shown in the text
       '@namespace epub "http://www.idpf.org/2007/ops";',
@@ -203,7 +215,12 @@
     $('night').setAttribute('aria-pressed', String(isDark()));
     $('night').title = $('night').ariaLabel = isDark() ? T('מצב יום') : T('מצב לילה');
     const paper = window.mdvLook.palette();
-    const preset = paper === 'white' ? (isDark() ? 'night' : 'day') : !isDark() && paper === 'sepia' ? 'sepia' : '';
+    const chosen = store.get('epv.paper');
+    const override = ['day', 'sepia', 'night'].includes(chosen) ? chosen : '';
+    if (override) document.documentElement.dataset.paper = override;
+    else delete document.documentElement.dataset.paper;
+    $('paperAuto').setAttribute('aria-pressed', String(!override));
+    const preset = override || (paper === 'white' ? (isDark() ? 'night' : 'day') : !isDark() && paper === 'sepia' ? 'sepia' : '');
     for (const b of $('quickPaper').children) b.setAttribute('aria-pressed', String(b.dataset.paper === preset));
     document.documentElement.classList.toggle('system-night', isDark() && !document.documentElement.dataset.theme);
     const theme = store.get('mdv.theme', '');
@@ -243,7 +260,11 @@
     b.dataset.paletteSwatch = p.id;
     b.innerHTML = '<i></i>';
     b.append(T(p.name));
-    b.addEventListener('click', () => { store.set('mdv.palette', p.id); lookChanged(); });
+    b.addEventListener('click', () => {
+      store.set('epv.paper', null);
+      store.set('mdv.palette', p.id);
+      lookChanged();
+    });
     $('swatches').append(b);
   }
   function lookChanged() {
@@ -422,10 +443,10 @@
   $('quickPaper').addEventListener('click', e => {
     const choice = e.target.closest('[data-paper]')?.dataset.paper;
     if (!choice) return;
-    store.set('mdv.theme', choice === 'night' ? 'dark' : 'light');
-    store.set('mdv.palette', choice === 'sepia' ? 'sepia' : 'white');
+    store.set('epv.paper', choice);
     lookChanged();
   });
+  $('paperAuto').addEventListener('click', () => { store.set('epv.paper', null); lookChanged(); });
   $('night').addEventListener('click', () => {
     store.set('mdv.theme', isDark() ? 'light' : 'dark');
     lookChanged();
@@ -442,6 +463,15 @@
   $('sideClose').addEventListener('click', () => $('btnSide').click());
   $('footContents').addEventListener('click', () => $('btnSide').click());
   $('footSearch').addEventListener('click', () => $('btnSearch').click());
+  for (const side of ['Left', 'Right']) {
+    $('foot' + side).addEventListener('click', () => $('nav' + side).click());
+  }
+  for (const [item, target] of [['menuBookInfo', 'bookInfo'], ['menuContents', 'btnSide'], ['menuLook', 'btnLook']]) {
+    $(item).addEventListener('click', () => {
+      closeMenus();
+      $(target).click();
+    });
+  }
   for (const item of document.querySelectorAll('#fileMenu [data-action]')) {
     item.addEventListener('click', () => {
       closeMenus();
@@ -520,13 +550,7 @@
   // the middle of a phone's toolbar would have its menu cut by the screen's edge. (Not open yet, the popover
   // has no box: its width is the one its style gives.)
   for (const [btn, pop] of [['btnFile', 'fileMenu'], ['btnLook', 'lookPanel'], ['btnLibs', 'libsPop'], ['btnHistory', 'historyMenu']]) {
-    $(pop).addEventListener('beforetoggle', (e) => {
-      const open = e.newState === 'open';
-      $(btn).setAttribute('aria-expanded', String(open));
-      if (!open) return;
-      if (pop === 'lookPanel') { renderLook(); loadSerifFonts(); }
-      if (pop === 'historyMenu') renderMenuRecent();
-      if (pop === 'libsPop') renderLibs();
+    function position() {
       const r = $(btn).getBoundingClientRect();
       const w = Math.min(parseFloat(getComputedStyle($(pop)).width) || 0, innerWidth - 16);
       $(pop).style.top = r.bottom + 6 + 'px';
@@ -534,6 +558,18 @@
         $(pop).style.maxHeight = 'calc(100dvh - ' + (r.bottom + 14) + 'px)';
       }
       $(pop).style.left = Math.max(8, Math.min(r.left, innerWidth - w - 8)) + 'px';
+    }
+    addEventListener('resize', () => {
+      if ($(pop).matches(':popover-open')) position();
+    });
+    $(pop).addEventListener('beforetoggle', (e) => {
+      const open = e.newState === 'open';
+      $(btn).setAttribute('aria-expanded', String(open));
+      if (!open) return;
+      if (pop === 'lookPanel') { renderLook(); loadSerifFonts(); }
+      if (pop === 'historyMenu') renderMenuRecent();
+      if (pop === 'libsPop') renderLibs();
+      position();
     });
   }
   // what an item of these menus does closes them first
@@ -1282,6 +1318,10 @@
     $('progress').dir = rtl ? 'rtl' : 'ltr';
     $('navLeft').title = rtl ? T('העמוד הבא') : T('העמוד הקודם');
     $('navRight').title = rtl ? T('העמוד הקודם') : T('העמוד הבא');
+    for (const side of ['Left', 'Right']) {
+      const nav = $('nav' + side), button = $('foot' + side);
+      nav.ariaLabel = button.title = button.ariaLabel = nav.title;
+    }
     $('empty').hidden = true;
     $('btnSide').disabled = false;
     document.body.classList.add('has-book');
@@ -1355,9 +1395,8 @@
     renderJump();
     takeJump();
     loadSoFar(book, lastRead ? Date.now() - lastRead : 0);
-    // on a phone the bars show as a book opens, until a page is turned (inapp.css) - not the moves of its
-    // first laying out
-    if (ONE_WINDOW) { footKeep = Date.now() + 1500; footUp(true, true); }
+    // Reveal page controls on entry. Ignore the first layout moves until the reader takes over.
+    if (ONE_WINDOW || toolbar.classList.contains('simple')) { footKeep = Date.now() + 1500; footUp(true, true); }
   }
 
   function setAddress(query) {
@@ -2873,7 +2912,7 @@
     $('ttsBar').hidden = false;
     $('btnTts').setAttribute('aria-pressed', 'true');
     renderLink();
-    if (document.activeElement === $('btnTts')) $('ttsPause').focus({ preventScroll: true });
+    if ([$('btnTts'), $('listen')].includes(document.activeElement)) $('ttsPause').focus({ preventScroll: true });
     beginChapter(from?.startContainer.ownerDocument || content.doc, fromEl, fromEl ? null : state.view.lastLocation?.range, from);
   }
   function beginChapter(doc, fromEl, shown, heardFrom) {
@@ -7326,6 +7365,7 @@
       name: state.source.name,
       generated: state.generated,
     }, {
+      sampleBook: pdf ? null : () => state.book,
       readSummary: useEmbeddedSummary() ? () => epvBook.embeddedSummary(state.source, meta.identifier) : null,
       syncLib: state.syncLib,
       onChange: renderBookmark,
@@ -7616,6 +7656,8 @@
     // Compact and phone toolbars put the book actions in this menu.
     const phone = SHELF_HOME;
     const book = !!state.book && !!state.view && (phone || toolbar.classList.contains('simple'));
+    $('fileMenu').scrollTop = 0;
+    $('menuBookInfo').hidden = state.discreet || $('bookInfo').hidden;
     for (const item of document.querySelectorAll('#fileMenu [data-action]')) {
       const target = $(item.dataset.action);
       item.hidden = !state.book || !!target.getClientRects().length || (state.book.pdf && target.id === 'btnTts');

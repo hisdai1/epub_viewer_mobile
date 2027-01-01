@@ -768,8 +768,9 @@ window.epvInApp = (() => {
     const add = el('button', { type: 'button', className: 'btn primary', textContent: T('הוסף ספרים') });
     add.addEventListener('click', choose);
     const box = el('div', { id: 'inappWelcome', hidden: true },
-      el('h2', { textContent: T('הספרים שלך יישמרו כאן') }),
-      el('p', { textContent: T('בוחרים קובצי EPUB או PDF מהקבצים שבמכשיר — מ־iCloud Drive, מ„במכשיר”, מ־Google Drive. הם נשמרים בתוך הקורא, ונפתחים גם בלי אינטרנט.') }),
+      el('img', { src: 'icons/icon.svg', width: 48, height: 48, alt: '' }),
+      el('h2', { textContent: T('מה נקרא היום?') }),
+      el('p', { textContent: T('הוסיפו ספרי EPUB או PDF מהמכשיר. הם יישמרו בקורא וייפתחו גם בלי חיבור לרשת.') }),
       add);
     box.prepend(document.querySelector('.empty-card .lake-launch').cloneNode(true));
     $('shelf').append(box);
@@ -786,7 +787,7 @@ window.epvInApp = (() => {
 
   // The words of the page that speak of files and folders of a computer, said as they are on a phone.
   function words() {
-    $('emptyOpen').textContent = T('הוסף ספרים');
+    $('emptyOpen').querySelector('span').textContent = T('הוסף ספרים');
     const open = $('menuOpen');
     open.querySelector('span').textContent = T('הוסף ספרים…');
     open.querySelector('kbd')?.remove();

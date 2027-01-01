@@ -496,7 +496,7 @@ window.epvLibrary = (() => {
   const authorText = (b) => (b.authors || []).join(', ');
   const statusText = (b) => {
     const st = statusOf(b);
-    return st === 'reading' ? Math.round(progressOf(b) * 100) + '%' : st === 'unread' ? T('חדש') : STATUS[st];
+    return st === 'reading' ? Math.round(progressOf(b) * 100) + '%' : st === 'unread' ? T('טרם נקרא') : STATUS[st];
   };
   // when, in a table cell: today, yesterday, days ago, or the date
   function when(t) {
@@ -759,7 +759,7 @@ window.epvLibrary = (() => {
     } else {
       const badge = document.createElement('span');
       badge.className = 'shelf-badge ' + st;
-      badge.textContent = st === 'unread' ? T('חדש') : STATUS[st];
+      badge.textContent = st === 'unread' ? T('טרם נקרא') : STATUS[st];
       meta.append(badge);
     }
     if (b.error) meta.append(T(' · לא נקרא כראוי'));
@@ -767,7 +767,7 @@ window.epvLibrary = (() => {
     const more = document.createElement('button');
     more.type = 'button';
     more.className = 'shelf-info';
-    more.textContent = 'i';
+    more.innerHTML = '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 11v5m0-9v.2"/></svg>';
     more.title = T('פרטי הספר');
     more.setAttribute('aria-label', T('פרטי הספר: {title}', { title: b.title }));
     if (view === 'table') {
@@ -795,9 +795,8 @@ window.epvLibrary = (() => {
         bar.style.setProperty('--f', String(p));
         cover.append(bar);
       }
-      cover.append(more);
       // in "כל הספרים", under the author: the library it is in
-      el.append(cover, title, author, ...(virtual() ? [libLine(b, 'shelf-lib')] : []), meta);
+      el.append(cover, title, author, ...(virtual() ? [libLine(b, 'shelf-lib')] : []), meta, more);
     }
     return el;
   }
@@ -2298,11 +2297,13 @@ window.epvLibrary = (() => {
     const b = bookAt(key);
     if (!b) return;
     const lib = libOf(b);
+    // Share one read of the selected file between the embedded summary and the sample.
+    let opened;
+    const source = () => opened ??= handleIn(lib.root, b.path).then(async handle =>
+      handle.kind === 'file' ? epvBook.fromFile(await handle.getFile(), handle) : epvBook.fromFolder(handle));
     epvCard.open(cardOf(b, lib), {
-      readSummary: inAppShelf(lib.id) || b.kind !== 'zip' ? null : async () => {
-        const handle = await handleIn(lib.root, b.path);
-        return epvBook.embeddedSummary(await epvBook.fromZip(await handle.getFile()), b.identifier);
-      },
+      sampleBook: b.error || b.kind === 'pdf' ? null : async () => epvBook.bookOf(await source()),
+      readSummary: inAppShelf(lib.id) || b.kind !== 'zip' ? null : async () => epvBook.embeddedSummary(await source(), b.identifier),
       onRead: () => openKey(key), onReadAt: (href, find) => openKey(key, href, find), syncLib: lib, onChange: render,
       onDelete: () => deleteBook(key), deleteWords: deleteWords(b),
       recordOf: inAppShelf(lib.id) ? null : async () => ({ handle: await handleIn(lib.root, b.path), name: fileOf(b), title: b.title, bookId: b.bookId }),
