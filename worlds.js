@@ -97,8 +97,9 @@ window.epvWorld = (() => {
   }
 
   // WebKit can leave a paused blob stuck in 'seeking' with the old frame on
-  // screen. Give the decoder a chance to finish normally first. If necessary,
-  // wake it until the selected frame arrives, without resuming the trip.
+  // screen. On a cold decoder the first normal seek can take seconds.
+  // Interrupting it with play() after 150 ms can leave the old picture
+  // visible even after 'seeked'. Wake playback only for a stalled seek.
   function seekFilm(s, target) {
     const paused = film.paused || s.stepping;
     clearStep(s);
@@ -128,7 +129,7 @@ window.epvWorld = (() => {
         s.stepTimer = setTimeout(finish, 185);
       };
       film.play().catch(() => { if (current === s) clearStep(s); });
-    }, 150);
+    }, 3250);
   }
 
   function releaseFilm(s) {
