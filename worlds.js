@@ -8,6 +8,33 @@ window.epvWorld = (() => {
   const base = 'docs/lemuria-flight/';
   let duration = 28;
   let current;
+  const settings = document.querySelectorAll('.world-option input');
+  const preference = 'epv.showAnimations';
+  let enabled = false;
+
+  function applyPreference(on) {
+    enabled = on;
+    document.documentElement.classList.toggle('book-worlds', on);
+    for (const input of settings) input.checked = on;
+    epvLake.enablePreviews(on);
+    if (!on && dialog.open) dialog.close();
+  }
+  function readPreference() {
+    try { applyPreference(localStorage.getItem(preference) === '1'); }
+    catch (_) { applyPreference(false); }
+  }
+  for (const input of settings) {
+    input.nextElementSibling.textContent = T('הצגת אנימציות');
+    input.addEventListener('change', () => {
+      applyPreference(input.checked);
+      try { localStorage.setItem(preference, enabled ? '1' : '0'); } catch (_) { /* this window only */ }
+    });
+  }
+  readPreference();
+  addEventListener('storage', event => {
+    if (event.key === preference || event.key === null) readPreference();
+  });
+  addEventListener('pageshow', event => { if (event.persisted) readPreference(); });
 
   function bind(box, book) {
     const spec = epvWorldArt.describe(book.title,book);
@@ -203,7 +230,7 @@ window.epvWorld = (() => {
   };
 
   function show(spec, title, trigger) {
-    if (current || dialog.open) return;
+    if (!enabled || current || dialog.open) return;
     const s = current = { trigger, spec, controller: new AbortController(), wasFull: full(),
                           auto: !reduce.matches && !document.hidden };
     $('Title').textContent = title;

@@ -570,6 +570,13 @@ body.on-all #allLibsHead { align-items: center; }
 
 /* A still beside the last book. The action for opening the book remains first. */
 /* Keep the lake in the home banner. The small still beside the book title belongs to that book. */
+/* The static landscape is the default, including before scripts run. */
+:root:not(.book-worlds) :is([aria-controls="worldDialog"], .lake-launch, .world-launch, .lake-hit, .lake-toggle, .lake-preview) {
+  display: none !important;
+}
+#fileMenu .world-option { min-height: 44px; white-space: normal; }
+#fileMenu .world-option input { width: 19px; height: 19px; margin: 0; accent-color: var(--primary); }
+#fileMenu .world-option:focus-within { background: var(--surface-2); }
 .lake-preview { position: absolute; pointer-events: none; inset: 0 auto 0 0; width: 75%; height: 100%; z-index: -1;
   mask-image: linear-gradient(90deg, black 47%, transparent 100%); }
 .empty-card .lake-preview { width: 65%; }
