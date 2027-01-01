@@ -334,8 +334,11 @@ body:not(.waiting-book) .empty-card::before { width: 65%; }
 .resume-label, .resume-place { display: flex; align-items: center; gap: 9px; font-size: 15px; font-weight: 650; }
 .resume-label { color: #285f52; }
 .resume .ico { width: 19px; height: 19px; }
-.resume h2, .resume-author { max-width: 43%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: var(--start); }
-.resume h2 { margin: 7px 0 0; font-size: clamp(26px, 3vw, 38px); }
+.resume h2, .resume-author { max-width: 50%; overflow: hidden; text-align: var(--start); }
+.resume-author { text-overflow: ellipsis; white-space: nowrap; }
+/* a long title goes on to a second line before it is cut */
+.resume h2 { margin: 7px 0 0; font-size: clamp(26px, 3vw, 38px); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
+  overflow-wrap: anywhere; text-wrap: balance; }
 .resume-author { font-size: 17px; }
 .resume-place { margin: 11px 0 14px; }
 .resume-place progress { height: 6px; width: min(145px, 32%); border-radius: 4px; border: 0; overflow: hidden;
@@ -705,7 +708,7 @@ body:not(.waiting-book) .empty-card { border-radius: 22px; }
   .resume .lake-launch span { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; }
   .resume .lake-toggle { top: 12px; inset-inline-end: 64px; }
   .resume .resume-label { font-size: 14px; }
-  .resume h2 { font-size: 28px; }
+  .resume h2 { font-size: 28px; -webkit-line-clamp: 3; }
   .resume .btn.primary, .resume .world-launch { padding-inline: 11px; gap: 7px; }
 }
 @container (max-width: 305px) {
