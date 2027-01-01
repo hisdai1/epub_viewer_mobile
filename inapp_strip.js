@@ -15,21 +15,26 @@
 //
 // What the window showed - its address, ?recent= or ?library= - goes on with it as a tab; at the first start with
 // tabs, so does the book read last in the one window of before (epv.inapp.last).
+//
+// Chrome also moves a tab of the browser into the app's window - as the site is installed, or by "open in app" -
+// without loading the page again. So a page that started in a tab goes on to the strip when its window becomes the
+// app's; not while something in it is unsaved (reader.js: epvTab.held) - then, once it is saved.
 'use strict';
 (() => {
   if (window.parent !== window) return;
   const folders = typeof window.showDirectoryPicker === 'function' && !/Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
-  const app = ['standalone', 'window-controls-overlay', 'minimal-ui'].some((m) => matchMedia('(display-mode: ' + m + ')').matches);
-  if (!folders || !app) return;
-  window.stop();
-  document.documentElement.style.colorScheme = 'light dark';   // no white flash in the dark, while it waits
+  if (!folders) return;
+  const modes = ['standalone', 'window-controls-overlay', 'minimal-ui'].map((m) => matchMedia('(display-mode: ' + m + ')'));
+  const inApp = () => modes.some((m) => m.matches);
 
   const ADDRESS = /^\?(recent|library|libraries)=[^&#]+$/;
-  let shown = location.search;
-  try {
-    if (!shown && localStorage.getItem('epv.tabs') === null) shown = localStorage.getItem('epv.inapp.last') || '';
-  } catch (e) { /* no storage: the strip opens with one empty tab */ }
-  if (!ADDRESS.test(shown)) shown = '';
+  function showing() {
+    let shown = location.search;
+    try {
+      if (!shown && localStorage.getItem('epv.tabs') === null) shown = localStorage.getItem('epv.inapp.last') || '';
+    } catch (e) { /* no storage: the strip opens with one empty tab */ }
+    return ADDRESS.test(shown) ? shown : '';
+  }
 
   let gone = false;
   let taking = false;   // the launched books on their way into IndexedDB
@@ -38,6 +43,22 @@
     gone = true;
     location.replace('app.html' + query);
   }
+
+  if (!inApp()) {
+    let again = 0;
+    const moved = () => {
+      clearTimeout(again);
+      if (!inApp()) return;
+      if (window.epvTab?.held()) again = setTimeout(moved, 1000);
+      else go(showing());
+    };
+    for (const m of modes) m.addEventListener('change', moved);
+    return;
+  }
+
+  window.stop();
+  document.documentElement.style.colorScheme = 'light dark';   // no white flash in the dark, while it waits
+  const shown = showing();
 
   // the launched books, kept for the strip under a key of their own; null if they could not be kept
   function keep(files) {

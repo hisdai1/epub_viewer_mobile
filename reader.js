@@ -7089,13 +7089,16 @@
     ed.active?.para.focus();
     return true;
   }
-  addEventListener('beforeunload', (e) => { if (editDirty() || epvPages.dirty() || window.epvRecord?.working) e.preventDefault(); });
+  // something here would be lost, were the page to go: the browser asks first, and the page does not go by itself
+  const held = () => !!(editDirty() || epvPages.dirty() || window.epvRecord?.working);
+  addEventListener('beforeunload', (e) => { if (held()) e.preventDefault(); });
 
   // ---------- the tab strip asks; Finder hands a book ----------
   // What the strip asks of a tab. A book from Finder (open, claim) comes in the installed app alone, whose
   // strip calls these directly - a handle must stay one object. The rest comes in messages, which also pass
   // when the strip is opened from disk.
   window.epvTab = {
+    held,   // the site's page, before it goes on to the strip (inapp_strip.js)
     open(handle) {
       return openWith(() => sourceOf(handle));
     },
