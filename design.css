@@ -464,6 +464,11 @@ body.on-shelf #shelfHead { align-items: center; }
   html.inapp #chapter { order: -1; flex: 0 0 100%; max-width: 100%; text-align: center; font-size: 13px; }
   html.inapp #timeLeft, html.inapp #pageOf { font-size: 12px; }
   html.inapp #foot #progress { height: 42px; }
+  /* While listening, the bar moves the voice: a line of its own, as wide as the screen, with the button that links them. */
+  html.inapp #ttsLink { width: 44px; height: 44px; }
+  html.inapp #stage:has(#ttsBar:not([hidden])) :is(#progress, #ttsLink) { order: -1; }
+  html.inapp #stage:has(#ttsBar:not([hidden])) #progress { flex: 1 1 calc(100% - 50px); }
+  html.inapp #stage:has(#ttsBar:not([hidden])) #percent { flex: 1; text-align: center; }
   #lookPanel:popover-open, #shelfViewMenu:popover-open {
     position: fixed; inset: auto 0 0 !important; margin: 0 auto; width: min(100%,460px); max-width: 100%;
     max-height: 62dvh !important; border-radius: 20px 20px 0 0; padding-bottom: max(18px,env(safe-area-inset-bottom));

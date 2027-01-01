@@ -1035,6 +1035,24 @@ body.has-book:not(.foot-pinned) #foot.up { opacity: 1; pointer-events: auto; }
 /* what floats at the bottom of the page rises over the bar while it is up */
 body.has-book:not(.foot-pinned) #stage:has(#foot.up) :is(#jumpBar, #sofarNote) { bottom: calc(var(--foot-height, 46px) + 6px); }
 #jumpBar, #sofarNote { transition: bottom .18s; }
+/* where the bar leads, over its thumb while it is moved (reader.js: showBarTip) */
+#progressTip {
+  position: absolute; bottom: calc(100% + 8px); left: 50%; transform: translateX(-50%); z-index: 14; pointer-events: none;
+  display: grid; justify-items: center; gap: 1px; box-sizing: border-box; width: max-content; max-width: min(320px, calc(100% - 12px)); padding: 7px 14px;
+  border: 1px solid var(--border); border-radius: 10px; background: var(--surface); color: var(--text); box-shadow: var(--shadow);
+  font-size: 14px; line-height: 1.35; text-align: center; font-variant-numeric: tabular-nums;
+}
+/* pinned, the bar is in its own row, and the place is counted from the stage's bottom */
+body.foot-pinned #progressTip { bottom: calc(var(--tts-height, 0px) + var(--foot-height, 46px) + 8px); }
+#progressTip[hidden] { display: none; }
+#progressTipName { max-width: 100%; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; unicode-bidi: isolate; }
+#progressTipName:empty { display: none; }
+#progressTipPage { color: var(--text-muted); white-space: nowrap; }
+/* the bar and the voice together, or (a line through the chain) each by itself */
+#ttsLink { width: 34px; height: 34px; }
+#ttsLink .ico { width: 20px; height: 20px; }
+#ttsLink[aria-pressed="true"] { background: var(--primary-soft); color: var(--primary-strong); }
+#ttsLink[aria-pressed="true"] .cut { display: none; }
 #chapter { flex: 0 1 auto; max-width: 34%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; unicode-bidi: isolate; }
 /* reading in private ("מראה" ← "קריאה פרטית"): nothing names the book - "Book Reader" in its place (reader.js:
    shownTitle), and no author, no library and folders, no chapter at the foot, no cover beside the contents */
@@ -1812,6 +1830,10 @@ body:not(.has-book) #btnEditBook, body:not(.has-book) #btnHandoff { display: non
       <button class="bar-icon phone-tool" id="footContents" type="button" aria-label="תוכן העניינים" title="תוכן העניינים"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h12M3 12h12M3 19h12M19 5h2M19 12h2M19 19h2"/></svg></button>
       <span id="chapter"></span>
       <input type="range" id="progress" min="0" max="1" step="0.0001" value="0" aria-label="מקום בספר">
+      <div id="progressTip" aria-hidden="true" hidden><strong id="progressTipName"></strong><span id="progressTipPage"></span></div>
+      <button class="bar-icon" id="ttsLink" type="button" aria-label="הפס מזיז גם את ההקראה" aria-pressed="true" hidden>
+        <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a4.5 4.5 0 0 0 6.4 0l3-3A4.5 4.5 0 0 0 13 4.6l-1.2 1.2M14 10a4.5 4.5 0 0 0-6.4 0l-3 3A4.5 4.5 0 0 0 11 19.4l1.2-1.2"/><path class="cut" d="M4 4l16 16"/></svg>
+      </button>
       <span id="timeLeft"></span>
       <span id="pageOf" title="המקום בספר כולו, בעמודים כמו שהם מוצגים עכשיו — לפי גודל החלון והאותיות"></span>
       <span id="percent"></span>

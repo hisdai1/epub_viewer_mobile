@@ -1269,6 +1269,8 @@
     renderToc(book.toc || []);
     renderMarks();
     jumpHidden = false;
+    voiced.clear();
+    barForget();
     $('jumpBar').hidden = true;
     for (const id of ['markPop', 'sourcePop', 'askPop', 'notePop']) if ($(id).matches(':popover-open')) $(id).hidePopover();
     clearSearch();
@@ -1589,9 +1591,10 @@
     showTimeLeft(time);
     $('chapter').textContent = (tocItem?.label || '').trim();
     if (tts.on) { nameChapter(); tellMedia(); }
-    if (!$('progress').matches(':active')) {
+    if (!$('progress').matches(':active') && !barHeld && !barTimer) {
       $('progress').value = String(fraction || 0);
       showProgress();
+      $('progressTip').hidden = true;
     }
     showPageOf();
     if (countKey() !== pageCount.key || pageCount.book !== state.book) pagesLater();
@@ -1771,29 +1774,36 @@
     showPageOf();
   }
   function showPageOf() {
-    const view = state.view;
+    $('pageOf').textContent = pageText(state.view?.lastLocation?.section?.current, () => state.view.renderer.page);
+  }
+  // pages in the chapter, as they are now: the one shown by its own count, which may be newer
+  function pagesIn(index) {
+    const { view } = state;
+    if (view.isFixedLayout || !pageCount.counts || pageCount.book !== state.book || countKey() !== pageCount.key
+      || state.book.sections[index]?.linear === 'no') return 0;   // counted for the pages as they are now (and not scrolling)
+    return index === view.lastLocation?.section?.current ? Math.max(1, view.renderer.pages - 2) : pageCount.counts[index] || 0;
+  }
+  // "עמוד 12 מתוך 340", for a page of a chapter: pageIn(pages) is which of its pages
+  function pageText(index, pageIn) {
+    const { view } = state;
     const r = view?.renderer;
-    const loc = view?.lastLocation;
-    const index = loc?.section?.current;
-    let text = '';
-    if (r && typeof index === 'number') {
-      if (view.isFixedLayout) {
-        if (loc.section.total) text = T('עמוד {page} מתוך {total}', { page: index + 1, total: loc.section.total });
-      } else if (pageCount.counts && pageCount.book === state.book && countKey() === pageCount.key
-        && state.book.sections[index]?.linear !== 'no') {   // counted for the pages as they are now (and not scrolling)
-        const here = Math.max(1, r.pages - 2);
-        let before = 0;
-        let total = 0;
-        pageCount.counts.forEach((n, i) => {
-          if (i === index) n = here;
-          if (i < index) before += n;
-          total += n;
-        });
-        const page = before + Math.min(here, Math.max(1, r.page));
-        text = (r.heads?.length || 1) > 1 ? T('דף {page} מתוך {total}', { page, total }) : T('עמוד {page} מתוך {total}', { page, total });
-      }
+    if (!r || typeof index !== 'number') return '';
+    if (view.isFixedLayout) {
+      const total = view.lastLocation?.section?.total;
+      return total ? T('עמוד {page} מתוך {total}', { page: index + 1, total }) : '';
     }
-    $('pageOf').textContent = text;
+    const here = pagesIn(index);
+    if (!here) return '';
+    const current = view.lastLocation?.section?.current;
+    let before = 0;
+    let total = 0;
+    pageCount.counts.forEach((n, i) => {
+      if (i === current) n = pagesIn(i) || n;
+      if (i < index) before += n;
+      total += n;
+    });
+    const page = before + Math.min(here, Math.max(1, pageIn(here)));
+    return (r.heads?.length || 1) > 1 ? T('דף {page} מתוך {total}', { page, total }) : T('עמוד {page} מתוך {total}', { page, total });
   }
   addEventListener('resize', pagesLater);
 
@@ -1881,11 +1891,108 @@
     $('percent').textContent = Math.round(percent) + '%';
     bar.setAttribute('aria-valuetext', $('percent').textContent);
   }
-  $('progress').addEventListener('input', showProgress);
+  // ---------- where the bar leads, while it is moved ----------
+  // Over the thumb: the chapter there, and its page (or the percentage, when pages are not counted).
+  let barToc = null;       // the contents of the book open: each entry, and the file it is in
+  let barNames = new Map();   // by file: the chapters in it, each from which part of it
+  let barByKey = false;
+  let barHeld = false;
+  let barTimer = 0;
+  function barForget() {
+    clearTimeout(barTimer);
+    barTimer = 0;
+    barHeld = false;
+    barToc = null;
+    barNames = new Map();
+    $('progressTip').hidden = true;
+  }
+  async function tocPlaces(book) {
+    const places = [];
+    const walk = async (items) => {
+      for (const it of items || []) {
+        try {
+          const to = it.href ? await book.resolveHref(it.href) : null;
+          if (to?.index >= 0) places.push({ label: (it.label || '').trim(), index: to.index, anchor: to.anchor, inside: it.href.includes?.('#') });
+        } catch (e) { /* leads nowhere */ }
+        await walk(it.subitems);
+      }
+    };
+    await walk(book.toc);
+    return places;
+  }
+  // A file of several chapters is read, once, for where each of them begins in it.
+  async function namesIn(index) {
+    const { book, view } = state;
+    const places = await (barToc ??= tocPlaces(book));
+    const before = places.findLast((p) => p.index < index);
+    const mine = places.filter((p) => p.index === index);
+    const doc = !view.isFixedLayout && mine.some((p) => p.inside) && await book.sections[index].createDocument?.();
+    const length = doc && doc.body.textContent.trim().length;
+    const from = (p) => {
+      if (!p.inside || !length) return 0;
+      const at = p.anchor?.(doc);
+      if (!at) return 0;
+      const r = doc.createRange();
+      r.setStart(doc.body, 0);
+      if (at.startContainer) r.setEnd(at.startContainer, at.startOffset);
+      else r.setEndBefore(at);
+      return r.toString().trim().length / length;
+    };
+    return [{ from: 0, label: before?.label || '' }, ...mine.map((p) => ({ from: from(p), label: p.label }))];
+  }
+  function showBarTip() {
+    const { view } = state;
+    const bar = $('progress');
+    const to = view?.resolveNavigation({ fraction: bar.valueAsNumber });
+    if (!to) return;
+    const within = Number(to.anchor) || 0;
+    const pages = pagesIn(to.index);
+    const page = Math.round(within * (pages - 1)) + 1;   // as the paginator will
+    const names = barNames.get(to.index);
+    if (!names) {
+      const map = barNames;
+      map.set(to.index, []);
+      namesIn(to.index).catch(() => []).then((found) => {
+        map.set(to.index, found);
+        if (map === barNames && !$('progressTip').hidden) showBarTip();
+      });
+    }
+    // the last one that begins by the end of that page, as the name at the foot is chosen
+    const name = state.discreet ? '' : names?.findLast((n) => (pages ? n.from < page / pages : n.from <= within))?.label || '';
+    $('progressTipName').textContent = name;
+    $('progressTipPage').textContent = pageText(to.index, () => page) || $('percent').textContent;
+    const tipBox = $('progressTip');
+    tipBox.hidden = false;
+    const edge = tipBox.offsetParent.getBoundingClientRect();   // the bar, or, when it is pinned, the stage
+    const r = bar.getBoundingClientRect();
+    const part = bar.dir === 'rtl' ? 1 - bar.valueAsNumber : bar.valueAsNumber;
+    const half = tipBox.offsetWidth / 2 + 6;
+    const x = r.left - edge.left + 8 + part * (r.width - 16);
+    tipBox.style.left = Math.max(half, Math.min(edge.width - half, x)) + 'px';
+  }
+  $('progress').addEventListener('input', () => { showProgress(); showBarTip(); });
+  $('progress').addEventListener('keydown', () => { barByKey = true; });
+  $('progress').addEventListener('pointerdown', () => { barByKey = false; barHeld = true; });
+  for (const event of ['pointerup', 'pointercancel', 'blur']) {
+    $('progress').addEventListener(event, () => {
+      barHeld = false;
+      if (!barTimer && event !== 'pointercancel') $('progressTip').hidden = true;   // (a touch that goes on as a drag is cancelled first)
+    });
+  }
   $('progress').addEventListener('change', () => {
-    if (editPause()) return;
-    state.view?.goToFraction(Number($('progress').value));
+    clearTimeout(barTimer);
+    barTimer = barByKey ? setTimeout(barGo, 400) : 0;   // keys move it step by step: the book moves once, as they rest
+    if (!barTimer) barGo();
   });
+  function barGo() {
+    barTimer = 0;
+    barHeld = false;
+    $('progressTip').hidden = true;
+    if (editPause() || !state.view) return;
+    const fraction = $('progress').valueAsNumber;
+    if (tts.on && ttsLinked()) ttsToFraction(fraction);
+    else state.view.goToFraction(fraction);
+  }
   $('navLeft').addEventListener('click', () => { if (!editPause()) state.view?.goLeft(); });
   $('navRight').addEventListener('click', () => { if (!editPause()) state.view?.goRight(); });
 
@@ -1896,7 +2003,7 @@
   const tts = { on: false, paused: false, doc: null, section: null, blocks: [], i: 0, offset: 0, word: null, speech: null,
     utter: null, waitNext: false, audio: null, track: null, pending: null, device: false, away: false, narrator: '', failed: false,
     unnamed: false, told: false, pausedAt: 0, ahead: null, opening: null, chapter: '', pace: 0, askedAt: 0, saidAt: 0,
-    whole: false };
+    whole: false, moving: null };
   // The footer can float over the book, but never over the playback controls.
   new ResizeObserver(() => document.body.style.setProperty('--tts-height', $('ttsBar').offsetHeight + 'px'))
     .observe($('ttsBar'), { box: 'border-box' });
@@ -2145,8 +2252,9 @@
     } catch (e) { return null; }   // the book was changed since
   }
   // The word to go on from: the last start of a sentence among the seconds before, or simply the word of BACK seconds before.
+  const opensSentence = (text, at) => !at || /[.!?:;…][^\p{L}\p{N}]*$/u.test(text.slice(0, at));
   function earlier(cues, cue) {
-    const opens = (c) => !c.offset || /[.!?:;…][^\p{L}\p{N}]*$/u.test(speechOf(tts.blocks[c.i]).text.slice(0, c.offset));
+    const opens = (c) => opensSentence(speechOf(tts.blocks[c.i]).text, c.offset);
     return cues.filter((c) => c.start >= cue.start - BACK * 2 && c.start <= cue.start - BACK / 2).findLast(opens)
       || cues.find((c) => c.start >= cue.start - BACK) || cue;
   }
@@ -2763,6 +2871,7 @@
     unlock();
     $('ttsBar').hidden = false;
     $('btnTts').setAttribute('aria-pressed', 'true');
+    renderLink();
     if (document.activeElement === $('btnTts')) $('ttsPause').focus({ preventScroll: true });
     beginChapter(from?.startContainer.ownerDocument || content.doc, fromEl, fromEl ? null : state.view.lastLocation?.range, from);
   }
@@ -2862,6 +2971,7 @@
     tts.on = false;
     tts.paused = false;
     tts.waitNext = false;
+    tts.moving = null;
     tts.pending = null;
     tts.ahead = null;
     releaseTrack();
@@ -2882,7 +2992,127 @@
     }
     $('ttsBar').hidden = true;
     $('btnTts').setAttribute('aria-pressed', 'false');
+    if (document.activeElement === $('ttsLink')) $('progress').focus({ preventScroll: true });
+    renderLink();
     renderListen();
+  }
+  // ---------- the bar under the book moves the voice too ----------
+  // Linked (the button beside the bar, while listening; on from the start, and kept): where the bar is let go the book
+  // opens, and the voice goes on from the first paragraph that begins there. A pause stays a pause: the paragraph is
+  // marked, and "המשך" begins with it. Turning pages moves the page alone, and so does the bar when it is not linked.
+  const ttsLinked = () => store.get('epv.ttsLink') !== '0';
+  const voiced = new Set();   // the places in the way back (history) where the voice was: it goes back to them too
+  function renderLink() {
+    const button = $('ttsLink');
+    const on = ttsLinked();
+    button.hidden = !tts.on;
+    button.setAttribute('aria-pressed', String(on));
+    button.title = on ? T('הפס מזיז גם את ההקראה. לחיצה תנתק אותם') : T('הפס מזיז רק את העמוד. לחיצה תקשר אותו להקראה');
+  }
+  $('ttsLink').addEventListener('click', () => {
+    store.set('epv.ttsLink', ttsLinked() ? '0' : null);
+    renderLink();
+    toast(ttsLinked() ? T('הפס מזיז גם את ההקראה') : T('הפס מזיז רק את העמוד. ההקראה נשארת במקומה'));
+  });
+  // the words being read, as a place in the book
+  function voicePlace() {
+    const place = tts.on && !tts.pending && !tts.moving && ttsPlace();
+    try { return place ? state.view.getCFI(tts.section, place) : ''; } catch (e) { return ''; }
+  }
+  function ttsToFraction(fraction) {
+    const { view } = state;
+    const to = view.resolveNavigation({ fraction });
+    const again = !!tts.moving;   // not there yet, and already another place: one jump, and one way back from it
+    const from = voicePlace();
+    if (from) {
+      view.history.replaceState(from);
+      voiced.add(from);
+    }
+    jumpHidden = false;
+    return ttsMove(to.index, () => {
+      if (!again) return view.goToFraction(fraction);
+      view.history.replaceState({ fraction });
+      return view.renderer.goTo(to);
+    }, beginAtPage);
+  }
+  // Back (or forward) to a place where the voice was: from a little before the word it was at.
+  function ttsToPlace(cfi, landed) {
+    const { view } = state;
+    const to = view.resolveCFI(cfi);
+    return ttsMove(to.index, (more) => (more ? view.renderer.goTo(to) : landed), (doc) => {
+      let at = null;
+      try { at = to.anchor(doc); } catch (e) { /* the book was changed since */ }
+      return at ? beginChapter(doc, null, null, at) : beginAtPage(doc);
+    });
+  }
+  // The voice stops, the book moves (go), and when the chapter is there the voice begins in it. The paginator takes no
+  // jump while a page turns, and says nothing of it: it is asked again.
+  async function ttsMove(index, go, begin) {
+    const { view } = state;
+    const before = tts.moving?.going;
+    const moving = tts.moving = {};
+    const live = () => tts.on && tts.moving === moving && state.view === view;
+    const there = () => view.renderer.getContents().find((c) => state.docs.get(c.doc) === index)?.doc;
+    tts.opening = null;
+    tts.pending = null;
+    tts.ahead = null;
+    tts.utter = null;
+    hush();
+    releaseTrack();
+    ttsMark(null);
+    tts.waitNext = true;
+    tts.away = false;
+    renderAway();
+    stayAwake();
+    tellMedia();
+    await before;   // a chapter that is still opening for the move before would come up over this one
+    if (!live()) return;
+    for (let tries = 0; ; tries++) {
+      if (tries % 6 === 0) await (moving.going = Promise.resolve(go(tries > 0)).catch(() => {}));
+      if (!live()) return;
+      if (there()) break;
+      if (tries === 120) {
+        ttsStop();
+        toast(T('המקום שבחרת לא נפתח, וההקראה נעצרה.'), 'error');
+        return;
+      }
+      await new Promise((done) => { setTimeout(done, 50); });
+      if (!live()) return;
+    }
+    tts.waitNext = false;
+    tts.pausedAt = Infinity;   // a place that was chosen: nothing before it is heard again
+    await begin(there());
+    if (tts.moving === moving) tts.moving = null;
+  }
+  function beginAtPage(doc) {
+    tts.doc = doc;
+    tts.section = state.docs.get(doc);
+    tts.blocks = speakable(doc);
+    nameChapter();
+    const { i, offset } = firstOnPage();
+    tts.i = i;
+    if (i >= tts.blocks.length) return ttsChapterEnd();   // pictures alone, to the chapter's end
+    return readChapter(i, offset, (cues) => cues.findLast((c) => c.i === i && c.offset <= offset));
+  }
+  // The first paragraph that begins on the page shown. In the middle of a long one: its first sentence there, or word.
+  function firstOnPage() {
+    const shown = state.view.lastLocation?.range;
+    if (!shown || state.view.isFixedLayout) return { i: 0, offset: 0 };
+    const words = (el) => {
+      const speech = speechOf(el);
+      return { speech, all: [...speech.text.matchAll(/\S+/g)] };
+    };
+    const seen = (speech, m) => !!m && ttsShown(wordRange(speech, m.index, m[0].length));
+    const first = tts.blocks.findIndex((el) => shown.intersectsNode(el) || shown.comparePoint(el, 0) > 0);
+    if (first < 0) return { i: tts.blocks.length, offset: 0 };
+    for (let i = first; i < tts.blocks.length && shown.intersectsNode(tts.blocks[i]); i++) {
+      const { speech, all } = words(tts.blocks[i]);
+      if (seen(speech, all[0])) return { i, offset: 0 };
+    }
+    if (!shown.intersectsNode(tts.blocks[first])) return { i: first, offset: 0 };
+    const { speech, all } = words(tts.blocks[first]);
+    const here = all.filter((m) => seen(speech, m));
+    return { i: first, offset: (here.find((m) => opensSentence(speech.text, m.index)) || here[0])?.index || 0 };
   }
   function ttsJump(step) {
     if (!tts.on || tts.waitNext || tts.pending) return;
@@ -3067,7 +3297,7 @@
     // a click in the book closes the small windows over it (they close by themselves only on clicks outside
     // the book's frame)
     doc.addEventListener('pointerdown', dismissPopovers);
-    if (tts.on && tts.waitNext) {
+    if (tts.on && tts.waitNext && !tts.moving) {   // (a move by the bar begins by itself: ttsMove)
       let begun = false;
       const begin = () => {
         if (begun || !tts.on || !tts.waitNext || !doc.defaultView) return;
@@ -3977,8 +4207,30 @@
     const h = state.view?.history;
     if (!h || editPause()) return;
     jumpHidden = false;
-    if (dir < 0 && h.canGoBack) h.back();
-    if (dir > 0 && h.canGoForward) h.forward();
+    if (!(dir < 0 ? h.canGoBack : h.canGoForward)) return;
+    if (!tts.on) {
+      if (dir < 0) h.back(); else h.forward();
+      return;
+    }
+    // While listening: to a place the voice was at, with the voice - and the place it leaves is kept the same way.
+    const { renderer } = state.view;
+    let to = null;
+    h.addEventListener('popstate', (e) => { to = e.detail.state; }, { once: true });
+    const from = tts.away ? '' : voicePlace();
+    if (from) h.replaceState(from);
+    const landed = new Promise((done) => {
+      const moved = (e) => {
+        if (e && e.detail?.reason !== 'navigation') return;
+        renderer.removeEventListener('relocate', moved);
+        done();
+      };
+      renderer.addEventListener('relocate', moved);
+      setTimeout(moved, 1500);   // a page was turning, and the jump was not taken
+    });
+    if (dir < 0) h.back(); else h.forward();
+    if (!voiced.has(to)) return;
+    if (from) voiced.add(from);
+    ttsToPlace(to, landed);
   }
   // ---------- tooltips of our own ----------
   // The browser's (the title) shows only after the mouse rests a second, not again after a click until the
