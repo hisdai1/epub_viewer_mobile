@@ -629,7 +629,7 @@ window.epvLibrary = (() => {
     }
     $('collectionsButton').setAttribute('aria-pressed', String(scope.startsWith('tag:') || scope === 'finished'));
     api.resume($('shelfResume'), latest && !at.length && scope === 'all' && !$('shelfSearch').value.trim()
-      ? { title: latest.title, author: authorText(latest), bookId: latest.bookId, key: keyOf(latest) } : null);
+      ? { ...cardOf(latest, libOf(latest)), author: authorText(latest), key: keyOf(latest) } : null);
     return filtered;
   }
 

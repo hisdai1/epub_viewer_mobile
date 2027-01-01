@@ -489,13 +489,27 @@
     box.querySelector('progress').value = fraction;
     box.querySelector('bdi').textContent = Math.round(fraction * 100) + '%';
   }
+  let resumeRequest = 0;
   async function homeResume() {
+    const request = ++resumeRequest;
     if (SHELF_HOME || state.book || epvLibrary.current || epvLibrary.allShown) return;
     const list = await onLists();
-    resume($('homeResume'), list.find(e => {
+    const recent = list.find(e => {
       const status = store.get('epv.status:' + e.bookId);
       return e.bookId && (status ? status === 'reading' : readFraction(e.bookId) < .99);
-    }));
+    });
+    // Older recent entries lack subjects. Use the matching shelf record without
+    // opening the book or asking for access to a folder on the start screen.
+    let book = recent;
+    if (recent && !recent.subjects) {
+      for (const lib of await epvLibrary.list()) {
+        const cache = await epvLibrary.cacheOf(lib.id);
+        const match = cache?.books?.find(b => b.bookId === recent.bookId && !b.error);
+        if (match) { book = { ...match, ...recent }; break; }
+      }
+    }
+    if (request === resumeRequest && !state.book && !epvLibrary.current && !epvLibrary.allShown)
+      resume($('homeResume'), book);
   }
   $('homeResume').querySelector('button').addEventListener('click', () => chooseRecent($('homeResume').dataset.key));
   // Hide only the labels. The slider, reading pace and chapter data still update on every turn.
@@ -740,7 +754,7 @@
 
   // ---------- recent books ----------
   // The last RECENT_MAX books opened in any tab, newest first: { id, name, title, author, kind, handle,
-  // bookId, cover, time }. Only a book that came with a handle (a picker, a drop in Chrome, Finder) can be
+  // bookId, subjects, cover, time }. Only a book that came with a handle (a picker, a drop in Chrome, Finder) can be
   // opened again, so only such a book is listed. How far into it the reader got is kept by bookId.
   const RECENT_MAX = 30;
   async function recentList() {
@@ -1337,6 +1351,7 @@
       // too - and its cover as it is now once drawn small, which a big cover makes wait.
       const remembered = rememberRecent({
         name: source.name, title, author, kind: source.kind, handle: source.handle, bookId: state.bookId, cover: null,
+        subjects: [].concat(book.metadata?.subject || []).map(formatName).filter(Boolean),
       });
       coverBlob.then((blob) => (blob ? thumbnail(blob) : null)).then(async (cover) => {
         const id = await remembered;
@@ -7380,7 +7395,7 @@
         document.title = $('bookTitle').textContent = shownTitle();
         $('sideTitle').textContent = meta.title;
         $('bookAuthor').textContent = $('sideAuthor').textContent = (meta.authors || []).join(', ');
-        if (state.source.handle) rememberRecent({ name: state.source.name, title: meta.title, author: (meta.authors || []).join(', '), kind: state.source.kind, handle: state.source.handle, bookId: state.bookId });
+        if (state.source.handle) rememberRecent({ name: state.source.name, title: meta.title, author: (meta.authors || []).join(', '), subjects: meta.subjects, kind: state.source.kind, handle: state.source.handle, bookId: state.bookId });
         tellShell();
         return { ...meta, cover: $('cover').hidden ? meta.cover : $('cover').src, kind: state.source.kind, size: state.source.file?.size, name: state.source.name, generated: state.generated };
       },
