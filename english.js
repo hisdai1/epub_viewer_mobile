@@ -12,6 +12,7 @@ epvLang.learn({
 
   // index.html
   'עולם הספר': 'Book world',
+  'טיסה מעל האגם': 'Lake flight',
   'מסך מלא': 'Full screen',
   'יציאה ממסך מלא': 'Exit full screen',
   'טיסה מעל טיאן': 'Flight over Tean',

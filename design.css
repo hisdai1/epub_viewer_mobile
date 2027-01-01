@@ -246,10 +246,10 @@ body.fixed-book #lookColors { margin-top: 16px; }
 .card-series { margin-bottom: 4px; font-size: 14px; }
 .card-progress { font-size: 14px; margin: 12px 0 16px; }
 .card-bar { width: 26%; height: 6px; }
-.card-primary { display: flex; gap: 10px; margin-bottom: 16px; }
+.card-primary { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 16px; }
 .card-primary .btn { justify-content: center; min-height: 44px; font-size: 16px; }
 #cardRead { min-width: 132px; }
-#bookCard.editing #cardFavorite { display: none; }
+#bookCard.editing :is(#cardFavorite, #cardWorld) { display: none; }
 .card-status .view-label { font-size: 14px; }
 #cardStatus { max-width: none; grid-template-columns: 1.4fr repeat(3,1fr); }
 #cardStatus button { padding-inline: 3px; min-height: 35px; font-size: 14px; white-space: normal; }
@@ -274,6 +274,7 @@ body.fixed-book #lookColors { margin-top: 16px; }
   .card-progress, .card-primary, .card-status { grid-column: 1 / -1; margin: 0; }
   .card-primary .btn { flex: 1 1 auto; font-size: 15px; padding-inline: 6px; white-space: normal; }
   #cardRead { min-width: 0; }
+  #cardWorld { flex-basis: 100%; }
   .card-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); margin-top: 14px; }
   .card-actions #cardDelete { grid-column: 2; }
   .card-actions .btn { padding-inline: 6px; white-space: normal; }
@@ -308,12 +309,12 @@ body:not(.waiting-book) .empty-card > img { display: block; width: 44px; height:
 #empty:has(#homeResume:not([hidden])) .empty-card h1 { margin: 0; font-size: 28px; margin-inline-end: auto; }
 #libs .view-label { font-size: 20px; }
 .lib-collage { border-radius: 13px; }
-#inappWelcome { background: var(--surface); border-radius: 18px; padding: 24px; margin-top: 5vh; }
+#inappWelcome { position: relative; background: var(--surface); border-radius: 18px; padding: 24px; margin-top: 5vh; }
 #inappWelcome::before { content: ''; display: block; margin: 0 auto 18px; width: 100%; height: 115px;
   border-radius: 14px; background: url(icons/lake.jpg) center / cover; }
 
 /* Shared continuation card. Book titles are always text, even for untrusted imports. */
-.resume { position: relative; isolation: isolate; border-radius: 17px; overflow: hidden;
+.resume { container-type: inline-size; position: relative; isolation: isolate; border-radius: 17px; overflow: hidden;
   background: #f8f0dd; color: #1e342d; padding: 22px 3.5%; }
 .resume::before, body:not(.waiting-book) .empty-card::before {
   content: ''; position: absolute; inset: 0 auto 0 0; width: 75%; z-index: -1;
@@ -577,14 +578,33 @@ body.on-all #allLibsHead { align-items: center; }
 }
 
 /* A still beside the last book. The action for opening the book remains first. */
-.resume[data-world]::before { background-image: var(--world-still); background-position: center; width: 62%;
-  mask-image: linear-gradient(90deg, black 45%, transparent 98%); }
-.world-launch { display: inline-flex; align-items: center; justify-content: center; gap: 7px; position: absolute;
+/* Keep the lake in the home banner. The small still beside the book title belongs to that book. */
+.lake-preview { position: absolute; pointer-events: none; inset: 0 auto 0 0; width: 75%; height: 100%; z-index: -1;
+  mask-image: linear-gradient(90deg, black 47%, transparent 100%); }
+.empty-card .lake-preview { width: 65%; }
+:root[dir="ltr"] :is(.empty-card,.resume) .lake-preview { inset: 0 0 0 auto; transform: scaleX(-1); }
+#inappWelcome .lake-preview { top: 24px; left: 24px; width: calc(100% - 48px); height: 115px;
+  mask-image: none; z-index: 0; border-radius: 14px; }
+:is(.resume,.empty-card,#inappWelcome):has(.lake-preview:not([hidden]))::before { background-image: none; }
+:root:is([data-theme="dark"],.system-night) :is(.resume,.empty-card) .lake-preview { opacity: .6; }
+#empty:has(#homeResume:not([hidden])) .empty-card :is(.lake-launch,.lake-preview) { display: none; }
+.world-launch, .lake-launch { display: inline-flex; align-items: center; justify-content: center; gap: 7px; position: absolute;
   inset-inline-end: 3.5%; bottom: 22px; min-height: 44px; min-width: 44px; padding: 4px 15px;
   font: 650 16px/1.15 Assistant,sans-serif; background: #0b2528e8; color: #fff4d8; cursor: pointer;
   border-radius: 24px; border: 1px solid #fff4d898; box-shadow: 0 2px 8px #06292230; }
-.world-launch:hover { background: #133b40; }
-#bookCard #cardWorld { min-height: 44px; color: var(--primary-strong); }
+.world-launch:hover, .lake-launch:hover { background: #133b40; }
+.lake-launch svg { width: 16px; height: 16px; color: inherit; flex-shrink: 0; }
+#inappWelcome .lake-launch { z-index: 1; top: 86px; bottom: auto; inset-inline-end: 34px; }
+@container (min-width: 620px) {
+  .world-launch { position: static; vertical-align: middle; margin-inline-start: 8px; }
+  .resume .btn { vertical-align: middle; }
+  .world-launch::after { content: ''; width: 52px; height: 32px; border-radius: 18px; margin-inline-end: -10px;
+    background: var(--world-still) center / cover; }
+}
+@container (max-width: 619.99px) {
+  .resume .lake-launch { top: 12px; inset-inline-end: 10px; bottom: auto; max-width: 42%; font-size: 14px; padding-inline: 7px; }
+}
+#bookCard #cardWorld { min-height: 44px; color: var(--primary-strong); background: var(--primary-soft); }
 #worldDialog { color-scheme: dark; width: 100vw; max-width: none; height: 100vh; height: 100dvh; max-height: none;
   margin: 0; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
   background: #041415; color: #fff6df; border: 0; border-radius: 0; animation: none; overflow: hidden; box-sizing: border-box; }
@@ -598,16 +618,21 @@ body.on-all #allLibsHead { align-items: center; }
   cursor: pointer; padding: 10px; width: 44px; height: 44px; display: grid; place-items: center; flex-shrink: 0; }
 #worldDialog button:hover { background: #fff2; }
 #worldDialog svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
-#worldDialog :focus-visible, .world-launch:focus-visible { outline: 3px solid #ffc46c; outline-offset: 1px; }
+#worldDialog :focus-visible, :is(.world-launch,.lake-launch):focus-visible { outline: 3px solid #ffc46c; outline-offset: 1px; }
 #worldStatus:not(:empty) { position: absolute; top: 8%; left: 50%; transform: translateX(-50%); width: max-content;
   max-width: 90%; padding: 8px 16px; border-radius: 12px; background: #041415e8; pointer-events: none; }
 #worldSeek { flex: 1; min-width: 0; height: 44px; margin: 0; accent-color: #fac983; }
 #worldTime { font-variant-numeric: tabular-nums; font-size: 15px; }
 @media(max-width:700px) {
-  .resume[data-world]::before { width: 57%; mask-image: linear-gradient(90deg, black 30%, transparent 90%); }
+  .resume .lake-preview { width: 66%; mask-image: linear-gradient(90deg,black 22%,transparent 90%); }
+  :root[dir] .empty-card .lake-preview { inset: 20px 20px auto; width: calc(100% - 40px); height: 130px;
+    border-radius: 12px; mask-image: none; }
+  .empty-card .lake-launch { top: 96px; bottom: auto; inset-inline-end: 30px; }
+  .lake-launch { font-size: 14px; inset-inline-end: 14px; }
   .world-launch { font-size: 14px; padding-inline: 10px; inset-inline-end: 14px; bottom: 15px; }
 }
 @media(max-width:360px) {
   .resume .btn { padding-inline: 7px; gap: 4px; }
+  .resume .lake-launch { inset-inline-end: 8px; gap: 3px; }
   .world-launch { padding-inline: 6px; gap: 3px; inset-inline-end: 8px; bottom: 10px; }
 }

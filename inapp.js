@@ -771,7 +771,9 @@ window.epvInApp = (() => {
       el('h2', { textContent: T('הספרים שלך יישמרו כאן') }),
       el('p', { textContent: T('בוחרים קובצי EPUB או PDF מהקבצים שבמכשיר — מ־iCloud Drive, מ„במכשיר”, מ־Google Drive. הם נשמרים בתוך הקורא, ונפתחים גם בלי אינטרנט.') }),
       add);
+    box.prepend(document.querySelector('.empty-card .lake-launch').cloneNode(true));
     $('shelf').append(box);
+    epvWorld.attachLake(box);
     // after each drawing of the shelf (it sets the words for an empty one each time)
     const sync = () => {
       const hide = epvLibrary.current?.id !== LIB_ID || epvLibrary.books.length > 0 || !!$('shelfSearch').value.trim();

@@ -1,4 +1,4 @@
-// Still at rest. Only the open dialog owns a decoder or an animation frame.
+// Playback and seeking belong to the open dialog. The home preview stops on its own.
 'use strict';
 window.epvWorld = (() => {
   const $ = id => document.getElementById('world' + id);
@@ -59,10 +59,10 @@ window.epvWorld = (() => {
     }
   }
 
-  function landscape(s) {
+  function landscape(s, lake) {
     film.hidden = true;
     controls.hidden = canvas.hidden = false;
-    s.paint = epvWorldArt.scene(canvas, s.spec);
+    s.paint = lake ? epvLake.scene(canvas, lake) : epvWorldArt.scene(canvas, s.spec);
     s.position = s.drawn = 0;
     time(0);
     s.observer = new ResizeObserver(() => s.paint(s.position / duration));
@@ -165,15 +165,48 @@ window.epvWorld = (() => {
   }
 
   function open(book, trigger) {
+    const title = document.body.classList.contains('discreet') ? T('עולם הספר') : book.title || T('עולם הספר');
+    show(epvWorldArt.describe(book.title), title, trigger);
+  }
+
+  function openLake(trigger) {
+    show({ lake: true }, T('טיסה מעל האגם'), trigger);
+  }
+
+  function attachLake(box) {
+    const button = box.querySelector('.lake-launch');
+    button.onclick = () => openLake(button);
+    epvLake.preview(box, reduce);
+  }
+  document.querySelectorAll('.empty-card, .resume').forEach(attachLake);
+  document.getElementById('menuLake').onclick = () => {
+    document.getElementById('fileMenu').hidePopover();
+    openLake(document.getElementById('btnFile'));
+  };
+
+  function show(spec, title, trigger) {
     if (current || dialog.open) return;
-    const s = current = { trigger, spec: epvWorldArt.describe(book.title), controller: new AbortController(), wasFull: full(),
+    const s = current = { trigger, spec, controller: new AbortController(), wasFull: full(),
                           auto: !reduce.matches && !document.hidden };
-    $('Title').textContent = document.body.classList.contains('discreet') ? T('עולם הספר') : book.title || T('עולם הספר');
+    $('Title').textContent = title;
     status.textContent = '';
     controls.hidden = canvas.hidden = film.hidden = true;
     expand.hidden = !document.fullscreenEnabled || !document.documentElement.requestFullscreen;
     dialog.showModal();
-    if (s.spec.film) video(s); else landscape(s);
+    if (spec.lake) {
+      status.textContent = T('הסרטון נטען…');
+      epvLake.load().then(image => {
+        if (current !== s) return;
+        status.textContent = '';
+        landscape(s, image);
+      }, () => {
+        if (current !== s) return;
+        status.textContent = T('הסרטון אינו זמין. מוצג נוף חלופי.');
+        s.spec = epvWorldArt.describe('');
+        landscape(s);
+      });
+    } else if (spec.film) video(s);
+    else landscape(s);
   }
 
   function pause() {
@@ -242,5 +275,5 @@ window.epvWorld = (() => {
     $('Title').textContent = status.textContent = '';
     if (s.trigger.isConnected) s.trigger.focus({ preventScroll: true });
   });
-  return { bind, open };
+  return { bind, open, attachLake };
 })();

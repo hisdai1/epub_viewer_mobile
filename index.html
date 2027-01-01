@@ -1697,6 +1697,7 @@ body:not(.has-book) #btnEditBook, body:not(.has-book) #btnHandoff { display: non
     <div id="viewHost">
       <div id="empty">
         <div class="empty-card">
+          <button class="lake-launch" type="button" aria-haspopup="dialog" aria-controls="worldDialog"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M5 3Q5 1 7 2L22 11Q23 12 22 13L7 22Q5 23 5 21Z"/></svg>טיסה מעל האגם</button>
           <img src="icons/icon.svg" alt="" width="54" height="54">
           <h1>Book Reader</h1>
           <p>פתחו ספר EPUB או PDF, או גררו לכאן ספרים ותיקיות. כל תיקייה של ספרים תתווסף כספרייה.</p>
@@ -1720,6 +1721,7 @@ body:not(.has-book) #btnEditBook, body:not(.has-book) #btnHandoff { display: non
           <div class="resume-place"><progress max="1"></progress><bdi></bdi></div>
           <button class="btn primary" type="button">להמשך קריאה <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12H3m7-7-7 7 7 7"/></svg></button>
           <button class="world-launch" type="button" aria-haspopup="dialog" aria-controls="worldDialog"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M5 3Q5 1 7 2L22 11Q23 12 22 13L7 22Q5 23 5 21Z"/></svg>עולם הספר</button>
+          <button class="lake-launch" type="button" aria-haspopup="dialog" aria-controls="worldDialog"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M5 3Q5 1 7 2L22 11Q23 12 22 13L7 22Q5 23 5 21Z"/></svg>טיסה מעל האגם</button>
         </section>
         <section id="questions" hidden>
           <div class="view-label" id="questionsTitle">שאלות שממתינות לך מפרוייקט התרגום-לוח הבקרה</div>
@@ -1749,6 +1751,7 @@ body:not(.has-book) #btnEditBook, body:not(.has-book) #btnHandoff { display: non
           <div class="resume-place"><progress max="1"></progress><bdi></bdi></div>
           <button class="btn primary" type="button">להמשך קריאה <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12H3m7-7-7 7 7 7"/></svg></button>
           <button class="world-launch" type="button" aria-haspopup="dialog" aria-controls="worldDialog"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M5 3Q5 1 7 2L22 11Q23 12 22 13L7 22Q5 23 5 21Z"/></svg>עולם הספר</button>
+          <button class="lake-launch" type="button" aria-haspopup="dialog" aria-controls="worldDialog"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M5 3Q5 1 7 2L22 11Q23 12 22 13L7 22Q5 23 5 21Z"/></svg>טיסה מעל האגם</button>
         </section>
           <div id="shelfControls" class="shelf-tools">
             <h2 id="shelfHeading"></h2><span id="shelfCount"></span>
@@ -1879,6 +1882,9 @@ body:not(.has-book) #btnEditBook, body:not(.has-book) #btnHandoff { display: non
       <svg class="ico" viewBox="0 0 24 24"><path d="M4 8V5.5A1.5 1.5 0 0 1 5.5 4H8M16 4h2.5A1.5 1.5 0 0 1 20 5.5V8M20 16v2.5a1.5 1.5 0 0 1-1.5 1.5H16M8 20H5.5A1.5 1.5 0 0 1 4 18.5V16M4 12h16"/></svg>
       <span id="menuScanLabel">סרוק מהטלפון</span></button>
   </div>
+  <button class="menu-item" id="menuLake" type="button" aria-haspopup="dialog" aria-controls="worldDialog">
+    <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m4 15 5-8 4 6 3-4 5 6M2 18q3-2 5 0t5 0 5 0 5 0"/><circle cx="15.5" cy="4.5" r="2"/></svg>
+    <span>טיסה מעל האגם</span></button>
   <button class="menu-item" data-action="btnTts" type="button"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h4l5-5v16l-5-5H3zM16 8q4 4 0 8M19 5q6 7 0 14"/></svg><span>הקראה</span></button>
   <button class="menu-item" data-action="btnClean" type="button"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9V3h6M15 3h6v6M21 15v6h-6M9 21H3v-6"/></svg><span>קריאה נקייה</span></button>
   <button class="menu-item" id="menuPages" type="button" hidden title="מחיקת עמודים ושינוי הסדר שלהם, בספר בעמודים קבועים">
@@ -2368,6 +2374,7 @@ body:not(.has-book) #btnEditBook, body:not(.has-book) #btnHandoff { display: non
       <div class="card-primary">
         <button class="btn primary" id="cardRead" type="button">המשך לקרוא</button>
         <button class="btn" id="cardFavorite" type="button"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21 4 13C-3 5 7 0 12 7c5-7 15-2 8 6Z"/></svg><span></span></button>
+        <button class="btn" id="cardWorld" type="button" aria-haspopup="dialog" aria-controls="worldDialog"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M5 3Q5 1 7 2L22 11Q23 12 22 13L7 22Q5 23 5 21Z"/></svg>עולם הספר</button>
       </div>
       <div class="card-status">
         <span class="view-label">מצב קריאה</span>
@@ -2376,7 +2383,6 @@ body:not(.has-book) #btnEditBook, body:not(.has-book) #btnHandoff { display: non
     </div>
   </div>
   <div class="card-actions" role="group" aria-label="כלים לספר">
-    <button class="btn" id="cardWorld" type="button" aria-haspopup="dialog" aria-controls="worldDialog"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M5 3Q5 1 7 2L22 11Q23 12 22 13L7 22Q5 23 5 21Z"/></svg>עולם הספר</button>
     <button class="btn" id="cardEditBtn" type="button" aria-pressed="false">
       <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m4 16-1 5 5-1L21 7l-4-4zM14 6l4 4"/></svg>ערוך פרטים</button>
     <button class="btn" id="cardArt" type="button" aria-expanded="false" aria-controls="cardArtSec">
@@ -2519,6 +2525,7 @@ body:not(.has-book) #btnEditBook, body:not(.has-book) #btnHandoff { display: non
 <script src="summaries.js"></script>
 <script src="coverart.js"></script>
 <script src="world-art.js"></script>
+<script src="lake-flight.js"></script>
 <script src="worlds.js"></script>
 <script src="bookcard.js"></script>
 <script src="pages.js"></script>
