@@ -75,6 +75,7 @@ window.epvWorld = (() => {
     if (s.videoFrame != null) film.cancelVideoFrameCallback(s.videoFrame);
     s.videoFrame = null;
     film.onseeked = null;
+    if (s.stepping) film.playbackRate = s.rate;
     s.stepping = false;
   }
 
@@ -91,14 +92,23 @@ window.epvWorld = (() => {
     s.stepTimer = setTimeout(() => {
       if (s !== current || !film.seeking || !film.paused || document.hidden) return;
       s.stepping = true;
+      s.rate = film.playbackRate;
+      film.playbackRate = .25;
+      const finish = () => {
+        film.pause();
+        clearStep(s);
+      };
+      // WebKit may still deliver a frame from before the seek. Check its
+      // media timestamp, not just the updated time on the player.
+      const presented = (_, frame) => {
+        if (Math.abs(frame.mediaTime - target) < .25) finish();
+        else s.videoFrame = film.requestVideoFrameCallback(presented);
+      };
+      s.stepTimer = setTimeout(finish, 2500);
       film.onseeked = () => {
-        // A seek can finish before the compositor has replaced the old picture.
-        const finish = () => {
-          clearStep(s);
-          film.pause();
-        };
-        s.videoFrame = film.requestVideoFrameCallback?.(finish);
-        s.stepTimer = setTimeout(finish, 40);
+        clearTimeout(s.stepTimer);
+        s.videoFrame = film.requestVideoFrameCallback?.(presented);
+        s.stepTimer = setTimeout(finish, 185);
       };
       film.play().catch(() => { if (current === s) clearStep(s); });
     }, 150);
