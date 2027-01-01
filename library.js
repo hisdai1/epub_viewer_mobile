@@ -357,7 +357,11 @@ window.epvLibrary = (() => {
       let size = 0;
       let mtime = 0;
       if (handle.kind === 'file') {
-        const f = await handle.getFile();
+        let f;
+        try { f = await handle.getFile(); } catch (e) {
+          if (e?.name === 'NotFoundError') continue;   // deleted since the folder was listed: the others are still read
+          throw e;
+        }
         size = f.size;
         mtime = f.lastModified;
       }
