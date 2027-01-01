@@ -5,6 +5,7 @@
 :root[dir="ltr"] { --start: left; --end: right; }
 /* the arrows of back, forward, before and after, and the drawings of a column, a list and its rows: drawn for right to left */
 :root[dir="ltr"] :is(#navBack, #navForward, #calPrev, #calNext, #shelfNavToggle, #shelfModes, #btnSide, #footContents, .resume .btn) .ico { transform: scaleX(-1); }
+:root[dir="ltr"] :is(#ttsBackward, #ttsForward) .ico path { transform: scaleX(-1); transform-origin: 12px 12px; }   /* not the number */
 :root {
   --radius: 10px;
   --shadow: 0 8px 32px #102c2420, 0 1px 4px #102c2412;

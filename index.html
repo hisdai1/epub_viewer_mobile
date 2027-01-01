@@ -1429,7 +1429,8 @@ body.clean .nav:hover { opacity: .6; }
 #ttsPause::before { content: ""; width: 5px; height: 14px; border-inline: 4px solid; }
 #ttsPause[data-paused]::before { width: 0; height: 0; border: solid transparent; border-width: 8px 0 8px 13px; border-left-color: currentColor; }
 #ttsBar #ttsStop { margin-inline-start: 6px; }
-/* some seconds back or forward: a turning arrow with their number, the same in both languages (a clock, not a page) */
+/* some seconds back or forward: a turning arrow with their number. It points the way the straight arrow beside it does:
+   drawn for right to left, and design.css turns the arrow alone, not the number */
 #ttsBar :is(#ttsBackward, #ttsForward) { padding-inline: 5px; }
 #ttsBar :is(#ttsBackward, #ttsForward) .ico { width: 32px; height: 32px; }
 #ttsBar .ico text { fill: currentColor; stroke: none; font: 700 8.5px system-ui, sans-serif; text-anchor: middle; }
@@ -1845,9 +1846,9 @@ body:not(.has-book) #btnEditBook, body:not(.has-book) #btnHandoff { display: non
     <div id="ttsBar" role="group" aria-label="הקראה" hidden>
       <div>
         <button class="btn" id="ttsPrev" type="button" aria-label="הפסקה הקודמת" title="הפסקה הקודמת">→</button>
-        <button class="btn" id="ttsBackward" type="button"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M14.6 1.4 11.8 4.2l2.8 2.8M12 4.2a8.6 8.6 0 1 1-7.4 4.2"/><text x="12" y="16"></text></svg></button>
+        <button class="btn" id="ttsBackward" type="button"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m9.4 1.4 2.8 2.8L9.4 7M12 4.2a8.6 8.6 0 1 0 7.4 4.2"/><text x="12" y="16"></text></svg></button>
         <button class="btn primary" id="ttsPause" type="button" title="השהיה והמשך (רווח)" aria-keyshortcuts="Space">השהה</button>
-        <button class="btn" id="ttsForward" type="button"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m9.4 1.4 2.8 2.8L9.4 7M12 4.2a8.6 8.6 0 1 0 7.4 4.2"/><text x="12" y="16"></text></svg></button>
+        <button class="btn" id="ttsForward" type="button"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M14.6 1.4 11.8 4.2l2.8 2.8M12 4.2a8.6 8.6 0 1 1-7.4 4.2"/><text x="12" y="16"></text></svg></button>
         <button class="btn" id="ttsNext" type="button" aria-label="הפסקה הבאה" title="הפסקה הבאה">←</button>
         <button class="btn ghost" id="ttsStop" type="button" aria-label="סיום ההקראה" title="סיום ההקראה">סיום</button>
       </div>
