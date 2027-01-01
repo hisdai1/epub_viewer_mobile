@@ -2301,7 +2301,11 @@ window.epvLibrary = (() => {
     let opened;
     const source = () => opened ??= handleIn(lib.root, b.path).then(async handle =>
       handle.kind === 'file' ? epvBook.fromFile(await handle.getFile(), handle) : epvBook.fromFolder(handle));
-    epvCard.open(cardOf(b, lib), {
+    // Scope the animation to this visit. Don't change the catalog, the
+    // subject order in the EPUB, or the next book opened outside this shelf.
+    const card = cardOf(b, lib);
+    if (at[0]?.by === 'subject') card.worldSubject = at[0].key;
+    epvCard.open(card, {
       sampleBook: b.error || b.kind === 'pdf' ? null : async () => epvBook.bookOf(await source()),
       readSummary: inAppShelf(lib.id) || b.kind !== 'zip' ? null : async () => epvBook.embeddedSummary(await source(), b.identifier),
       onRead: () => openKey(key), onReadAt: (href, find) => openKey(key, href, find), syncLib: lib, onChange: render,

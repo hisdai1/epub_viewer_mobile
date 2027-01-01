@@ -30,6 +30,7 @@ window.epvStage = (() => {
 
   function scene(canvas,spec,{art,cover,lake}) {
     if (['joinery','finish','turning'].includes(spec.kind)) return epvWood.scene(canvas,spec.kind,art);
+    if (epvTopics.has(spec.kind)) return epvTopics.scene(canvas,spec.kind,art);
     const kind=spec.kind, route=routes[kind], length=spec.lake ? 40 : 28;
     const first=canvas.getContext('2d',{alpha:false});
     const buffer=document.createElement('canvas');

@@ -24,6 +24,59 @@ window.epvWorldArt = (() => {
     if (/(?:^|[^א-ת])(?:נגרות|עבודות עץ)(?![א-ת])|\b(woodworking|joinery|carpentry)\b/u.test(text)) return 'joinery';
   }
 
+  // Only match the catalog's whole topic names. Normalize Hebrew typographic
+  // alternatives (notably maqaf and gershayim) without merging distinct terms.
+  const label = s => plain(s).replace(/[״"“”']/gu,'').replace(/[-־‐‑–—]/gu,' ').replace(/\s+/gu,' ').trim();
+  const subjectsByName = new Map();
+  for (const [id,...names] of [
+    ['chem', 'כימיה', 'Chemistry'],
+    ['compass', 'מתמטיקה', 'Mathematics'],
+    ['cradle', 'פיזיקה', 'Physics'],
+    ['fern', 'ביולוגיה', 'Biology'],
+    ['perception', 'פסיכולוגיה', 'Psychology'],
+    ['lamp', 'מאסטרים רוחניים', 'Spiritual masters'],
+    ['astral', 'יציאה מהגוף', 'Out-of-body experiences'],
+    ['weave', 'יוגה אינטגרלית', 'Integral yoga'],
+    ['gambit', 'מדע בדיוני', 'Science fiction'],
+    ['underice', 'עולמות תת־קרקעיים', 'Subterranean worlds'],
+    ['sphinx', 'סדרת טרנסילבניה', 'Transylvania series'],
+    ['voices', 'תקשור', 'Channeling'],
+    ['archive', 'חוצנים וחשיפה', 'Extraterrestrials and disclosure'],
+    ['cello', 'היפנוזה', 'Hypnosis'],
+    ['athanor', 'אלכימיה', 'Alchemy'],
+    ['orrery', 'הרמטיקה ומאגיה', 'Hermeticism and magic'],
+    ['graphite', 'רישום בעיפרון', 'Pencil drawing'],
+    ['lunar', 'תוכניות חלל סודיות', 'Secret space programs'],
+    ['lesson', 'דייב אלמן', 'Dave Elman'],
+    ['shelter', 'חזרה לטבע וחיים עצמאיים', 'Self-reliance'],
+    ['foxpage', 'ספרות ילדים וקומיקס', 'Children’s literature and comics'],
+    ['leaves', 'למידת מכונה', 'Machine learning'],
+    ['trace', 'מדע התודעה', 'Science of consciousness'],
+    ['radar', 'ניסויים סודיים', 'Secret experiments'],
+    ['ferry', 'רוחניות', 'Spirituality'],
+    ['eclipse', 'מד״ב ופנטזיה', 'Sci-fi and fantasy'],
+  ]) for (const name of names) subjectsByName.set(label(name),id);
+
+  function topic(name, book) {
+    const tags = Array.isArray(book.subjects) ? book.subjects.map(label) : [];
+    const here = label(book.worldSubject);
+    if (here && tags.includes(here) && subjectsByName.has(here)) return subjectsByName.get(here);
+    for (const tag of tags) if (subjectsByName.has(tag)) return subjectsByName.get(tag);
+    // A book opened before metadata loads can have just a title.
+    const heading = name.split(/\s+[-–—]|\s*:/u,1)[0].replace(/ בפשטות$/u,'');
+    const subject = subjectsByName.get(label(heading)) || subjectsByName.get(label(book.series));
+    if (subject) return subject;
+    if (/^מסע אל פנים כדור הארץ|^בתוך האדמה/u.test(name)) return 'underice';
+    if (/^ללא הכרה רשמית/u.test(name)) return 'archive';
+    if (/^תוכני?ת החלל הסודית/u.test(name)) return 'lunar';
+    if (/^מסעות מחוץ לגוף/u.test(name)) return 'astral';
+    if (/^הרפתקת התודעה|^יסודות היוגה/u.test(name)) return 'weave';
+    if (/^תעלומת מצרים|^זריחה טרנסילבנית/u.test(name)) return 'sphinx';
+    if (/^ללמוד למידת מכונה/u.test(name)) return 'leaves';
+    if (/^אמנות ההיפנוזה/u.test(name)) return 'lesson';
+    if (/^רישום למתחילים/u.test(name)) return 'graphite';
+  }
+
   function describe(title, book = {}, summary) {
     const name = plain(title);
     let seed = 41;
@@ -45,13 +98,8 @@ window.epvWorldArt = (() => {
     // subterranean-worlds subject must not turn the journey into polar fiction.
     const work = name.replace(/[,،]/gu,'').replace(/\s+/gu,' ').split(/\s*[-‐‑–—:]\s*|\s+\(/u,1)[0];
     if (/^(?:חיות אנשים ואלים|beasts men and gods)$/u.test(work)) kind='sayan';
-    else if (film || /מסע אל פנים כדור הארץ|בתוך האדמה|כדור הארץ החלול/.test(name)) kind='deep';
-    else if (/^(?:עמי [123]|ami\b)/.test(name)) kind='coast';
-    else if (/ללא הכרה רשמית|תוכני?ת החלל הסודית|רוזוול/.test(name)) kind='witness';
-    else if (/מסעות מחוץ לגוף/.test(name)) kind='cloud';
-    else if (/הרפתקת התודעה|יסודות היוגה/.test(name)) kind='grove';
-    else if (/תעלומת מצרים/.test(name)) kind='dunes';
-    else kind=workshop(name) || workshop(subjects) || kind;
+    else if (film) kind='deep';
+    else kind=workshop(name) || topic(name,book) || workshop(subjects) || kind;
     const variant = /מתמט|math|גאומטר|גיאומטר/.test(name+' '+subjects) ? 'math' :
       /מחשב|תכנות|python|למידת מכונה|jquery|בינה מלאכותית/.test(name+' '+subjects) ? 'code' :
       /^(?:עמי [123]|ami\b)/.test(name) ? 'star' : '';
@@ -94,6 +142,7 @@ window.epvWorldArt = (() => {
   async function prepare(spec, signal) {
     const names = spec.lake ?
       ['home0','home1','home2','home3','home4','home5','home6','dunes1','deep2','orbit0','grove1','alchemy0','horizon'] :
+      spec.kind==='cradle' ? ['cradle0'] :
       shopPlates[spec.kind] || [0,1,2,3].map(n=>spec.kind+n);
     const [art,cover,lake] = await Promise.all([
       paintings(names, signal),
