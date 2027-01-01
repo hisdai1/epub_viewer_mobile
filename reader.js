@@ -2201,7 +2201,7 @@
     if (!len) len = (/^\S+/.exec(speech.text.slice(index)) || [''])[0].length;
     const to = at(index + len);
     if (!from || !to || !len) return null;
-    const r = tts.doc.createRange();
+    const r = from[0].ownerDocument.createRange();
     r.setStart(...from);
     r.setEnd(...to);
     return r;
@@ -3034,7 +3034,7 @@
       if (!again) return view.goToFraction(fraction);
       view.history.replaceState({ fraction });
       return view.renderer.goTo(to);
-    }, beginAtPage);
+    }, (doc) => beginAtPage(doc));
   }
   // Back (or forward) to a place where the voice was: from a little before the word it was at.
   function ttsToPlace(cfi, landed) {
@@ -3085,12 +3085,12 @@
     await begin(there());
     if (tts.moving === moving) tts.moving = null;
   }
-  function beginAtPage(doc) {
+  function beginAtPage(doc, at) {   // at: a word that was tapped there
     tts.doc = doc;
     tts.section = state.docs.get(doc);
     tts.blocks = speakable(doc);
     nameChapter();
-    const { i, offset } = firstOnPage();
+    const { i, offset } = at || firstOnPage();
     tts.i = i;
     if (i >= tts.blocks.length) return ttsChapterEnd();   // pictures alone, to the chapter's end
     return readChapter(i, offset, (cues) => cues.findLast((c) => c.i === i && c.offset <= offset));
@@ -3118,16 +3118,99 @@
   function ttsJump(step) {
     if (!tts.on || tts.waitNext || tts.pending) return;
     const i = Math.min(tts.blocks.length - 1, Math.max(0, tts.i + step));
+    if (step) tts.pausedAt = Infinity;   // a paragraph that was chosen: nothing before it is heard again
+    ttsPut(i, step ? 0 : tts.offset);
+    if (step) ttsReturn();   // asked for another paragraph: to it
+  }
+  // the voice, at a word of the chapter it is in
+  function ttsPut(i, offset) {
     tts.utter = null;
     hush();
-    if (step) tts.pausedAt = Infinity;   // a paragraph that was chosen: nothing before it is heard again
     if (tts.track && !tts.device) {
       const { cues } = tts.track;
-      const cue = !step && cues.findLast(c => c.i === i && c.offset <= tts.offset);
       tts.track.current = null;
-      seekTrack(tts.track, cue || cues.find(c => c.i >= i) || cues.at(-1));
-    } else ttsSpeak(i, step ? 0 : tts.offset);
-    if (step) ttsReturn();   // asked for another paragraph: to it
+      seekTrack(tts.track, cues.findLast((c) => c.i === i && c.offset <= offset) || cues.find((c) => c.i >= i) || cues.at(-1));
+    } else ttsSpeak(i, offset);
+  }
+  // ---------- a word tapped while listening: the voice goes to it ----------
+  // Playing, it reads on from that word; paused, the word is marked and "המשך" begins with it. The bars come with the
+  // tap, as a tap on the page brings them. One tap is theirs alone: they are out of sight and the voice reads on this
+  // very page - asking for them is then likelier than another word, and the next tap moves the voice.
+  let tapTimer = 0;
+  function ttsTap(doc, e) {
+    clearTimeout(tapTimer);
+    if (!tts.on || !placed(e)) return false;
+    if (tts.waitNext && !tts.moving) return true;   // the page is on its way to the next chapter
+    const bars = footPinned() || foot.classList.contains('up');
+    if (!bars && !tts.paused && !tts.away && !tts.moving && doc === tts.doc) {
+      footUp(true, true);
+      return true;
+    }
+    const word = wordAt(doc, e.clientX, e.clientY);
+    if (!word) return false;
+    const go = () => {
+      if (!tts.on || !doc.defaultView || state.editing || !doc.getSelection()?.isCollapsed) return;
+      if (!bars) { footKeep = Date.now() + 1500; footUp(true, true); }
+      ttsToWord(doc, word);
+    };
+    // a mouse's click may be the first of two, that choose a word (or, on a fixed page, open it larger)
+    if (e.isTrusted || state.view.isFixedLayout) tapTimer = setTimeout(go, 350);
+    else go();
+    return true;
+  }
+  // The word at a point of a chapter: { i: its paragraph, offset: its place there, range }. None in an empty part of the
+  // page, and none on a mark, whose tap opens it.
+  function wordAt(doc, x, y) {
+    const caret = doc.caretRangeFromPoint?.(x, y);
+    const node = caret?.startContainer;
+    if (node?.nodeType !== 3 || marksAt(doc, node, caret.startOffset).length) return null;
+    const blocks = doc === tts.doc ? tts.blocks : speakable(doc);
+    const i = blocks.findIndex((b) => b.contains(node));
+    const speech = i >= 0 && speechOf(blocks[i]);
+    const part = speech && speech.parts.find((p) => p.node === node);
+    if (!part) return null;
+    const words = [...speech.text.matchAll(/\S+/g)];
+    const k = words.findLastIndex((m) => m.index <= part.start + caret.startOffset);
+    let best = null;
+    for (const m of [words[k], words[k + 1]]) {   // between two words, the nearer
+      const range = m && wordRange(speech, m.index, m[0].length);
+      for (const r of range?.getClientRects() || []) {
+        const dx = Math.max(r.left - x, x - r.right, 0);
+        const dy = Math.max(r.top - y, y - r.bottom, 0);
+        if (dx <= r.height && dy <= r.height * 0.8 && (!best || dx + dy < best.far)) best = { i, offset: m.index, range, far: dx + dy };
+      }
+    }
+    return best;
+  }
+  async function ttsToWord(doc, { i, offset, range }) {
+    const { view } = state;
+    const index = state.docs.get(doc);
+    const to = view.getCFI(index, range);
+    const from = tts.away ? voicePlace() : '';
+    if (from) {   // it leaves a place that is not in view: there is a way back to it
+      view.history.replaceState(from);
+      voiced.add(from);
+      jumpHidden = false;
+      view.history.pushState(to);
+    }
+    tts.pausedAt = Infinity;   // a word that was chosen: nothing before it is heard again
+    tts.away = true;           // the page stays as it is: the word is in view (ttsFollow)
+    if (doc === tts.doc && !tts.waitNext && !tts.pending && !tts.moving) ttsPut(i, offset);
+    else {
+      const open = () => view.renderer.getContents().some((c) => c.doc === doc);
+      await ttsMove(index, () => (open() ? null : view.goTo(to)), (at) => {
+        tts.away = true;
+        return beginAtPage(at, { i, offset });
+      });
+      if (!tts.on || state.view !== view || tts.moving || tts.pending || tts.waitNext) return;   // stopped, or already elsewhere
+    }
+    if (tts.away) {   // cut by the edge of the page, or a recording that knows only its paragraph
+      tts.away = false;
+      const place = ttsPlace();
+      if (place) ttsFollow(place);
+    }
+    renderAway();
+    keepHeard(true);
   }
   function ttsPause() {
     if (!tts.on) return;
@@ -4438,7 +4521,9 @@
   // A click on the page - not on a link, not the end of a selection, not one that closed a small window over the
   // page: beside the text it moves through the book (turnSideAt); in the middle third it brings the bar up, or
   // sends it away; anywhere else on the text it does nothing, so that a touch by mistake changes nothing.
+  // While listening, a word tapped is where the voice goes on from (ttsTap).
   let footClickOff = false;   // the press closed a small window: its click does nothing more
+  let wordsOff = false;       // the press let go of chosen words: while listening, its click does nothing more
   function footFromBook(doc) {
     const frameTop = () => doc.defaultView?.frameElement?.getBoundingClientRect() || null;
     doc.addEventListener('mousemove', (e) => {
@@ -4448,13 +4533,20 @@
     doc.addEventListener('pointerdown', () => {
       footKeep = 0;
       footClickOff = !!document.querySelector('[popover]:popover-open');
+      wordsOff = doc.getSelection()?.isCollapsed === false;
     }, true);
+    doc.addEventListener('dblclick', () => clearTimeout(tapTimer));
     doc.addEventListener('click', (e) => {
       if (e.button !== 0 || footClickOff || state.editing) return;
       if (e.target?.closest?.('a[href], [contenteditable]') || !doc.getSelection()?.isCollapsed) return;
       const x = bookClickX(doc, e);
       if (placed(e) && turnAt(x)) {
         e.preventDefault();   // tell tapsFrom that this tap already turned the page
+        return;
+      }
+      if (tts.on && wordsOff) return;
+      if (!e.defaultPrevented && ttsTap(doc, e)) {
+        e.preventDefault();
         return;
       }
       const s = $('viewHost').getBoundingClientRect();
