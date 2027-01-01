@@ -41,7 +41,11 @@ window.epvWorldArt = (() => {
       if (score>best) { best=score; kind=key; }
     }
     // Specific titles override incidental language in an introduction or subtitle.
-    if (film || /מסע אל פנים כדור הארץ|בתוך האדמה|כדור הארץ החלול/.test(name)) kind='deep';
+    // Agartha is one story late in this travelogue. The catalogue's
+    // subterranean-worlds subject must not turn the journey into polar fiction.
+    const work = name.replace(/[,،]/gu,'').replace(/\s+/gu,' ').split(/\s*[-‐‑–—:]\s*|\s+\(/u,1)[0];
+    if (/^(?:חיות אנשים ואלים|beasts men and gods)$/u.test(work)) kind='sayan';
+    else if (film || /מסע אל פנים כדור הארץ|בתוך האדמה|כדור הארץ החלול/.test(name)) kind='deep';
     else if (/^(?:עמי [123]|ami\b)/.test(name)) kind='coast';
     else if (/ללא הכרה רשמית|תוכני?ת החלל הסודית|רוזוול/.test(name)) kind='witness';
     else if (/מסעות מחוץ לגוף/.test(name)) kind='cloud';

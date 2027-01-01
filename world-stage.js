@@ -13,6 +13,7 @@ window.epvStage = (() => {
   const routes = {
     witness: [[0, .19,-.07,.07,0,.52],[6,.14,0,0,0,.50],[12,.08,.06,-.1,0,.46],[20,-.09,-.05,.12,.14,.49]],
     deep: [[0,.14,.085,.045,-.04,.5],[6,.17,-.08,-.12,.12,.49],[13,-.13,.08,.13,-.045,.44],[20,.12,.12,.03,.02,.415]],
+    sayan: [[0,.13,.06,.053,0,.48],[6.7,.16,.049,.062,-.018,.54],[13,.12,.04,-.087,.013,.47],[20,.14,.084,.026,0,.515]],
     grove: [[0,-.17,.018,.03,0,.55],[6,.12,.052,.05,0,.51],[12,-.07,-.04,.22,.03,.46],[19,.06,-.025,-.046,0,.38]],
     cloud: [[0,-.11,.05,.1,.045,.56],[6,.12,.11,.035,-.018,.28],[12,.13,-.052,.04,.015,.51],[20,.22,.015,-.08,0,.51]],
     orbit: [[0,.105,-.04,.02,.08,.51],[6,.17,.08,.03,-.15,.51],[12,.14,.015,.02,.28,.50],[20,.18,-.12,-.02,-.10,.54]],
@@ -499,6 +500,49 @@ window.epvStage = (() => {
       }
       c.restore();
     }
+    // The Yaga crossing. Work in the illustration's coordinates so the fissure
+    // stays on the ice below the hooves, even in a narrow portrait crop.
+    function riverIce() {
+      const front = clamp((t-14.25)/1.57);
+      if (!front) return;
+      // Long brittle fractures break into short facets. Anchor the shape to
+      // the river, moving only the leading edge, the gap and the water.
+      const breaks=[825,769,783,721,705,711,628,644,595,573,589,543];
+      const edge=[], lip=[], wall=[];
+      for (let i=0; i<=128; i++) {
+        const f=i/128;
+        if (f>front) break;
+        const x=1448*f;
+        const step=f*(breaks.length-1), j=Math.floor(step);
+        const y=mix(breaks[j],breaks[j+1]??breaks[j],frac(step))+4*rand(i)+8*rand(i>>2);
+        const gap=(12+25*rand(j+31)+4*rand(i+127))*ease((front-f)*9)*ease((t-14.6)*.98);
+        edge.push([x,y]);
+        lip.push([x,y+gap]);
+        wall.push([x,y+gap*(.18+.3*rand(i+44))]);
+        if (rand(i+912)>.93) {
+          const dx=110*(rand(i+4)-.5), dy=26+67*rand(i+17);
+          shape([[x,y],[x+.32*dx,y-.31*dy],[x+.67*dx,y-.52*dy],[x+dx,y-dy]],null,'#dafaff84',1.2);
+        }
+      }
+      shape(edge.concat(lip.slice().reverse()),'#031d2bc7');
+      shape(edge.concat(wall.reverse()),'#75c8db94');
+      shape(edge,null,'#d8fbff88',1.25);
+      shape(lip,null,'#e4ffff9b',1.6);
+      for (let i=0; i<edge.length; i++) {
+        const [x,y]=edge[i], gap=lip[i][1]-y;
+        if (gap<3) continue;
+        const q=frac(t*.75+rand(i+5));
+        const r=gap*(.12+.18*rand(i+50));
+        const chip=rand(i+72)*gap*.25;
+        shape([[x-7,y],[x-2,y-chip],[x+8,y-2],[x+4,y+chip]],'#dbffff67');
+        glow(x,y+gap,3*r,'#88dbeb',.34);
+        oval(x,y+.58*gap+sin(i+t*5)*gap*.21,r*.8,1.25,'#b6f7ff93',-.23);
+        // Water splashes over the broken edge and subsides.
+        const spray=exp(-pow((t-15.2-i*.011)*1.42,2));
+        if (spray>.03) oval(x+7*q,y-88*q*(1-q)*spray,1.5,1.8,'#dcfbffaf');
+      }
+    }
+
     function water(y,color) {
       c.save();
       c.fillStyle=color;
@@ -568,6 +612,29 @@ window.epvStage = (() => {
           rays(cx,H*.14,'#ffd493',11);
           water(H*.77,'#fff4c1');
           drift(29,.08,'#d6b055','leaf');
+        }
+      } else if (kind==='sayan') {
+        if (shot===0) {
+          drift(210,.058,'#f4faff','snow');
+          at(.77-.18*u,.328,.21,'#ffbc6c',.28*sin(PI*u));
+        } else if (shot===1) {
+          // Dust beneath the trailing horse, and cloud moving along the ridge.
+          mist(...anchor(.414,.755),.26*U,'#f3c689',.36);
+          mist(...anchor(.725,.42),.78*U,'#deeaff',.18);
+          drift(58,.046,'#fee6b4','dust');
+        } else if (shot===2) {
+          at(.73-.45*u,.52+.13*sin(PI*u),.155,'#d9faff',.18);
+        } else {
+          const [x,y]=anchor(.413,.566);
+          const flicker=.74+.12*sin(16*t)+.09*sin(23*t)+.05*sin(37*t);
+          glow(x,y,.142*U,'#ff8925',flicker);
+          mist(x,y,.19*U,'#cbaba2',.32);
+          for (let i=0;i<29;i++) {
+            const q=frac(rand(i)+t*(.49+.44*rand(72+i)));
+            const dx=.036*(rand(i+1)-.5)+q*(.027*sin(t*3+i)-.039*q);
+            const dy=q*(.043+.114*rand(i+2));
+            glow(x+dx*U,y-dy*U,.0038*U,'#ffcd77',sin(PI*q));
+          }
         }
       } else if (kind==='grove') {
         if (!shot) {
@@ -802,7 +869,7 @@ window.epvStage = (() => {
       // Follow the face, animal or instrument on a portrait crop. Keep the
       // original framing on wider screens and allow room for the camera bank.
       const aim=({cloud:[.325,.578,.5,.5],deep:[.43,.488,.46,.45],coast:[.5,.57,.58,.5],
-        peaks:[.47,.5,.5,.5]})[kind]?.[shot] ?? .5;
+        peaks:[.47,.5,.5,.5],sayan:[.455,.472,.461,.493]})[kind]?.[shot] ?? .5;
       const limit=(w-W*abs(ca)-H*abs(sa))*.465;
       const ox=max(-limit,min(limit,(.5-aim)*w*clamp(1.9-1.4*W/H)-side*F));
       const oy=max(-(h-H*abs(ca)-W*abs(sa))*.46,
@@ -811,6 +878,12 @@ window.epvStage = (() => {
                             H/2+(oy+(b-.5)*h)*ca+(ox+(a-.5)*w)*sa];
       c.save(); c.translate(W/2,H/2); c.rotate(rot); c.translate(ox-w/2,oy-h/2);
       c.drawImage(im,0,0,w,h);
+      if (kind==='sayan' && shot===2) {
+        c.save();
+        c.scale(w/1448,h/1086);
+        riverIce();
+        c.restore();
+      }
       if (kind==='witness' && shot===1 && u>.23) {
         // Two independent sliding leaves, with a view all the way through to the craft.
         const open=ease((u-.23)/.77)*.232;
