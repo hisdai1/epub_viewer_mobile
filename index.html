@@ -1719,6 +1719,7 @@ body:not(.has-book) #btnEditBook, body:not(.has-book) #btnHandoff { display: non
           <h2 dir="auto"></h2><div class="resume-author" dir="auto"></div>
           <div class="resume-place"><progress max="1"></progress><bdi></bdi></div>
           <button class="btn primary" type="button">להמשך קריאה <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12H3m7-7-7 7 7 7"/></svg></button>
+          <button class="world-launch" type="button" aria-haspopup="dialog" aria-controls="worldDialog"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M5 3Q5 1 7 2L22 11Q23 12 22 13L7 22Q5 23 5 21Z"/></svg>עולם הספר</button>
         </section>
         <section id="questions" hidden>
           <div class="view-label" id="questionsTitle">שאלות שממתינות לך מפרוייקט התרגום-לוח הבקרה</div>
@@ -1747,6 +1748,7 @@ body:not(.has-book) #btnEditBook, body:not(.has-book) #btnHandoff { display: non
           <h2 dir="auto"></h2><div class="resume-author" dir="auto"></div>
           <div class="resume-place"><progress max="1"></progress><bdi></bdi></div>
           <button class="btn primary" type="button">להמשך קריאה <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12H3m7-7-7 7 7 7"/></svg></button>
+          <button class="world-launch" type="button" aria-haspopup="dialog" aria-controls="worldDialog"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M5 3Q5 1 7 2L22 11Q23 12 22 13L7 22Q5 23 5 21Z"/></svg>עולם הספר</button>
         </section>
           <div id="shelfControls" class="shelf-tools">
             <h2 id="shelfHeading"></h2><span id="shelfCount"></span>
@@ -2328,6 +2330,24 @@ body:not(.has-book) #btnEditBook, body:not(.has-book) #btnHandoff { display: non
   <div id="marksAll"></div>
 </dialog>
 
+<dialog id="worldDialog" aria-labelledby="worldTitle">
+  <div class="world-bar">
+    <button type="button" id="worldClose" aria-label="סגור" autofocus><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5L19 19M5 19L19 5"/></svg></button>
+    <b id="worldTitle" dir="auto"></b>
+    <button type="button" id="worldExpand" aria-label="מסך מלא"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4H4V9M15 4H20V9M9 20H4V15M15 20H20V15"/></svg></button>
+  </div>
+  <div class="world-screen">
+    <video id="worldFilm" playsinline muted loop preload="none" hidden aria-label="טיסה מעל טיאן"></video>
+    <canvas id="worldScene" aria-hidden="true" hidden></canvas>
+    <div id="worldStatus" role="status"></div>
+  </div>
+  <div id="worldControls" dir="ltr" hidden>
+    <button type="button" id="worldPlay"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" stroke="none"/></svg></button>
+    <input id="worldSeek" type="range" min="0" max="28" step="0.1" value="0" aria-label="זמן הטיסה">
+    <span id="worldTime"></span>
+  </div>
+</dialog>
+
 <dialog id="bookCard" aria-labelledby="cardTitle">
   <div class="card-topbar" id="cardTopbar">
     <span class="card-topbar-title" id="cardTopTitle" dir="auto" aria-hidden="true"></span>
@@ -2356,6 +2376,7 @@ body:not(.has-book) #btnEditBook, body:not(.has-book) #btnHandoff { display: non
     </div>
   </div>
   <div class="card-actions" role="group" aria-label="כלים לספר">
+    <button class="btn" id="cardWorld" type="button" aria-haspopup="dialog" aria-controls="worldDialog"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M5 3Q5 1 7 2L22 11Q23 12 22 13L7 22Q5 23 5 21Z"/></svg>עולם הספר</button>
     <button class="btn" id="cardEditBtn" type="button" aria-pressed="false">
       <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m4 16-1 5 5-1L21 7l-4-4zM14 6l4 4"/></svg>ערוך פרטים</button>
     <button class="btn" id="cardArt" type="button" aria-expanded="false" aria-controls="cardArtSec">
@@ -2497,6 +2518,8 @@ body:not(.has-book) #btnEditBook, body:not(.has-book) #btnHandoff { display: non
 <script src="metadata.js"></script>
 <script src="summaries.js"></script>
 <script src="coverart.js"></script>
+<script src="world-art.js"></script>
+<script src="worlds.js"></script>
 <script src="bookcard.js"></script>
 <script src="pages.js"></script>
 <script src="handoff.js"></script>

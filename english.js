@@ -11,6 +11,14 @@ epvLang.learn({
   '←': '→',
 
   // index.html
+  'עולם הספר': 'Book world',
+  'מסך מלא': 'Full screen',
+  'יציאה ממסך מלא': 'Exit full screen',
+  'טיסה מעל טיאן': 'Flight over Tean',
+  'זמן הטיסה': 'Flight position',
+  'נגן': 'Play',
+  'הסרטון נטען…': 'Loading the film…',
+  'הסרטון אינו זמין. מוצג נוף חלופי.': 'Film unavailable. Showing an alternate landscape.',
   'הסתרת סרגל הצד': 'Hide the sidebar',
   'ניווט': 'Navigation',
   'חזרה (⌘[)': 'Back (⌘[)',

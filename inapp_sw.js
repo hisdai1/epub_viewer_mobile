@@ -1,5 +1,5 @@
-const VERSION = "c03d7e1c23e49550";
-const FILES = ["app.html", "app.js", "book.js", "bookcard.js", "claude_translate.js", "coverart.js", "design.css", "edit.js", "english.js", "handoff.js", "icons/apple-touch-icon.png", "icons/favicon.ico", "icons/icon-24.png", "icons/icon-full-192.png", "icons/icon-full-512.png", "icons/icon-maskable-512.png", "icons/icon.svg", "icons/lake.jpg", "inapp.css", "inapp.js", "inapp_strip.js", "index.html", "lang.js", "library.js", "look.js", "manifest.webmanifest", "metadata.js", "pages.js", "pdfbook.js", "reader.js", "replace.js", "summaries.js", "sync.js", "vendor/assistant.pack.js", "vendor/foliate.js", "vendor/hebrew-serif.pack.js", "vendor/jsQR.js", "vendor/pdfjs.js", "vendor/pdfjs.worker.js", "vendor/qrcode.js", "vendor/words.LICENSE", "vendor/words.pack.js", "words.js"];
+const VERSION = "8827b94dc8350ea9";
+const FILES = ["app.html", "app.js", "book.js", "bookcard.js", "claude_translate.js", "coverart.js", "design.css", "docs/lemuria-flight/tean.jpg", "edit.js", "english.js", "handoff.js", "icons/apple-touch-icon.png", "icons/favicon.ico", "icons/icon-24.png", "icons/icon-full-192.png", "icons/icon-full-512.png", "icons/icon-maskable-512.png", "icons/icon.svg", "icons/lake.jpg", "inapp.css", "inapp.js", "inapp_strip.js", "index.html", "lang.js", "library.js", "look.js", "manifest.webmanifest", "metadata.js", "pages.js", "pdfbook.js", "reader.js", "replace.js", "summaries.js", "sync.js", "vendor/assistant.pack.js", "vendor/foliate.js", "vendor/hebrew-serif.pack.js", "vendor/jsQR.js", "vendor/pdfjs.js", "vendor/pdfjs.worker.js", "vendor/qrcode.js", "vendor/words.LICENSE", "vendor/words.pack.js", "words.js", "world-art.js", "worlds.js"];
 
 // The service worker of the reader on a phone or a tablet (inapp.js), on its site.
 //
@@ -41,6 +41,20 @@ self.addEventListener('fetch', (event) => {
   const strip = url.pathname === BASE.pathname + 'app.html';
   const page = !strip && (request.mode === 'navigate' || url.pathname === BASE.pathname);
   const key = page ? new URL('index.html', BASE).href : url.origin + url.pathname;
+  // Only fetch the large film when requested. worlds.js plays a complete blob, including on iOS.
+  if (url.pathname === BASE.pathname + 'docs/lemuria-flight/lemuria.mp4' && !request.headers.has('Range')) {
+    event.respondWith((async () => {
+      const cache = await caches.open(CACHE);
+      const saved = await cache.match(key);
+      if (saved) return saved;
+      const film = await fetch(request).catch(() => new Response(null, { status: 503 }));
+      if (film.status === 200) {
+        try { await cache.put(key, film.clone()); } catch (_) { /* no room, still playable */ }
+      }
+      return film;
+    })());
+    return;
+  }
   event.respondWith(caches.open(CACHE)
     .then((cache) => cache.match(key))
     .then((kept) => kept || fetch(request)));

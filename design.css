@@ -575,3 +575,39 @@ body.on-all #allLibsHead { align-items: center; }
   html:not(.inapp) body.has-book .bar-start { width: 100%; }
   html:not(.inapp) body.has-book .bar-end { flex-wrap: wrap; }
 }
+
+/* A still beside the last book. The action for opening the book remains first. */
+.resume[data-world]::before { background-image: var(--world-still); background-position: center; width: 62%;
+  mask-image: linear-gradient(90deg, black 45%, transparent 98%); }
+.world-launch { display: inline-flex; align-items: center; justify-content: center; gap: 7px; position: absolute;
+  inset-inline-end: 3.5%; bottom: 22px; min-height: 44px; min-width: 44px; padding: 4px 15px;
+  font: 650 16px/1.15 Assistant,sans-serif; background: #0b2528e8; color: #fff4d8; cursor: pointer;
+  border-radius: 24px; border: 1px solid #fff4d898; box-shadow: 0 2px 8px #06292230; }
+.world-launch:hover { background: #133b40; }
+#bookCard #cardWorld { min-height: 44px; color: var(--primary-strong); }
+#worldDialog { color-scheme: dark; width: 100vw; max-width: none; height: 100vh; height: 100dvh; max-height: none;
+  margin: 0; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  background: #041415; color: #fff6df; border: 0; border-radius: 0; animation: none; overflow: hidden; box-sizing: border-box; }
+#worldDialog[open] { display: flex; flex-direction: column; }
+#worldDialog::backdrop { background: #041415; }
+.world-screen { position: relative; min-height: 0; flex: 1; }
+.world-screen :is(canvas, video) { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+.world-bar, #worldControls { display: flex; align-items: center; gap: 12px; padding: 4px 12px; }
+#worldTitle { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 18px; text-align: center; }
+#worldDialog button { color: inherit; background: transparent; border: 1px solid #fff2; border-radius: 50%;
+  cursor: pointer; padding: 10px; width: 44px; height: 44px; display: grid; place-items: center; flex-shrink: 0; }
+#worldDialog button:hover { background: #fff2; }
+#worldDialog svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+#worldDialog :focus-visible, .world-launch:focus-visible { outline: 3px solid #ffc46c; outline-offset: 1px; }
+#worldStatus:not(:empty) { position: absolute; top: 8%; left: 50%; transform: translateX(-50%); width: max-content;
+  max-width: 90%; padding: 8px 16px; border-radius: 12px; background: #041415e8; pointer-events: none; }
+#worldSeek { flex: 1; min-width: 0; height: 44px; margin: 0; accent-color: #fac983; }
+#worldTime { font-variant-numeric: tabular-nums; font-size: 15px; }
+@media(max-width:700px) {
+  .resume[data-world]::before { width: 57%; mask-image: linear-gradient(90deg, black 30%, transparent 90%); }
+  .world-launch { font-size: 14px; padding-inline: 10px; inset-inline-end: 14px; bottom: 15px; }
+}
+@media(max-width:360px) {
+  .resume .btn { padding-inline: 7px; gap: 4px; }
+  .world-launch { padding-inline: 6px; gap: 3px; inset-inline-end: 8px; bottom: 10px; }
+}

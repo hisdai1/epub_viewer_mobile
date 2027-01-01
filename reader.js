@@ -451,6 +451,7 @@
   function resume(box, book) {
     box.hidden = !book || state.discreet || store.get('epv.resumeHidden') === '1';
     if (box.hidden) return;
+    epvWorld.bind(box, book);
     box.dataset.key = book.key || book.id;
     box.querySelector('h2').textContent = book.title;
     box.querySelector('.resume-author').textContent = book.author || '';
