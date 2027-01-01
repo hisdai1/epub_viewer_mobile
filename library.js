@@ -54,7 +54,7 @@ window.epvLibrary = (() => {
   ];
   const SORTS = [
     ['title', T('כותר')], ['author', T('מחבר')], ['read', T('תאריך קריאה')], ['added', T('תאריך הוספה')],
-    ['series', T('סדרה')], ['published', T('תאריך הוצאה')], ['progress', T('התקדמות')], ['size', T('גודל הקובץ')],
+    ['updated', T('תאריך עדכון')], ['series', T('סדרה')], ['published', T('תאריך הוצאה')], ['progress', T('התקדמות')], ['size', T('גודל הקובץ')],
   ];
   // "כל הספרים" sorts by the library too
   const sorts = () => (virtual() ? [...SORTS, ['library', T('ספרייה')]] : SORTS);
@@ -144,8 +144,8 @@ window.epvLibrary = (() => {
 
   // ---------- reading a book's details from its package document ----------
   // A book read with fewer details than these is read again at the next scan (2: the description,
-  // subtitle, publisher and translators, for the book card).
-  const META_VERSION = 2;
+  // subtitle, publisher and translators, for the book card; 3: when the book was last updated).
+  const META_VERSION = 3;
   async function readMeta(source) {
     if (source.kind === 'pdf') return readPdfMeta(source.file);
     const container = await source.loadText('META-INF/container.xml');
@@ -206,6 +206,8 @@ window.epvLibrary = (() => {
       subjects: all('subject').map(text).filter(Boolean),
       language: text(all('language')[0]),
       published: text(all('date')[0]),
+      // when the book itself was last updated, as it says; its file's date changes also when it is only copied
+      updated: Date.parse(text(all('meta').find((m) => m.getAttribute('property') === 'dcterms:modified' && !m.getAttribute('refines')))) || 0,
       cover: coverUrl,
       coverStyle,   // a cover drawn in the reader: its style (coverart.js), for the next book of its series
     };
@@ -514,6 +516,7 @@ window.epvLibrary = (() => {
     author: (b) => authorText(b),
     read: (b) => readAt(b),
     added: (b) => b.added || 0,
+    updated: (b) => b.updated || b.mtime || 0,   // a book that does not say (a PDF too): by its file's date
     series: (b) => (b.series ? b.series + '\u0000' + String(b.seriesIndex ?? 0).padStart(8, '0') : '￿'),
     published: (b) => b.published || '',
     progress: (b) => progressOf(b),
@@ -835,14 +838,17 @@ window.epvLibrary = (() => {
     }
     return row;
   }
+  // Another sort, from the table's head or from the menu: names from א, numbers and dates from the most.
+  function sortBy(key) {
+    const { then } = prefs();
+    choose('sort', key);
+    choose('asc', String(NAMED.includes(key)));
+    if (then === key) choose('then', 'none');
+  }
   function sortByColumn(key) {
     const p = prefs();
     if (p.sort === key) choose('asc', String(!p.asc));
-    else {
-      choose('sort', key);
-      choose('asc', String(NAMED.includes(key)));   // names from א, numbers and dates from the most
-      if (p.then === key) choose('then', 'none');
-    }
+    else sortBy(key);
     render();
     $('shelfItems').querySelector(`[data-sort-by="${key}"]`)?.focus();
   }
@@ -2664,9 +2670,9 @@ window.epvLibrary = (() => {
       const b = e.target.closest('[data-key]');
       if (!b) return;
       if (b.dataset.key === 'group' && b.dataset.value !== prefs().group) remember();   // the grouping is a step; the view, the sort... are not
-      choose(b.dataset.key, b.dataset.value);
+      if (b.dataset.key !== 'sort') choose(b.dataset.key, b.dataset.value);
+      else if (b.dataset.value !== prefs().sort) sortBy(b.dataset.value);
       if (b.dataset.key === 'group') at = [];
-      if (b.dataset.key === 'sort' && prefs().then === b.dataset.value) choose('then', 'none');
       render();
     };
     $('shelfViewMenu').addEventListener('click', onChoice);

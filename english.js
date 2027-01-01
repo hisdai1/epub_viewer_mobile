@@ -710,6 +710,7 @@ epvLang.learn({
   'מחבר': 'Author',
   'תאריך קריאה': 'Date read',
   'תאריך הוספה': 'Date added',
+  'תאריך עדכון': 'Date updated',
   'תאריך הוצאה': 'Date published',
   'התקדמות': 'Progress',
   'גודל הקובץ': 'File size',
