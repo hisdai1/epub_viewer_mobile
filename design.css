@@ -760,7 +760,15 @@ html.inapp:not(.folders) #shelfHead:not(:has(#shelfCrumbs > *)) .shelf-symbol { 
 .shelf.grid:not(.under-none,.under-names) .shelf-book > .shelf-meta { min-height: 34px; padding: 0; padding-inline-end: 35px; gap: 5px; }
 .shelf.grid .shelf-bar { min-width: 8px; }
 .shelf.grid.under-names .shelf-book { padding-bottom: 34px; }
-.shelf.grid.under-none > .shelf-book > .shelf-info { background: var(--surface); border-radius: 50%; bottom: 5px; inset-inline-end: 5px; }
+/* Covers only: shade just the icon and keep the 34/44px target above the progress bar. */
+.shelf.grid.under-none > .shelf-book > .shelf-info { background: none; border-radius: 50%; bottom: 5px; inset-inline-end: 5px; }
+.shelf.grid.under-none .shelf-info .ico {
+  border-radius: 50%; background: rgb(0 0 0 / .68); color: white; stroke-width: 2.2;
+}
+.shelf.grid.under-none .shelf-info:is(:hover, :focus-visible, :active) .ico {
+  background: var(--surface); color: var(--primary-strong); box-shadow: 0 0 0 3px var(--surface);
+}
+.shelf.grid.under-none > .shelf-book > .shelf-info:focus-visible { background: var(--surface); }
 @media (pointer: coarse), (max-width:700px) {
   .shelf.grid > .shelf-book > .shelf-info { width: 44px; height: 44px; }
   .shelf.grid:not(.under-none,.under-names) .shelf-book > .shelf-meta { display: flex; min-height: 44px; padding-inline-end: 44px; }
