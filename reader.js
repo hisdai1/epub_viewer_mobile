@@ -3509,6 +3509,7 @@
     doc.addEventListener('keydown', onKey);
     doc.addEventListener('mouseup', onMouseNav);
     tapsFromBook(doc);
+    picturePinch(doc);   // before bookPinch: two fingers on a picture are the picture's
     bookPinch(doc);
     picturesFromBook(doc);
     if (state.pageSources) pageSourceFromBook(doc, index);
@@ -4881,8 +4882,9 @@
   bookPinch();
 
   // ---------- a picture of the book, larger: over the page ----------
-  // A click on a picture in a book of text (not a link, not a small sign in a line), or a double click on a
-  // page of a book of fixed pages, opens the picture over the book - only the picture grows, the page stays
+  // A click on a picture in a book of text (not a link, not a small sign in a line), two fingers opened on it
+  // (picturePinch), or a double click on a page of a book of fixed pages, opens the picture over the book -
+  // only the picture grows, the page stays
   // as it was, in one column or two, in pages or scrolling. The whole of it in the window at first; "גודל
   // מקורי" (or 1) is its own size, "התאם לחלון" (or 0) the whole of it again; the wheel, a pinch, + and −
   // zoom (where the pointer is); a drag moves it; a double click goes between its own size and the window;
@@ -4895,7 +4897,9 @@
     if (!raw) return null;
     try { return new URL(raw, el.ownerDocument.baseURI).href; } catch (e) { return raw; }
   }
-  function openPicture(el) {
+  const smallSign = (r) => r.width < 48 && r.height < 48;   // a small sign in a line, not a picture
+  // Given place, the window comes up only with the picture loaded, and place puts it where it belongs.
+  function openPicture(el, place = null) {
     const src = pictureSrc(el);
     if (!src) return false;
     hideBubble();
@@ -4903,15 +4907,19 @@
     const img = $('picImg');
     img.alt = el.getAttribute('alt') || '';
     img.style.visibility = 'hidden';
+    const show = () => {
+      if (!$('picView').open) $('picView').showModal();
+      $('picStage').focus();
+    };
     img.onload = () => {
       pic.w = img.naturalWidth || 1;
       pic.h = img.naturalHeight || 1;
-      pictureFit();
+      if (place) show();
+      (place || pictureFit)();
       img.style.visibility = '';
     };
     img.src = src;
-    if (!$('picView').open) $('picView').showModal();
-    $('picStage').focus();
+    if (!place) show();
     return true;
   }
   // The illustration in a fixed EPUB may be just the background. Keep the already sanitised
@@ -4953,8 +4961,14 @@
     const w = pic.w * scale;
     const h = pic.h * scale;
     const roomH = b.height - PIC_ROOM.top - PIC_ROOM.bottom;
-    pic.x = w <= b.width ? (b.width - w) / 2 : Math.min(0, Math.max(b.width - w, x));
-    pic.y = h <= roomH ? PIC_ROOM.top + (roomH - h) / 2 : Math.min(0, Math.max(b.height - PIC_ROOM.bottom - h, y));
+    picturePut(scale,
+      w <= b.width ? (b.width - w) / 2 : Math.min(0, Math.max(b.width - w, x)),
+      h <= roomH ? PIC_ROOM.top + (roomH - h) / 2 : Math.min(0, Math.max(b.height - PIC_ROOM.bottom - h, y)), fitted);
+  }
+  // exactly there, as the fingers hold it
+  function picturePut(scale, x, y, fitted = false) {
+    pic.x = x;
+    pic.y = y;
     pic.scale = scale;
     pic.fitted = fitted;
     const content = $('picPage') || $('picImg');
@@ -5043,14 +5057,102 @@
     if (pic.fitted) pictureFit();
     else pictureAt(pic.scale, pic.x, pic.y);
   });
+  // Two fingers on a picture of a book of text: the picture itself grows, out of its place on the page and
+  // under the fingers, and the text around it keeps its size. Lifted, it stays over the book, at least the
+  // whole of it in the window; brought back to its size on the page, it returns there. The touches go on
+  // coming to the chapter they began in, also with the window over it. A page already zoomed by the browser
+  // keeps its own pinch (the way back out of it), and on a fixed page the art and its text grow together.
+  const PIC_PINCH = 1.04;   // the fingers opened this much: a pinch, not two fingers at rest
+  function picturePinch(doc) {
+    const options = { passive: false, capture: true };
+    let held = null;   // the picture under the fingers, until all of them are lifted
+    const fingers = (e) => {
+      const [a, b] = e.touches;
+      return { spread: Math.hypot(b.clientX - a.clientX, b.clientY - a.clientY) || 1, x: (a.clientX + b.clientX) / 2, y: (a.clientY + b.clientY) / 2 };
+    };
+    function under(at) {
+      if (!state.view || state.view.isFixedLayout || state.editing || $('picView').open || visualViewport.scale > 1.01) return null;
+      const el = doc.elementFromPoint(at.x, at.y)?.closest('img, image');
+      if (!el || smallSign(el.getBoundingClientRect()) || (el.localName === 'img' && !el.naturalWidth)) return null;
+      return el;
+    }
+    function open(h) {
+      h.open = true;
+      h.from = h.now;   // it starts at its very size on the page
+      const r = h.el.getBoundingClientRect();
+      const f = doc.defaultView.frameElement.getBoundingClientRect();
+      const place = () => {
+        const b = picBox();
+        const size = Math.min(r.width / pic.w, r.height / pic.h);
+        const left = f.left - b.left;
+        const top = f.top - b.top;
+        const scale = Math.min(Math.max(size * h.now.spread / h.from.spread, size / 2), Math.max(fitScale(), size, 1) * 8);
+        const k = scale / size;
+        picturePut(scale,
+          left + h.now.x - (h.from.x - r.left - (r.width - pic.w * size) / 2) * k,
+          top + h.now.y - (h.from.y - r.top - (r.height - pic.h * size) / 2) * k);
+        if (h.up) settle(h);
+      };
+      openPicture(h.el, () => { h.place = place; place(); });
+    }
+    function settle(h) {
+      if (h.now.spread <= h.from.spread) { $('picView').close(); return; }
+      const img = $('picImg');
+      const was = img.style.transform;
+      if (pic.scale <= fitScale()) pictureFit();
+      else pictureAt(pic.scale, pic.x, pic.y);
+      if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        img.animate([{ transform: was }, { transform: img.style.transform }], { duration: 180, easing: 'ease-out' });
+      }
+    }
+    doc.addEventListener('touchstart', (e) => {
+      if (held?.open && e.touches.length > 1) return;   // one more finger
+      held = null;
+      if (e.touches.length !== 2) return;
+      const at = fingers(e);
+      const el = under(at);
+      if (!el) return;
+      held = { el, from: at, now: at, open: false, up: false, place: null };
+      if (e.cancelable) e.preventDefault();
+    }, options);
+    doc.addEventListener('touchmove', (e) => {
+      const h = held;
+      if (!h) return;
+      if (e.cancelable) e.preventDefault();
+      e.stopImmediatePropagation();   // a finger left on the page does not turn it behind the picture
+      if (h.up || e.touches.length < 2) return;
+      h.now = fingers(e);
+      if (h.open) h.place?.();
+      else if (h.now.spread < h.from.spread) h.from = h.now;
+      else if (h.now.spread > h.from.spread * PIC_PINCH) open(h);
+    }, options);
+    const lift = (e) => {
+      const h = held;
+      if (!h) return;
+      if (e.touches.length < 2 && !h.up) {
+        h.up = true;
+        if (h.place) settle(h);
+      }
+      if (!e.touches.length) held = null;
+    };
+    doc.addEventListener('touchend', lift, options);
+    doc.addEventListener('touchcancel', lift, options);
+    // Safari tells of the same fingers as a gesture too: not also the size of the letters (bookPinch)
+    for (const name of ['gesturestart', 'gesturechange']) {
+      doc.addEventListener(name, (e) => {
+        if (!held) return;
+        e.preventDefault();
+        e.stopImmediatePropagation();
+      }, options);
+    }
+  }
   function picturesFromBook(doc) {
     // a book of text: a click on a picture of it
     doc.addEventListener('click', (e) => {
       if (state.view?.isFixedLayout || e.button !== 0 || state.editing) return;
       const el = e.target?.closest?.('img, image');
       if (!el || el.closest('a[href]') || !doc.getSelection()?.isCollapsed) return;
-      const r = el.getBoundingClientRect();
-      if (r.width < 48 && r.height < 48) return;   // a small sign in a line, not a picture
+      if (smallSign(el.getBoundingClientRect())) return;
       // at the edge of the screen the click turns the page, also on a picture (footFromBook)
       if (placed(e) && turnSideAt(bookClickX(doc, e))) return;
       if (!openPicture(el)) return;

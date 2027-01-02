@@ -350,9 +350,14 @@
     }
     return out;
   }
-  // The book as delivered: print/<title>/<title>.epub - a handle, or null.
+  // The book as delivered, the edition its notes were made in: print/<title>/<title>.epub - a handle, or null.
+  // Of a book with an illustrated edition that folder holds the illustrated one, and the one built from
+  // book.json - the one whose text the notes correct - is in print/ללא איורים/<title>/.
   async function deliveredBook(dir, title) {
-    try { return await (await dirAt(dir, ['print', title])).getFileHandle(title + '.epub'); } catch (e) { return null; }
+    for (const path of [['print', 'ללא איורים', title], ['print', title]]) {
+      try { return await (await dirAt(dir, path)).getFileHandle(title + '.epub'); } catch (e) { /* not there */ }
+    }
+    return null;
   }
 
   root.epvCT = { bookJson, questions, deliveredBook, uuid5, slugUuid, textOf, ratio, computeFix, locateBlock, blockTexts, readData, addNote, readNotes, answerNote, isRoot, findSlug, recordFix, NotRecorded, flat };
