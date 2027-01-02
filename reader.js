@@ -270,7 +270,7 @@
     b.addEventListener('click', () => {
       store.set('epv.paper', null);
       store.set('mdv.palette', p.id);
-      lookChanged();
+      lookChosen();
     });
     $('swatches').append(b);
   }
@@ -280,6 +280,16 @@
     window.mdvLook.apply();
     renderLook();
     applyBookStyles();
+  }
+
+  // A colour that was pressed is kept, and the panel closes: it was already seen before the press. Only a finger has
+  // nothing to see before it, so for a finger the panel stays, to try one colour after another.
+  let byTouch = false;
+  $('lookPanel').addEventListener('pointerdown', (e) => { byTouch = e.pointerType === 'touch'; });
+  $('lookPanel').addEventListener('keydown', () => { byTouch = false; });
+  function lookChosen() {
+    lookChanged();
+    if (!byTouch && $('lookPanel').matches(':popover-open')) $('lookPanel').hidePopover();
   }
 
   // A colour looked at before it is chosen: a mouse resting on it, or the keyboard's focus, shows it on the screen,
@@ -318,7 +328,7 @@
     const b = e.target.closest('button');
     if (!b) return;
     store.set('mdv.theme', b.dataset.theme);
-    lookChanged();
+    lookChosen();
   });
   // Another language is another page: it is loaded again, with the strip and all its tabs - each comes back at its place.
   $('languageChoice').addEventListener('click', (e) => {
@@ -487,9 +497,9 @@
     const choice = e.target.closest('[data-paper]')?.dataset.paper;
     if (!choice) return;
     store.set('epv.paper', choice);
-    lookChanged();
+    lookChosen();
   });
-  $('paperAuto').addEventListener('click', () => { store.set('epv.paper', null); lookChanged(); });
+  $('paperAuto').addEventListener('click', () => { store.set('epv.paper', null); lookChosen(); });
   $('night').addEventListener('click', () => {
     store.set('mdv.theme', isDark() ? 'light' : 'dark');
     lookChanged();

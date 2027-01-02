@@ -147,6 +147,8 @@ body.has-book {
   --primary: light-dark(oklch(.52 var(--c) var(--h)), oklch(.78 calc(var(--c) * .85) var(--h)));
   --primary-strong: light-dark(oklch(.41 calc(var(--c) * .9) var(--h)), oklch(.87 calc(var(--c) * .65) var(--h)));
 }
+/* on a coloured screen the scroll bars stand on its colour too, not on a white strip of their own */
+:root:is([data-palette], [data-paper]) body { scrollbar-color: color-mix(in oklch, var(--text-muted) 55%, var(--surface)) transparent; }
 
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
@@ -337,13 +339,15 @@ body:not(.has-book) #flowSeg { visibility: hidden; }
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 4px;
-  padding: 4px 0;
+  justify-content: center;
+  gap: 6px;
+  padding: 10px 2px 5px;   /* the same space above the circle, with its ring, and below the letters */
   border: 0;
   border-radius: 8px;
   background: none;
   color: var(--text-muted);
   font-size: 11.5px;
+  line-height: 1.25;
   cursor: pointer;
 }
 .swatch:hover { background: var(--surface-2); }
