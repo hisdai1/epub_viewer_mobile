@@ -1233,9 +1233,9 @@ body.discreet #chapter { display: none; visibility: hidden; }
 /* an item of a menu that deletes */
 .menu-item.danger, .menu-item.danger .ico { color: var(--danger); }
 .card-actions .btn { padding: 7px 16px; font-size: 14px; }
-/* deleting the book: apart, at the far end of the row, in the colour of danger */
-.card-actions #cardDelete { margin-inline-start: auto; color: var(--danger); }
-.card-actions #cardDelete:hover { background: var(--danger-light); border-color: var(--danger); }
+/* deleting the book: in sight at the end of the card, apart from the folded tools, in the colour of danger */
+#cardDelete { min-height: 44px; padding-inline: 16px; font-size: 14px; color: color-mix(in srgb, var(--danger) 80%, var(--text)); }
+#cardDelete:hover { background: var(--danger-light); border-color: var(--danger); }
 .card-status .view-label { display: block; }
 .card-status .choice { max-width: 420px; }
 .card-sec { margin-top: 22px; padding-top: 16px; border-top: 1px solid var(--border); }
@@ -1270,7 +1270,7 @@ details[open] > .card-ch-head::before { transform: translateY(-1px) rotate(-90de
 .chip.tag button { padding: 0 2px; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; opacity: .7; }
 .chip.tag button:hover { opacity: 1; }
 #cardTagInput { margin-top: 8px; width: 220px; padding: 5px 9px; border: 1px solid var(--border-strong); border-radius: 8px; background: var(--bg); color: var(--text); font: inherit; font-size: 13.5px; }
-#bookCard.editing #cardAbout, #bookCard.editing #cardTags, #bookCard.editing #cardSubjects, #bookCard.editing #cardDetailsSec { display: none; }
+#bookCard.editing #cardAbout, #bookCard.editing #cardTags, #bookCard.editing #cardSubjects, #bookCard.editing #cardDetailsSec, #bookCard.editing #cardEnd { display: none; }
 .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 16px; }
 .form-grid label { display: flex; flex-direction: column; gap: 4px; color: var(--text-muted); font-size: 12.5px; }
 .form-grid label.wide { grid-column: 1 / -1; }
@@ -2465,7 +2465,6 @@ body:not(.has-book) #btnEditBook, body:not(.has-book) #btnHandoff { display: non
         <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg>כריכה ופרטים מהרשת</button>
       <button class="btn" id="cardWeb" type="button">
         <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="7.5"/><path d="m16 16 5 5"/></svg>חיפוש ברשת</button>
-      <button class="btn" id="cardDelete" type="button" hidden>מחק…</button>
     </div>
   </details>
   <section class="card-sec" id="cardLookupSec" hidden aria-live="polite">
@@ -2516,6 +2515,10 @@ body:not(.has-book) #btnEditBook, body:not(.has-book) #btnHandoff { display: non
       <button class="btn primary" type="submit">שמור בספר</button>
     </div>
   </form>
+  <!-- the book deleted: in sight, apart from the tools that are folded, at the end of the card (bookcard.js) -->
+  <div class="card-sec" id="cardEnd" hidden>
+    <button class="btn danger" id="cardDelete" type="button">מחק…</button>
+  </div>
 </dialog>
 
 <div class="pop" id="markPop" popover>

@@ -284,7 +284,6 @@ body:not(.has-book) #lookPanel #lookColors { margin-top: 0; border-top: none; }
   .card-primary .btn { flex: 1 1 auto; font-size: 15px; padding-inline: 6px; white-space: normal; }
   #cardRead { min-width: 0; }
   .card-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .card-actions #cardDelete { grid-column: 2; }
   .card-actions .btn { padding-inline: 6px; white-space: normal; }
   #shelfMark { width: 260px; }
   #shelfMark .menu-item, #cardStatus button, .card-actions .btn, #cardClose, #cardTagInput { min-height: 44px; }
