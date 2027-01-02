@@ -1,6 +1,6 @@
 // A lake in the reader's print. Source pixels describe the distant shore.
-// The boat, its reflection and the travelling highlights share a world-space
-// water plane. Every pose is a function of time, including after a seek.
+// The boat, its reflection and the ripples it sends out share a water plane.
+// Every pose is a function of time, including after a seek.
 'use strict';
 window.epvLake = (() => {
   const { sin, cos, PI } = Math, tau = PI * 2;
@@ -56,11 +56,10 @@ window.epvLake = (() => {
 
   // World coordinates in the boat's local frame. Raised ends, curved ribs,
   // four strakes, thwarts and both rails. Reflect the same hull below water.
-  function boat(ctx, project, t, mirror) {
+  function boat(ctx, project, t, mirror, hull) {
     const ink = '#242d28', rim = '#ecc078';
     const roll = .073*sin(8*t), pitch = .025*sin(6*t+.8);
-    const heading = .46 + .085*sin(2*t);
-    const x0 = -44 + 2.1*sin(2*t), z0 = 443 + 3.2*cos(3*t);
+    const {x0,z0,heading} = hull;
     const heave = .55*sin(9*t) + .18*sin(14*t);
     const scale = project(x0,0,z0)[2];
     const point = (u, side, h) => {
@@ -129,7 +128,7 @@ window.epvLake = (() => {
       draw(post,null,'#ba844a',.68);
     }
     if (!mirror) {
-      const [x,y] = point(.98,-1,1), [a,b] = project(3,0,460);
+      const [x,y] = point(.98,-1,1), [a,b] = project(3,0,hull.mooring+17);
       ctx.beginPath();
       ctx.moveTo(x,y);
       ctx.quadraticCurveTo(x+3,y+22,a,b);
@@ -169,22 +168,97 @@ window.epvLake = (() => {
     ctx.restore();
   }
 
-  // Glints drifting over the sun's path, small wavelets across the reflection.
-  function surface(ctx, project, t) {
+  // Compose the reflection at print resolution first. Subpixel strips drawn
+  // directly on a small banner mostly disappear when the browser rescales it.
+  let reflection;
+  function refract(ctx, image, t) {
+    if (!reflection) {
+      const layer = document.createElement('canvas');
+      layer.width = width;
+      layer.height = height-horizon;
+      reflection = layer.getContext('2d', {alpha:false});
+    }
+    const water = reflection.canvas;
+    // Cover the exposed ends of displaced rows even on the first frame.
+    reflection.drawImage(image,0,-horizon);
+    for (let i=0; i<water.height; i++) {
+      const depth = Math.sqrt(i/water.height);
+      // Waves spread farther apart towards the viewer. The two trains
+      // travel at different speeds, both periodic at the loop boundary.
+      const phase = Math.log1p(i/45);
+      const a = 37*phase-13*t, b = 63*phase-17*t;
+      const dx = depth*(3*sin(a)+1.6*cos(b));
+      const dy = depth*(1.85*cos(a)+.95*sin(b));
+      const y = Math.min(height-1,horizon+i+dy);
+      reflection.drawImage(image,0,y,width,1,dx,i,width,1);
+    }
+    ctx.drawImage(water,0,horizon);
+  }
+
+  // Short, tapered crests in the direction of the wind. Pair a shaded
+  // trough with the sky reflected on its lip, warmer on the sun's path.
+  function surface(ctx, t) {
     const frac = x => x-Math.floor(x);
-    for (let i=0; i<550; i++) {
-      const gold = i%3===0, k = frac(i*.618034);
-      const z = eye*focal/(10+175*k);
-      const u = frac(i*.39277), x = (gold ? 81+(u-.5)*(76+95*k) : u*1050-286)*z/focal;
-      const wave = sin(11*t+i*.29+z*.06);
-      const [a,b,d] = project(x+1.25*wave,.28*wave,z);
-      if (a<335 && b<401) continue;
-      ctx.fillStyle = gold ? '#fff3bf' : i%2 ? '#fcf5cc' : '#0e3634';
-      ctx.globalAlpha = (gold ? .59 : .24) * (.5+.5*sin((9+i%5)*t+i))**2;
-      const length = (.7+frac(i*.841)*4)*Math.sqrt(d)*(1+.5*wave);
-      ctx.fillRect(a-length,b,2*length,.24+.24*Math.sqrt(d));
+    for (let i=0; i<340; i++) {
+      const k = frac(i*.618034), u = frac(i*.39277);
+      const along = i%4===0 ? 640+(u-.5)*(85+108*k) : 120+u*1300;
+      const phase = (9+i%5)*t+i*2.37;
+      const wave = sin(phase);
+      const x = along+(7+12*k)*wave;
+      const y = 375+178*k+(1+4*k)*cos(phase);
+      const gold = Math.abs(along-640) < 39+38*k;
+      const length = (7+18*frac(i*.841))*(.5+k)*(1+.34*wave);
+      const h = (.55+1.8*k)*(1+.26*cos(phase));
+      const bend = h*sin(phase+i);
+      const light = (.5+.5*sin(phase+2.1*i))**2;
+      ctx.globalAlpha = (.11+.23*light)*(.52+k);
+      ctx.fillStyle = gold ? '#b45d27' : '#103b3a';
+      ctx.beginPath();
+      ctx.moveTo(x-length,y);
+      ctx.quadraticCurveTo(x,y+bend+2*h,x+length,y);
+      ctx.quadraticCurveTo(x,y+bend,x-length,y);
+      ctx.fill();
+      ctx.globalAlpha = (gold ? .86 : .48)*light;
+      ctx.fillStyle = gold ? '#fffacd' : '#fff2bd';
+      ctx.beginPath();
+      ctx.moveTo(x-length*.83,y);
+      ctx.quadraticCurveTo(x,y+bend-2*h,x+length*.83,y);
+      ctx.quadraticCurveTo(x,y+bend,x-length*.83,y);
+      ctx.fill();
     }
     ctx.globalAlpha = 1;
+  }
+
+  // Each rise of the moored hull sends a wave out across the water plane.
+  // Project it like the boat so it foreshortens as the camera descends.
+  function wake(ctx, project, t, hull) {
+    const {x0,z0,heading} = hull;
+    const scale = project(x0,0,z0)[2], ca = cos(heading), sa = sin(heading);
+    ctx.save();
+    ctx.lineCap = 'round';
+    for (let n=0; n<3; n++) {
+      const age = ((9*t/tau+n)%3)/3;
+      const radius = 10+65*age;
+      const strength = sin(PI*age)**.8;
+      ctx.beginPath();
+      for (let j=0; j<=96; j++) {
+        const a = j*tau/96;
+        const r = radius + .9*sin(5*a+8*t)+.6*cos(9*a-4*t);
+        const u = (r+21)*cos(a), v = r*sin(a);
+        const [x,y] = project(x0+u*ca-v*sa,0,z0+u*sa+v*ca);
+        if (j===0 || sin(4*a+3*age)<-.68) ctx.moveTo(x,y);
+        else ctx.lineTo(x,y);
+      }
+      ctx.globalAlpha = strength*.38;
+      ctx.strokeStyle = '#133c38';
+      ctx.lineWidth = scale*1.95;
+      ctx.stroke();
+      ctx.globalAlpha = strength*.85;
+      ctx.strokeStyle = '#ffdf9c';
+      ctx.lineWidth = scale*.81;
+      ctx.stroke();
+    }
+    ctx.restore();
   }
 
   function scene(canvas, image, banner, offscreen) {
@@ -206,7 +280,8 @@ window.epvLake = (() => {
       const aim = axis - 53*vertical - (139+130*vertical)*climb + (46+48*vertical)*pass;
       const focus = 281 + 34*climb - 12*pass;
       const x = banner ? (w-width*zoom)*banner.anchor : Math.min(0,w/2-zoom*aim);
-      const y = banner ? (h-height*zoom)/2 : Math.min(0,h/2-zoom*focus);
+      // On panoramic shelves keep at least a quarter of the frame for water.
+      const y = banner ? Math.min((h-height*zoom)/2, .75*h-horizon*zoom) : Math.min(0,h/2-zoom*focus);
       const lateral = 29*pass - 24*climb;
       const rise = 13*climb - 5*pass;
       const advance = 96*climb + 31*pass;
@@ -223,18 +298,17 @@ window.epvLake = (() => {
         [1650,550],[530,550],[405,516],[350,535],[295,492],[200,507]]) ctx.lineTo(a,b);
       ctx.closePath();
       ctx.clip();
-      // Vary phase and wavelength with the distance to the eye. Refract only
-      // the water, leaving the print's rocky edge and pine needles sharp.
-      for (let i=373; i<550; i+=2) {
-        const k = (i-horizon)/182;
-        const dx = k*(2.6*sin(i*1.13+11*t)+1.65*cos(i*.42-8*t));
-        const dy = k*.64*sin(.9*i-9*t);
-        ctx.drawImage(image,0,i+dy,width,2,dx,i,width,2.07);
-      }
-      boat(ctx,project,t,true);
-      surface(ctx,project,t);
+      // Move the mooring farther out on shallow banners. Invert the projection
+      // at three quarters of the visible water so the wake still fits below it.
+      const waterDepth = (h-y)/zoom-horizon;
+      const mooring = banner ? Math.max(443,eye*focal/(.75*waterDepth)) : 443;
+      const hull = {mooring, x0:-44+2.1*sin(2*t), z0:mooring+3.2*cos(3*t), heading:.46+.085*sin(2*t)};
+      refract(ctx,image,t);
+      boat(ctx,project,t,true,hull);
+      surface(ctx,t);
+      wake(ctx,project,t,hull);
       ctx.restore();
-      boat(ctx,project,t,false);
+      boat(ctx,project,t,false,hull);
       sky(ctx,t);
     };
   }
