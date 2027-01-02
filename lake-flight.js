@@ -49,6 +49,10 @@ window.epvLake = (() => {
     patch(747, 84, 45, 23, -51, 0, 6);
     patch(716, 111, 40, 22, -28, -14, 6);
     patch(773, 106, 38, 23, -22, 2, 6, 24);
+    // Restore the pine behind the printed smoke. Keep the chimney lip and
+    // the first few pixels of the plume as a fixed point of attachment.
+    patch(204, 217, 22, 36, 34, 0, 5);
+    patch(213, 238, 21, 35, 24, 0, 4);
     patch(382, 390, 207, 102, -81, 0, 15, 98);
     patch(473, 385, 124, 111, 301, 0, 25, 77);
     return layer;
@@ -139,6 +143,22 @@ window.epvLake = (() => {
     ctx.restore();
   }
 
+  // A soft edge that survives reduction to a narrow shelf banner.
+  function smokeBrush() {
+    const wisp = document.createElement('canvas');
+    wisp.width = wisp.height = 48;
+    const brush = wisp.getContext('2d');
+    const mist = brush.createRadialGradient(24,24,0,24,24,24);
+    mist.addColorStop(0,'#fff0c1');
+    mist.addColorStop(.48,'#ffedbde6');
+    mist.addColorStop(.76,'#ffeec033');
+    mist.addColorStop(1,'#ffeec000');
+    brush.fillStyle = mist;
+    brush.fillRect(0,0,48,48);
+    return wisp;
+  }
+
+  let wisp;
   function sky(ctx,t) {
     ctx.save();
     ctx.fillStyle = '#203c3ad9';
@@ -156,14 +176,16 @@ window.epvLake = (() => {
       ctx.fill();
       ctx.restore();
     }
-    // Drifting curls from the chimney, thin at the base and dispersing above the trees.
-    for (let i=0; i<18; i++) {
-      const f = (i/18 + 5*t/tau) % 1;
-      const x = 222-13*f+sin(11*f+5*t)*6*f, y = 280-83*f;
-      ctx.fillStyle = 'rgba(255,240,193,' + .24*(1-f) + ')';
-      ctx.beginPath();
-      ctx.ellipse(x,y,1.3+6*f,4+7*f,-.35,0,tau);
-      ctx.fill();
+    // Let curls travel upward through the column. The breeze gains leverage
+    // with height and all phases meet again at the end of the loop.
+    if (!wisp) wisp = smokeBrush();
+    for (let i=0; i<48; i++) {
+      const f = i/48, curl = 14*f-9*t, eddy = 31*f-17*t;
+      const drift = 6.4*sin(curl)+2.3*sin(eddy)+3*sin(3*f-2*t);
+      const x = 222-21*f*f+f*drift, y = 272-76*f;
+      const r = 2.6+7*f+1.25*sin(PI*f)*cos(eddy);
+      ctx.globalAlpha = .92*(1-f*f)/(1+1.7*f);
+      ctx.drawImage(wisp,x-r,y-r,2*r,2*r);
     }
     ctx.restore();
   }
@@ -334,9 +356,11 @@ window.epvLake = (() => {
     box.append(canvas,hit);
     let active=false, frame, last, seconds=0, visible=false, loading=false, draw;
     const banner={anchor:0};
+    function align() {
+      // The print's percentage keeps the chimney in frame on narrow screens.
+      banner.anchor=(parseFloat(getComputedStyle(box,'::before').backgroundPositionX) || 0)/100;
+    }
     function paint() {
-      banner.anchor=box.id==='inappWelcome'?.5:
-        box.matches('.resume') && matchMedia('(max-width:700px)').matches?.28:0;
       draw(seconds/42);
     }
     function tick(now) {
@@ -363,6 +387,7 @@ window.epvLake = (() => {
         loading=true;
         load().then(source=>{
           if (still || reduce.matches) return;
+          align();
           draw=scene(canvas,source,banner);
           sync();
           if (!canvas.hidden) paint();
@@ -377,6 +402,7 @@ window.epvLake = (() => {
       show();
     }).observe(box);
     new ResizeObserver(()=>{
+      align();
       sync();
       if (draw && !canvas.hidden && !active) paint();
     }).observe(canvas);
