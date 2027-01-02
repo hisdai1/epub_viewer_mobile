@@ -54,15 +54,16 @@ window.mdvLook = (() => {
     + '; --page-l: ' + p.light[0] + '; --text-l: ' + p.light[1] + '; --page-d: ' + p.dark[0] + '; --text-d: ' + p.dark[1] + '; }').join('\n');
 
   // The root's attributes from what is kept. No attribute for a default: the system's theme, the first
-  // palette, headings in one hue, text size 3.
-  function apply(root = document.documentElement) {
+  // palette, headings in one hue, text size 3. seen: a theme or a palette only looked at, in place of the kept
+  // one (the reader's preview).
+  function apply(root = document.documentElement, seen = {}) {
     const set = (key, value) => {
       if (value) root.dataset[key] = value;
       else delete root.dataset[key];
     };
-    const theme = read('mdv.theme');
+    const theme = seen.theme ?? read('mdv.theme');
     set('theme', theme === 'light' || theme === 'dark' ? theme : '');
-    const p = palette();
+    const p = known(seen.palette) ? seen.palette : palette();
     set('palette', p === PALETTES[0].id ? '' : p);
     set('headings', read('mdv.headings') === 'rainbow' ? 'rainbow' : '');
     const size = read('mdv.size');

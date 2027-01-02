@@ -209,6 +209,16 @@
     if (state.book) pagesLater();
   }
 
+  // the page's own colour on the root, or none: the page is the interface's
+  function showPaper(chosen) {
+    const root = document.documentElement;
+    const override = ['day', 'sepia', 'night'].includes(chosen) ? chosen : '';
+    if (override) root.dataset.paper = override;
+    else delete root.dataset.paper;
+    root.classList.toggle('system-night', isDark() && !root.dataset.theme);
+    return override;
+  }
+
   function renderLook() {
     $('resumeOption').checked = store.get('epv.resumeHidden') !== '1';
     $('toolsOption').checked = store.get('epv.expanded') === '1';
@@ -216,13 +226,10 @@
     $('night').title = $('night').ariaLabel = isDark() ? T('מצב יום') : T('מצב לילה');
     const paper = window.mdvLook.palette();
     const chosen = store.get('epv.paper');
-    const override = ['day', 'sepia', 'night'].includes(chosen) ? chosen : '';
-    if (override) document.documentElement.dataset.paper = override;
-    else delete document.documentElement.dataset.paper;
+    const override = showPaper(chosen);
     $('paperAuto').setAttribute('aria-pressed', String(!override));
     const preset = override || (paper === 'white' ? (isDark() ? 'night' : 'day') : !isDark() && paper === 'sepia' ? 'sepia' : '');
     for (const b of $('quickPaper').children) b.setAttribute('aria-pressed', String(b.dataset.paper === preset));
-    document.documentElement.classList.toggle('system-night', isDark() && !document.documentElement.dataset.theme);
     const theme = store.get('mdv.theme', '');
     for (const b of $('themeChoice').children) b.setAttribute('aria-pressed', String(b.dataset.theme === theme));
     const palette = window.mdvLook.palette();
@@ -268,10 +275,45 @@
     $('swatches').append(b);
   }
   function lookChanged() {
+    clearTimeout(lookTimer);
+    if (looking) { looking = ''; toShell('look'); }   // what was looked at is chosen, or over
     window.mdvLook.apply();
     renderLook();
     applyBookStyles();
   }
+
+  // A colour looked at before it is chosen: a mouse resting on it, or the keyboard's focus, shows it on the screen,
+  // in the open book and on the tab strip. Nothing is kept and no mark moves; off it, or with the panel closed, the
+  // kept look is back. The short wait is for a mouse only passing by, and for the gap between two of them. A finger
+  // has no such moment: its touch chooses.
+  let looking = '';    // what is looked at now
+  let lookTimer = 0;
+  function preview(look) {
+    clearTimeout(lookTimer);
+    const key = look ? JSON.stringify(look) : '';
+    if (key === looking) return;
+    looking = key;
+    window.mdvLook.apply(undefined, look || {});
+    showPaper(look && 'paper' in look ? look.paper : store.get('epv.paper'));
+    state.view?.renderer?.setStyles?.(bookCss());   // colours alone: the pages are not counted again
+    toShell('look', look || {});
+  }
+  function previewSoon(target) {
+    const b = target?.closest('#swatches button, #themeChoice button, #quickPaper button, #paperAuto');
+    const look = !b || b.getAttribute('aria-pressed') === 'true' ? null
+      : b.dataset.paletteSwatch ? { palette: b.dataset.paletteSwatch, paper: '' }   // as a press on each would do
+        : b.parentElement.id === 'themeChoice' ? { theme: b.dataset.theme } : { paper: b.dataset.paper || '' };
+    clearTimeout(lookTimer);
+    lookTimer = setTimeout(() => preview(look), 150);
+  }
+  let byKeys = false;
+  $('lookPanel').addEventListener('pointerover', (e) => { if (e.pointerType !== 'touch') previewSoon(e.target); });
+  $('lookPanel').addEventListener('pointerleave', (e) => { if (e.pointerType !== 'touch') previewSoon(null); });
+  $('lookPanel').addEventListener('focusin', (e) => {
+    byKeys = e.target.matches(':focus-visible');
+    if (byKeys) previewSoon(e.target);
+  });
+  $('lookPanel').addEventListener('focusout', () => { if (byKeys) previewSoon(null); });
   $('themeChoice').addEventListener('click', (e) => {
     const b = e.target.closest('button');
     if (!b) return;
@@ -582,6 +624,7 @@
       $(btn).setAttribute('aria-expanded', String(open));
       // without a book the colours are what the panel is for (index.html: book-only), so they are open at once
       if (pop === 'lookPanel' && !document.body.classList.contains('has-book')) $('lookColors').open = open;
+      if (pop === 'lookPanel' && !open) preview(null);
       if (!open) return;
       if (pop === 'lookPanel') { renderLook(); loadSerifFonts(); }
       if (pop === 'historyMenu') renderMenuRecent();

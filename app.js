@@ -58,6 +58,12 @@
       openAddress(d.query, d.here === true ? t : null, typeof d.mark === 'string' ? d.mark : null);
     } else if (d[MSG] === 'key' && typeof d.what === 'string') {
       if (t === active) onStripKey(d.what);
+    } else if (d[MSG] === 'look') {
+      // colours looked at in the tab in front, before one is chosen - and none, when it is over
+      if (t === active && window.mdvLook) {
+        window.mdvLook.apply(undefined, { theme: d.theme, palette: d.palette });
+        barColour();
+      }
     } else if (d[MSG] === 'clean') {
       // clean reading in the tab in front: the tabs hide too
       if (t === active) document.body.classList.toggle('clean', !!d.on);
