@@ -129,6 +129,24 @@ body.has-book {
   --text-muted: var(--ink-muted);
   --heading: var(--ink);
 }
+/* Without a book - the libraries, the start screen - a shade that was chosen ("גוון העמוד") colours the screen the
+   same way. It is the shade's own page, not the one colour chosen for the pages of books alone (data-paper). The
+   first palette keeps the reader's own neutrals (design.css). */
+:root[data-palette] body:not(.has-book) {
+  --shade: light-dark(var(--page-l), var(--page-d));
+  --shade-text: light-dark(var(--text-l), var(--text-d));
+  --bg: color-mix(in oklch, var(--shade) 94%, var(--shade-text));
+  --surface: var(--shade);
+  --surface-2: color-mix(in oklch, var(--shade) 92%, var(--shade-text));
+  --border: color-mix(in oklch, var(--shade) 84%, var(--shade-text));
+  --border-strong: color-mix(in oklch, var(--shade) 68%, var(--shade-text));
+  /* small captions and links stand on the colour here: the letters and the accent are a step stronger than in a book */
+  --text: light-dark(color-mix(in oklch, var(--shade-text) 80%, black), color-mix(in oklch, var(--shade-text) 65%, white));
+  --text-muted: color-mix(in oklch, var(--shade-text) 96%, var(--shade));
+  --heading: var(--text);
+  --primary: light-dark(oklch(.52 var(--c) var(--h)), oklch(.78 calc(var(--c) * .85) var(--h)));
+  --primary-strong: light-dark(oklch(.41 calc(var(--c) * .9) var(--h)), oklch(.87 calc(var(--c) * .65) var(--h)));
+}
 
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }

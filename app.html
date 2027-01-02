@@ -58,7 +58,7 @@
 
 /* The tab in front shows a book (body.book, app.js): the strip in the colours of the book's page, as the
    reader under it (index.html, body.has-book) - the palette's page and text, from look.js, mixed as there */
-body.book {
+body.book, :root[data-palette] body {
   --strip: color-mix(in oklch, var(--page-l) 92%, var(--text-l));
   --bg: color-mix(in oklch, var(--page-l) 95%, var(--text-l));
   --surface: var(--page-l);
@@ -68,7 +68,7 @@ body.book {
   --text-muted: color-mix(in oklch, var(--text-l) 66%, var(--page-l));
 }
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) body.book {
+  :root:not([data-theme="light"]) body.book, :root[data-palette]:not([data-theme="light"]) body {
     --strip: color-mix(in oklch, var(--page-d) 88%, black);
     --bg: color-mix(in oklch, var(--page-d) 93%, var(--text-d));
     --surface: var(--page-d);
@@ -78,7 +78,7 @@ body.book {
     --text-muted: color-mix(in oklch, var(--text-d) 68%, var(--page-d));
   }
 }
-:root[data-theme="dark"] body.book {
+:root[data-theme="dark"] body.book, :root[data-theme="dark"][data-palette] body {
   --strip: color-mix(in oklch, var(--page-d) 88%, black);
   --bg: color-mix(in oklch, var(--page-d) 93%, var(--text-d));
   --surface: var(--page-d);
