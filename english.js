@@ -12,7 +12,7 @@ epvLang.learn({
 
   // index.html
   'עולם הספר': 'Book world',
-  'הצגת אנימציות': 'Show animations',
+  'הצגת כפתורי הסרטונים': 'Show video buttons',
   'לא ניתן לטעון את האיור': 'Could not load the illustration',
   'השהה את תנועת האיור': 'Pause illustration',
   'הנפש את האיור': 'Animate illustration',

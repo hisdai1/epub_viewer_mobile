@@ -570,8 +570,8 @@ body.on-all #allLibsHead { align-items: center; }
 
 /* A still beside the last book. The action for opening the book remains first. */
 /* Keep the lake in the home banner. The small still beside the book title belongs to that book. */
-/* The static landscape is the default, including before scripts run. */
-:root:not(.book-worlds) :is([aria-controls="worldDialog"], .lake-launch, .world-launch, .lake-hit, .lake-toggle, .lake-preview) {
+/* Only movie entry points require opt-in. The lake has its own pause button. */
+:root:not(.book-worlds) :is([aria-controls="worldDialog"], .lake-launch, .world-launch, .lake-hit) {
   display: none !important;
 }
 #fileMenu .world-option { min-height: 44px; white-space: normal; }
@@ -728,6 +728,7 @@ body:not(.waiting-book) .empty-card { border-radius: 22px; }
   .resume .world-launch { margin: 6px 0 0; }
   .resume .resume-label .ico { display: none; }
 }
+:root:not(.book-worlds) .resume .lake-toggle { top: 12px; inset-inline-end: 12px; }
 
 /* The shelf keeps its table, density, custom columns and collapsible side navigation. */
 .shelf-symbol { flex: none; margin-inline-end: 6px; display: none; }

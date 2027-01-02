@@ -318,11 +318,6 @@ window.epvLake = (() => {
   let paused = false;
   try { paused = localStorage.getItem('epv.stillLake')==='1'; } catch (_) {}
   const refresh = new Set();
-  let enabled = false;
-  function enablePreviews(on) {
-    enabled = on;
-    for (const update of refresh) update();
-  }
   function preview(box, reduce) {
     const launch=box.querySelector('.lake-launch');
     const canvas=document.createElement('canvas'), button=document.createElement('button');
@@ -339,26 +334,28 @@ window.epvLake = (() => {
     box.append(canvas,hit,button);
     let active=false, frame, last, seconds=0, visible=false, loading=false, draw;
     const banner={anchor:0};
+    function paint() {
+      banner.anchor=box.id==='inappWelcome'?.5:
+        box.matches('.resume') && matchMedia('(max-width:700px)').matches?.28:0;
+      draw(seconds/42);
+    }
     function tick(now) {
       if (!active) return;
       if (last==null || now-last>=64) {
         if (last!=null) seconds+=Math.min(150,now-last)/1000;
         last=now;
-        banner.anchor=box.id==='inappWelcome'?.5:
-          box.matches('.resume') && matchMedia('(max-width:700px)').matches?.28:0;
-        draw(seconds/42);
+        paint();
       }
       frame=requestAnimationFrame(tick);
     }
     function sync() {
-      const stop=!enabled || paused || reduce.matches;
-      hit.hidden=!enabled;
-      button.hidden=!enabled || reduce.matches || !draw;
+      const stop=paused || reduce.matches;
+      button.hidden=reduce.matches || !draw;
       button.title=stop ? T('הנפש את האיור') : T('השהה את תנועת האיור');
       button.setAttribute('aria-label',button.title);
       button.querySelector('path').setAttribute('d',stop?'M5 3L21 12L5 21Z':'M5 3H10V21H5ZM14 3H19V21H14Z');
       canvas.hidden=button.hidden;
-      const on=!stop && !!draw && visible && !document.hidden && !document.querySelector('dialog[open]');
+      const on=!stop && !!draw && visible && !document.hidden && canvas.clientWidth>0 && !document.querySelector('dialog[open]');
       if (on===active) return;
       active=on;
       cancelAnimationFrame(frame);
@@ -371,13 +368,12 @@ window.epvLake = (() => {
       for (const update of refresh) update();
     };
     function show() {
-      if (enabled && visible && !draw && !loading && !reduce.matches) {
+      if (visible && !draw && !loading && !reduce.matches) {
         loading=true;
         load().then(source=>{
-          if (!enabled) return;
           draw=scene(canvas,source,banner);
           sync();
-          if (!canvas.hidden) draw(seconds/42);
+          if (!canvas.hidden) paint();
         }).catch(()=>{ button.hidden=canvas.hidden=true; }).finally(()=>{ loading=false; });
       }
       sync();
@@ -387,13 +383,14 @@ window.epvLake = (() => {
     new IntersectionObserver(entries=>{
       visible=entries.at(-1).isIntersecting;
       show();
-    }).observe(launch);
+    }).observe(box);
     new ResizeObserver(()=>{
-      if (draw && !canvas.hidden && !active) draw(seconds/42);
+      sync();
+      if (draw && !canvas.hidden && !active) paint();
     }).observe(canvas);
     new MutationObserver(sync).observe(document.body,{subtree:true,attributes:true,attributeFilter:['open']});
     document.addEventListener('visibilitychange',sync);
     sync();
   }
-  return {load,scene,preview,enablePreviews};
+  return {load,scene,preview};
 })();

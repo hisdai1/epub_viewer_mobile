@@ -16,7 +16,6 @@ window.epvWorld = (() => {
     enabled = on;
     document.documentElement.classList.toggle('book-worlds', on);
     for (const input of settings) input.checked = on;
-    epvLake.enablePreviews(on);
     if (!on && dialog.open) dialog.close();
   }
   function readPreference() {
@@ -24,7 +23,7 @@ window.epvWorld = (() => {
     catch (_) { applyPreference(false); }
   }
   for (const input of settings) {
-    input.nextElementSibling.textContent = T('הצגת אנימציות');
+    input.nextElementSibling.textContent = T('הצגת כפתורי הסרטונים');
     input.addEventListener('change', () => {
       applyPreference(input.checked);
       try { localStorage.setItem(preference, enabled ? '1' : '0'); } catch (_) { /* this window only */ }
