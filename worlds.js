@@ -8,32 +8,39 @@ window.epvWorld = (() => {
   const base = 'docs/lemuria-flight/';
   let duration = 28;
   let current;
-  const settings = document.querySelectorAll('.world-option input');
-  const preference = 'epv.showAnimations';
   let enabled = false;
 
-  function applyPreference(on) {
+  // Each preference is available in both the compact menu and Appearance.
+  function bindPreference(name, key, label, update) {
+    const inputs = ['menu','look'].map(prefix => document.getElementById(prefix + name));
+    function apply(on) {
+      for (const input of inputs) input.checked = on;
+      update(on);
+    }
+    function read() {
+      let on = false;
+      try { on = localStorage.getItem(key) === '1'; } catch (_) { /* use default */ }
+      apply(on);
+    }
+    for (const input of inputs) {
+      input.nextElementSibling.textContent = label;
+      input.addEventListener('change', () => {
+        apply(input.checked);
+        try { localStorage.setItem(key, input.checked ? '1' : '0'); } catch (_) { /* this window only */ }
+      });
+    }
+    read();
+    addEventListener('storage', event => {
+      if (event.key === key || event.key === null) read();
+    });
+    addEventListener('pageshow', event => { if (event.persisted) read(); });
+  }
+  bindPreference('StillLake', 'epv.stillLake', T('הצגת האגם ללא תנועה'), epvLake.setStill);
+  bindPreference('Animations', 'epv.showAnimations', T('הצגת כפתורי הסרטונים'), on => {
     enabled = on;
     document.documentElement.classList.toggle('book-worlds', on);
-    for (const input of settings) input.checked = on;
     if (!on && dialog.open) dialog.close();
-  }
-  function readPreference() {
-    try { applyPreference(localStorage.getItem(preference) === '1'); }
-    catch (_) { applyPreference(false); }
-  }
-  for (const input of settings) {
-    input.nextElementSibling.textContent = T('הצגת כפתורי הסרטונים');
-    input.addEventListener('change', () => {
-      applyPreference(input.checked);
-      try { localStorage.setItem(preference, enabled ? '1' : '0'); } catch (_) { /* this window only */ }
-    });
-  }
-  readPreference();
-  addEventListener('storage', event => {
-    if (event.key === preference || event.key === null) readPreference();
   });
-  addEventListener('pageshow', event => { if (event.persisted) readPreference(); });
 
   function bind(box, book) {
     const spec = epvWorldArt.describe(book.title,book);

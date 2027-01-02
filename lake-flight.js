@@ -315,23 +315,23 @@ window.epvLake = (() => {
 
   // Only an on-screen, unobstructed banner may animate. One preference for
   // all three placements, independent from the full-length player.
-  let paused = false;
-  try { paused = localStorage.getItem('epv.stillLake')==='1'; } catch (_) {}
+  let still = false;
   const refresh = new Set();
+  function setStill(on) {
+    still = on;
+    for (const update of refresh) update();
+  }
   function preview(box, reduce) {
     const launch=box.querySelector('.lake-launch');
-    const canvas=document.createElement('canvas'), button=document.createElement('button');
+    const canvas=document.createElement('canvas');
     canvas.className='lake-preview';
     canvas.setAttribute('aria-hidden','true');
     canvas.hidden=true;
-    button.type='button';
-    button.className='lake-toggle';
-    button.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor"/></svg>';
     const hit=document.createElement('span');
     hit.className='lake-hit';
     hit.setAttribute('aria-hidden','true');
     hit.onclick=()=>launch.click();
-    box.append(canvas,hit,button);
+    box.append(canvas,hit);
     let active=false, frame, last, seconds=0, visible=false, loading=false, draw;
     const banner={anchor:0};
     function paint() {
@@ -349,32 +349,24 @@ window.epvLake = (() => {
       frame=requestAnimationFrame(tick);
     }
     function sync() {
-      const stop=paused || reduce.matches;
-      button.hidden=reduce.matches || !draw;
-      button.title=stop ? T('הנפש את האיור') : T('השהה את תנועת האיור');
-      button.setAttribute('aria-label',button.title);
-      button.querySelector('path').setAttribute('d',stop?'M5 3L21 12L5 21Z':'M5 3H10V21H5ZM14 3H19V21H14Z');
-      canvas.hidden=button.hidden;
-      const on=!stop && !!draw && visible && !document.hidden && canvas.clientWidth>0 && !document.querySelector('dialog[open]');
+      // Hiding the overlay restores the original print, including on first load.
+      canvas.hidden=still || reduce.matches || !draw;
+      const on=!canvas.hidden && visible && !document.hidden && canvas.clientWidth>0 && !document.querySelector('dialog[open]');
       if (on===active) return;
       active=on;
       cancelAnimationFrame(frame);
       last=null;
       if (on) frame=requestAnimationFrame(tick);
     }
-    button.onclick=()=>{
-      paused=!paused;
-      try { localStorage.setItem('epv.stillLake',paused?'1':'0'); } catch (_) {}
-      for (const update of refresh) update();
-    };
     function show() {
-      if (visible && !draw && !loading && !reduce.matches) {
+      if (visible && !draw && !loading && !still && !reduce.matches) {
         loading=true;
         load().then(source=>{
+          if (still || reduce.matches) return;
           draw=scene(canvas,source,banner);
           sync();
           if (!canvas.hidden) paint();
-        }).catch(()=>{ button.hidden=canvas.hidden=true; }).finally(()=>{ loading=false; });
+        }).catch(()=>{ canvas.hidden=true; }).finally(()=>{ loading=false; });
       }
       sync();
     }
@@ -392,5 +384,5 @@ window.epvLake = (() => {
     document.addEventListener('visibilitychange',sync);
     sync();
   }
-  return {load,scene,preview};
+  return {load,scene,preview,setStill};
 })();
